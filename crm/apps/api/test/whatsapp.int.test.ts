@@ -42,7 +42,7 @@ function startGraph(): Promise<string> {
       send(200, {
         id: '100200300400',
         display_phone_number: '+971 4 555 0100',
-        verified_name: 'Demo Travel LLC',
+        verified_name: 'OmniX Global Ai LLC',
         quality_rating: 'GREEN',
       });
       return;
@@ -205,7 +205,7 @@ describe('connection screen', () => {
       ok: true,
       steps: [
         { key: 'token', ok: true, detail: 'Meta accepted the access token.' },
-        { key: 'number', ok: true, detail: '+971 4 555 0100 · Demo Travel LLC' },
+        { key: 'number', ok: true, detail: '+971 4 555 0100 · OmniX Global Ai LLC' },
         { key: 'subscription', ok: true, detail: 'The CRM now receives this number’s messages.' },
       ],
     });

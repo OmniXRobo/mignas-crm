@@ -14,7 +14,7 @@ A complete, rebrandable copy of a WhatsApp-first business CRM that is already ru
 | `mobile/` | Android and iPhone app source (push notifications) |
 | `guides/` | New server checklist, WhatsApp connection, phone app |
 
-The kit carries a neutral sample brand ("Demo Travel", `demotravel.example`, placeholder logo) until `brand.json` is filled in and applied.
+The kit carries a neutral sample brand ("OmniX Global Ai", `omnixglobalai.com`, placeholder logo) until `brand.json` is filled in and applied.
 
 ## What the CRM does today (built, tested, in daily use)
 

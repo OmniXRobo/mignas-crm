@@ -18,7 +18,7 @@ describe('template variables', () => {
     const form = templateForm([
       { type: 'HEADER', format: 'IMAGE' },
       { type: 'BODY', text: 'Dear {{1}}' },
-      { type: 'FOOTER', text: 'Demo Travel' },
+      { type: 'FOOTER', text: 'OmniX Global Ai' },
       {
         type: 'BUTTONS',
         buttons: [

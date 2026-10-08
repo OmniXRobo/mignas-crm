@@ -273,7 +273,7 @@ test('a job on the careers page gets an application from the public', async ({ p
   const ctx = await browser.newContext();
   const visitor = await ctx.newPage();
   await visitor.goto('/careers');
-  await expect(visitor.getByRole('heading', { name: 'Careers at Demo Travel' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { name: 'Careers at OmniX Global Ai' })).toBeVisible();
   await expectAccessible(visitor);
   await visitor.getByRole('link', { name: /Visa Consultant/ }).click();
   await expect(visitor.getByText('Help our clients with UAE and Schengen visas.')).toBeVisible();
@@ -296,7 +296,9 @@ test('a job on the careers page gets an application from the public', async ({ p
   await visitor.getByRole('button', { name: 'العربية' }).click();
   await expect(visitor.locator('html')).toHaveAttribute('dir', 'rtl');
   await visitor.goto('/careers');
-  await expect(visitor.getByRole('heading', { name: 'الوظائف في ديمو ترافل' })).toBeVisible();
+  await expect(
+    visitor.getByRole('heading', { name: 'الوظائف في أومنيكس جلوبال إيه آي' }),
+  ).toBeVisible();
   await shot(visitor, 'careers-ar');
   await expectAccessible(visitor);
   await ctx.close();

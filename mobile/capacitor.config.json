@@ -1,15 +1,15 @@
 {
-  "appId": "com.demotravel.crm",
-  "appName": "Demo Travel CRM",
+  "appId": "com.omnixglobalai.crm",
+  "appName": "OmniX CRM",
   "webDir": "www",
   "appendUserAgent": "FlyDeskApp/1.1",
   "backgroundColor": "#FFFFFF",
   "server": {
-    "url": "https://crm.demotravel.example",
+    "url": "https://crm.omnixglobalai.com",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
-      "crm.demotravel.example"
+      "crm.omnixglobalai.com"
     ]
   },
   "android": {

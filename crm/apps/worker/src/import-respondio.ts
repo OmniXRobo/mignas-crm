@@ -1,7 +1,7 @@
 /**
  * Loads a raw Respond.io export into FlyDesk Chats (ADR 0026). Safe to run again.
  *
- *   node dist/import-respondio.js <export folder> --number "+1 555 010 0123" [options] > report.csv
+ *   node dist/import-respondio.js <export folder> --number "+971 50 000 0000" [options] > report.csv
  *
  *   --number <phone or id>  the FlyDesk WhatsApp number the chats belong to, by its phone or Meta
  *                           phone number ID. If FlyDesk has no such number yet, it is added as
@@ -50,7 +50,7 @@ const dir = positionals[0];
 const url = process.env.DATABASE_URL;
 if (!dir || !values.number || !url) {
   console.error(
-    'Usage: DATABASE_URL=... node dist/import-respondio.js <export folder> --number "+1 555 010 0123" [--dry-run] > report.csv',
+    'Usage: DATABASE_URL=... node dist/import-respondio.js <export folder> --number "+971 50 000 0000" [--dry-run] > report.csv',
   );
   process.exit(2);
 }

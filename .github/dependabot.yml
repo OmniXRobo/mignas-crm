@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: npm # pnpm workspace (reads pnpm-lock.yaml)
-    directory: /
+    directory: /crm
     schedule:
       interval: weekly
       day: monday
@@ -42,10 +42,10 @@ updates:
 
   - package-ecosystem: docker
     directories:
-      - /apps/api
-      - /apps/web
-      - /apps/worker
-      - /infra/pgbackrest
+      - /crm/apps/api
+      - /crm/apps/web
+      - /crm/apps/worker
+      - /crm/infra/pgbackrest
     schedule:
       interval: weekly
       day: monday
@@ -57,7 +57,7 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: docker-compose
-    directory: /infra
+    directory: /crm/infra
     schedule:
       interval: weekly
       day: monday

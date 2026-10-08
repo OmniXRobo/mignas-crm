@@ -33,7 +33,7 @@ async function signInFounderOnNewBrowser(page: Page) {
 
 test('login page passes an accessibility check', async ({ page }) => {
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Sign in to Demo Travel CRM' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to OmniX CRM' })).toBeVisible();
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   await shot(page, 'login-light-en');

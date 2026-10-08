@@ -1,4 +1,4 @@
-package com.demotravel.crm;
+package com.omnixglobalai.crm;
 
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
@@ -32,7 +32,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Demo Travel CRM shell. The CRM itself is served by crm.demotravel.example; this activity adds what a
+ * OmniX CRM shell. The CRM itself is served by crm.omnixglobalai.com; this activity adds what a
  * phone app needs on top: highest screen refresh rate, persistent sign-in cookies, file downloads,
  * system-bar colours that follow the page, new-chat notifications with sound, and the shared app
  * layer script (www/flydesk-app.js).

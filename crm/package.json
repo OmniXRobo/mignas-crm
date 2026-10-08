@@ -23,8 +23,8 @@
     "prepare": "simple-git-hooks || true"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec lint-staged",
-    "commit-msg": "pnpm exec commitlint --edit \"$1\""
+    "pre-commit": "cd crm && pnpm exec lint-staged",
+    "commit-msg": "cd crm && pnpm exec commitlint --edit \"$1\""
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs,json,md,css,yml,yaml}": "prettier --write"

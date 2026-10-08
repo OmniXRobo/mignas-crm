@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# The app lives in crm/ (the repository also holds mobile/, guides/ and the brand files, ADR 0030).
+defaults:
+  run:
+    working-directory: crm
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,10 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0 (version from packageManager)
+        with:
+          package_json_file: crm/package.json
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+          cache-dependency-path: crm/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
@@ -49,10 +57,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: crm/package.json
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+          cache-dependency-path: crm/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       # Build the API's workspace dependencies (shared, db incl. prisma generate) first.
       - run: pnpm exec turbo run build --filter=@flydesk/api...
@@ -87,7 +98,7 @@ jobs:
       PORTAL_ORIGIN: http://my.localhost:3000
       PORTAL_HOST: my.localhost
       API_INTERNAL_URL: http://localhost:4000
-      TOTP_ISSUER: Demo Travel CRM
+      TOTP_ISSUER: OmniX CRM
       # CI-only throwaway key, generated below; never a real secret.
       FIELD_ENCRYPTION_ACTIVE_KEY: '1'
       COOKIE_SECURE: 'false'
@@ -105,11 +116,14 @@ jobs:
           if [ -f apps/web/playwright.config.ts ]; then echo "e2e=true" >> "$GITHUB_OUTPUT"; else echo "e2e=false" >> "$GITHUB_OUTPUT"; echo "No apps/web/playwright.config.ts yet: skipping."; fi
       - if: steps.has.outputs.e2e == 'true'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: crm/package.json
       - if: steps.has.outputs.e2e == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+          cache-dependency-path: crm/pnpm-lock.yaml
       - if: steps.has.outputs.e2e == 'true'
         name: Install, build, migrate, seed
         run: |
@@ -141,7 +155,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: playwright-traces
-          path: apps/web/test-results
+          path: crm/apps/web/test-results
           retention-days: 7
 
   secrets:
@@ -154,7 +168,7 @@ jobs:
           fetch-depth: 0
       - name: gitleaks (full history)
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/repo" -w /repo "$GITLEAKS_IMAGE" \
             git --redact --no-banner --verbose --exit-code 1 /repo
 
   trivy:
@@ -165,11 +179,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Report HIGH and CRITICAL (dependencies, secrets, Dockerfile misconfigurations)
         run: |
-          docker run --rm -v "$PWD:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
             fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 0 /src
       - name: Fail on CRITICAL with a fix available
         run: |
-          docker run --rm -v "$PWD:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
             fs --scanners vuln,secret,misconfig --severity CRITICAL --ignore-unfixed --exit-code 1 /src
 
   semgrep:
@@ -190,7 +204,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: actionlint (with shellcheck)
-        run: docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
       - name: shellcheck infra scripts
         run: shellcheck -x infra/scripts/*.sh infra/scripts/fd infra/minio/*.sh
       - name: Compose files are valid

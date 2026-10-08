@@ -4,10 +4,10 @@ Status: draft for Founder review · 2026-09-26
 
 ## What we are building (≤ 15 bullets)
 
-1. **FlyDesk**: one production CRM for Demo Travel LLC (Dubai) covering sales, visa and immigration cases, bookings, finance, HR/ATS, marketing attribution and automation. It will hold real money, passports and personal data.
+1. **FlyDesk**: one production CRM for OmniX Global Ai LLC (Dubai) covering sales, visa and immigration cases, bookings, finance, HR/ATS, marketing attribution and automation. It will hold real money, passports and personal data.
 2. The daily heart of it is a **WhatsApp-Business-style omnichannel Workspace** (WhatsApp Cloud API direct, Instagram, Messenger, web chat), copying WhatsApp's UX patterns but never Meta's brand assets.
 3. **Five access levels**: L0 Founder, L1 Owners, L2 Managers, L3 Executives, L4 Clients. RBAC + ABAC with field masking, maker–checker approvals, mandatory staff MFA. HR/recruitment is a sealed security domain, invisible to clients and non-HR staff.
-4. **Two front doors**: staff app at `crm.demotravel.example`, mobile-first client portal at `my.demotravel.example`; English and Arabic (RTL) from day one; light/dark themes.
+4. **Two front doors**: staff app at `crm.omnixglobalai.com`, mobile-first client portal at `my.omnixglobalai.com`; English and Arabic (RTL) from day one; light/dark themes.
 5. **Fixed stack**: pnpm + Turborepo monorepo; Next.js web, NestJS API, BullMQ worker; PostgreSQL 16 + Prisma, Redis 7, MinIO, Caddy; Docker Compose on a Contabo VPS.
 6. **Modular monolith, event-driven inside**: transactional outbox → BullMQ, idempotent webhooks, adapters for every external vendor.
 7. **Contacts are keyed on compound identity** (BSUID first, then E.164 phone, email, hashed passport), because WhatsApp usernames mean some customers arrive without a phone number.
@@ -37,7 +37,7 @@ Status: draft for Founder review · 2026-09-26
 
 ## Assumptions (defaults I picked; tell me if any is wrong)
 
-- A1. Codename **FlyDesk** is internal only; the product UI shows Demo Travel branding.
+- A1. Codename **FlyDesk** is internal only; the product UI shows OmniX Global Ai branding.
 - A2. One organisation, one branch (Dubai) at launch; `organization_id`/`branch_id` exist for later.
 - A3. A **GitHub repository** will host the code with GitHub Actions and GHCR (not yet created; see open questions).
 - A4. Production VPS ≥ 8 vCPU / 32 GB RAM / 400 GB NVMe running Ubuntu 24.04 LTS, plus a separate smaller staging VPS (4 vCPU / 8 GB). Final sizing comes after load estimation in Phase 0.
@@ -51,7 +51,7 @@ Status: draft for Founder review · 2026-09-26
 ## Open questions (prioritised, ≤ 5)
 
 1. **Repository:** should I create a new private GitHub repo (e.g. `flydesk`) under your account, or will you create one and attach it? Nothing gets pushed until you say so.
-2. **WABA ownership:** in Meta Business Suite, is the WhatsApp Business Account owned by Demo Travel's own Business Portfolio, or by Respond.io/a partner? (Checklist in `MIGRATION_RESPONDIO.md` §3.)
+2. **WABA ownership:** in Meta Business Suite, is the WhatsApp Business Account owned by OmniX Global Ai's own Business Portfolio, or by Respond.io/a partner? (Checklist in `MIGRATION_RESPONDIO.md` §3.)
 3. **Respond.io plan:** does your plan include Developer API access? Roughly how many contacts and messages are in it?
 4. **Payment gateway:** which one first (Stripe, N-Genius, Telr, Checkout.com)? This only matters by Phase 2.
 5. **Logo source files:** do you have a vector (SVG/AI/EPS) or transparent-background version, and a simplified icon mark (e.g. globe + plane only) for tiny favicons?

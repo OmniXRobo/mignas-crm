@@ -6,7 +6,7 @@
 
 ## Context
 
-WhatsApp only allows free text within 24 hours of the customer's last message. After that, a business may only send a template that Meta has approved. Demo Travel already has templates in its WhatsApp Business Account (made for Respond.io), and new ones are made and approved in Meta's WhatsApp Manager. Meta's template docs were read on 2026-10-05 (docs/integrations/meta-whatsapp.md, "Templates").
+WhatsApp only allows free text within 24 hours of the customer's last message. After that, a business may only send a template that Meta has approved. OmniX Global Ai already has templates in its WhatsApp Business Account (made for Respond.io), and new ones are made and approved in Meta's WhatsApp Manager. Meta's template docs were read on 2026-10-05 (docs/integrations/meta-whatsapp.md, "Templates").
 
 ## Decision
 

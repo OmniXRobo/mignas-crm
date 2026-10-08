@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Demo Travel CRM</string>
-    <string name="title_activity_main">Demo Travel CRM</string>
-    <string name="package_name">com.demotravel.crm</string>
-    <string name="custom_url_scheme">com.demotravel.crm</string>
+    <string name="app_name">OmniX CRM</string>
+    <string name="title_activity_main">OmniX CRM</string>
+    <string name="package_name">com.omnixglobalai.crm</string>
+    <string name="custom_url_scheme">com.omnixglobalai.crm</string>
     <string name="downloading">Downloading %1$s</string>
     <string name="download_unsupported">This file can\'t be downloaded on the phone. Open it on a computer.</string>
     <string name="channel_chats">New chats</string>

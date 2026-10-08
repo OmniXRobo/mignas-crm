@@ -31,7 +31,7 @@ git tag v0.2.0 && git push origin v0.2.0
 1. Watch **Actions → Release**: images build, Trivy passes, staging deploys.
 2. Check staging: sign in, open the pages touched by the release, `fd ps` shows everything healthy.
 3. Approve the `production` environment in the run. Production deploys the same images.
-4. After production: `https://crm.demotravel.example/api/v1/health/ready` returns
+4. After production: `https://crm.omnixglobalai.com/api/v1/health/ready` returns
    `{"status":"ok","database":"ok"}`; Uptime Kuma is green; GlitchTip shows no new errors.
 
 Manual deploy of a tag whose `infra/` is already on the server (e.g. re-running after a fix to
@@ -181,7 +181,7 @@ FOUNDER_EMAIL=<founder email> FOUNDER_NAME="<Founder name>" fd --profile migrate
 unset FOUNDER_INITIAL_PASSWORD
 ```
 
-The Founder signs in at `https://crm.demotravel.example`, scans the Google Authenticator QR code, and
+The Founder signs in at `https://crm.omnixglobalai.com`, scans the Google Authenticator QR code, and
 from then on uses email + password (plus a code on each new browser, ADR 0008).
 
 ## Onboard and offboard staff
@@ -256,7 +256,7 @@ export (`contacts.jsonl`, `messages/`, `media.jsonl`) works the same way without
    ```csv
    respondio,flydesk
    lina@example.com,lina
-   adam@demotravel.example,adam@demotravel.example
+   adam@omnixglobalai.com,adam@omnixglobalai.com
    ```
 
    User ids are worked out from conversations.csv (who held each contact's chat); a line with a
@@ -271,7 +271,7 @@ export (`contacts.jsonl`, `messages/`, `media.jsonl`) works the same way without
      worker node dist/import-respondio.js /import/respondio-ui-export \
        --media /import/respondio-media --csv-timezone Asia/Dubai \
        --assignees /import/respondio-assignees.csv \
-       --number "+1 555 010 0123" --channel <channel id> --dry-run \
+       --number "+971 50 000 0000" --channel <channel id> --dry-run \
      > /opt/flydesk/migration/respondio-dry-run.csv
    ```
 

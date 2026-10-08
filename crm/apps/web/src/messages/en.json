@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Demo Travel CRM",
+    "appName": "OmniX CRM",
     "loading": "Loading…",
     "save": "Save",
     "saved": "Saved",
@@ -25,14 +25,14 @@
     "hidePassword": "Hide password"
   },
   "auth": {
-    "welcome": "Sign in to Demo Travel CRM",
+    "welcome": "Sign in to OmniX CRM",
     "tagline": "Visas, bookings and client chats in one place.",
     "email": "Email",
     "password": "Password",
     "signIn": "Sign in",
     "signingIn": "Signing in…",
     "codeTitle": "Enter your code",
-    "codeHelp": "This device is new. Open Google Authenticator and enter the 6-digit code for Demo Travel CRM. You only need to do this once on this device.",
+    "codeHelp": "This device is new. Open Google Authenticator and enter the 6-digit code for OmniX CRM. You only need to do this once on this device.",
     "code": "6-digit code",
     "verify": "Verify",
     "enrollTitle": "Set up Google Authenticator",
@@ -74,7 +74,7 @@
     "greeting": "Welcome, {name}",
     "yourRoles": "Your roles",
     "shortcuts": "Go to",
-    "phase": "Demo Travel CRM is being built in phases. Conversations, contacts, visa cases, bookings and payments appear here as each phase ships.",
+    "phase": "OmniX CRM is being built in phases. Conversations, contacts, visa cases, bookings and payments appear here as each phase ships.",
     "usersCard": "Invite staff, reset a lost authenticator, offboard someone.",
     "rolesCard": "See what each role can do.",
     "auditCard": "Every sign-in and change, tamper-evident.",
@@ -131,7 +131,7 @@
     "method_invite": "Send an invite link",
     "method_invite_help": "They choose their own password from a link. The link works for 30 days.",
     "tempPassword": "Temporary password",
-    "tempPasswordHelp": "Give {email} this password. They sign in at crm.demotravel.example, choose their own password and set up Google Authenticator.",
+    "tempPasswordHelp": "Give {email} this password. They sign in at crm.omnixglobalai.com, choose their own password and set up Google Authenticator.",
     "tempPasswordOnce": "Copy it now. It is not shown again; if it is lost, use \"New temporary password\".",
     "newPassword": "New temporary password",
     "newPasswordConfirm": "Give {name} a new temporary password? Their current password stops working and they are signed out everywhere. Their authenticator stays as it is.",
@@ -144,7 +144,7 @@
     "staffIdHint": "What they type to sign in, e.g. rashid.k. Letters, numbers, dot, dash or underscore.",
     "firstPassword": "First password (optional)",
     "firstPasswordHint": "At least 12 characters. Leave empty and we will make one. They choose their own at first sign-in.",
-    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at crm.demotravel.example, choose their own password and set up Google Authenticator."
+    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at crm.omnixglobalai.com, choose their own password and set up Google Authenticator."
   },
   "roles": {
     "title": "Roles",
@@ -215,13 +215,13 @@
     "started": "Started {when}"
   },
   "portal": {
-    "title": "Demo Travel client portal",
+    "title": "OmniX Global Ai client portal",
     "help": "Enter your email and we will send you a sign-in code.",
     "sendCode": "Send code",
     "codeSent": "If {email} has a portal account, a code is on its way. It expires in 10 minutes.",
     "welcome": "Welcome, {name}",
     "intro": "Your visa applications, bookings, documents and invoices will appear here.",
-    "contact": "Questions? Email info@demotravel.example or call +1 555 010 0123."
+    "contact": "Questions? Email support@omnixglobalai.com or call +971 50 000 0000."
   },
   "password": {
     "title": "Password",
@@ -418,7 +418,7 @@
   },
   "whatsapp": {
     "title": "WhatsApp connection",
-    "card": "Connect your WhatsApp Business number to Demo Travel CRM.",
+    "card": "Connect your WhatsApp Business number to OmniX CRM.",
     "open": "Open WhatsApp connection",
     "step1": "1. Your Meta app",
     "step1Help": "From developers.facebook.com, open your app, then App settings > Basic.",
@@ -436,7 +436,7 @@
     "noNumbers": "No number connected yet.",
     "addNumber": "Add number",
     "editNumber": "Edit number",
-    "name": "Name shown in Demo Travel CRM",
+    "name": "Name shown in OmniX CRM",
     "wabaId": "WhatsApp Business Account ID",
     "phoneNumberId": "Phone number ID",
     "accessToken": "Access token",
@@ -449,7 +449,7 @@
     "step_token": "Access token",
     "step_number": "Phone number",
     "step_subscription": "Receiving messages",
-    "allGood": "Connected. New WhatsApp messages now reach Demo Travel CRM.",
+    "allGood": "Connected. New WhatsApp messages now reach OmniX CRM.",
     "someFailed": "Not connected yet. Fix the item marked with a cross, then check again.",
     "lastMessage": "Last message from Meta {when}",
     "noMessageYet": "No message from Meta yet",
@@ -520,7 +520,7 @@
     "kind_document": "Document",
     "kind_sticker": "Sticker",
     "kind_location": "Location",
-    "kind_unsupported": "A message type Demo Travel CRM cannot show yet.",
+    "kind_unsupported": "A message type OmniX CRM cannot show yet.",
     "status_received": "Received",
     "status_queued": "Sending",
     "status_sent": "Sent",
@@ -674,7 +674,7 @@
     "templateBodyPart": "Message",
     "templateCoupon": "Coupon code",
     "templateButtonLink": "End of the link for “{button}”",
-    "templateMarketingNote": "Send marketing templates only to customers who agreed to hear from Demo Travel. WhatsApp charges for each template sent.",
+    "templateMarketingNote": "Send marketing templates only to customers who agreed to hear from OmniX Global Ai. WhatsApp charges for each template sent.",
     "allTemplates": "All templates",
     "newChat": "New chat",
     "newChatHelp": "Type the customer's WhatsApp number to open a chat with them. The chat will be yours.",
@@ -683,7 +683,7 @@
     "newChatPhone": "Customer's WhatsApp number",
     "newChatPhoneHint": "Start with + and the country code, for example +971 50 123 4567.",
     "newChatName": "Name (optional)",
-    "newChatNameHint": "Used only if this person is new to Demo Travel CRM.",
+    "newChatNameHint": "Used only if this person is new to OmniX CRM.",
     "newChatStart": "Open chat",
     "labels": "Labels",
     "editLabels": "Change",
@@ -713,7 +713,7 @@
     "labelFilter": "Filter by label",
     "allLabels": "All labels",
     "editContact": "Edit details",
-    "editContactHelp": "Change how this person shows across Demo Travel CRM.",
+    "editContactHelp": "Change how this person shows across OmniX CRM.",
     "contactName": "Name",
     "contactType": "Kind of contact",
     "contactType_lead": "Lead",
@@ -753,10 +753,10 @@
     "notConnected": "The call did not connect: {reason}"
   },
   "careers": {
-    "title": "Careers at Demo Travel",
+    "title": "Careers at OmniX Global Ai",
     "intro": "Join our team in Dubai. Choose an opening below and apply in a few minutes.",
     "none": "There are no openings right now. Please check again soon.",
-    "footer": "Demo Travel LLC · Dubai, UAE",
+    "footer": "OmniX Global Ai LLC · Dubai, UAE",
     "allJobs": "All openings",
     "closed": "This job is no longer open.",
     "applyTitle": "Apply for this job",
@@ -770,7 +770,7 @@
     "cv": "CV (optional)",
     "cvHint": "PDF, Word, JPG or PNG, up to 10 MB.",
     "cvTooBig": "This file is larger than 10 MB.",
-    "consent": "I agree that Demo Travel LLC keeps my details and CV to consider me for this and future jobs, and may contact me by phone, WhatsApp or email.",
+    "consent": "I agree that OmniX Global Ai LLC keeps my details and CV to consider me for this and future jobs, and may contact me by phone, WhatsApp or email.",
     "consentNeeded": "Please tick the box so we can process your application.",
     "send": "Send application",
     "thanksTitle": "Thank you, we received your application",
@@ -780,11 +780,11 @@
     "card": "Chat alerts",
     "help": "For new customer messages in your chats and the waiting queue. These choices are for this device.",
     "sound": "Play a sound",
-    "desktop": "Show a desktop notification when Demo Travel CRM is in the background",
+    "desktop": "Show a desktop notification when OmniX CRM is in the background",
     "desktopUnsupported": "This browser cannot show notifications.",
-    "desktopBlocked": "Notifications are blocked for Demo Travel CRM in this browser. Allow them in the browser's site settings (the lock icon next to the address).",
+    "desktopBlocked": "Notifications are blocked for OmniX CRM in this browser. Allow them in the browser's site settings (the lock icon next to the address).",
     "title": "New WhatsApp message",
-    "body": "{count, plural, one {# chat is waiting for you in Demo Travel CRM.} other {# chats are waiting for you in Demo Travel CRM.}}",
+    "body": "{count, plural, one {# chat is waiting for you in OmniX CRM.} other {# chats are waiting for you in OmniX CRM.}}",
     "badge": "{count, plural, one {# unread chat} other {# unread chats}}"
   },
   "autoAssign": {
@@ -820,8 +820,8 @@
   "privacy": {
     "title": "Privacy policy",
     "updated": "Last updated: 7 October 2026",
-    "intro": "Demo Travel LLC (Dubai, UAE) helps clients with visas, immigration, travel bookings and related services. This policy explains what personal information we keep when you contact us, including on WhatsApp, and how we use it.",
-    "footer": "Demo Travel LLC · Dubai, UAE · info@demotravel.example",
+    "intro": "OmniX Global Ai LLC (Dubai, UAE) helps clients with visas, immigration, travel bookings and related services. This policy explains what personal information we keep when you contact us, including on WhatsApp, and how we use it.",
+    "footer": "OmniX Global Ai LLC · Dubai, UAE · support@omnixglobalai.com",
     "collect": {
       "title": "What we collect",
       "body": "• Your name, phone number, email address and preferred language.\n• The messages, photos, documents, voice notes and calls you send us on WhatsApp or other channels, and our replies.\n• Documents you give us for a visa, immigration or booking application, such as passport copies, photos and bank statements.\n• Records of the services we provide to you, payments and appointments.\n• If you apply for a job with us, your CV and application details."
@@ -848,7 +848,7 @@
     },
     "contact": {
       "title": "Contact us",
-      "body": "Demo Travel LLC, Dubai, United Arab Emirates\nEmail: info@demotravel.example\nPhone and WhatsApp: +1 555 010 0123"
+      "body": "OmniX Global Ai LLC, Dubai, United Arab Emirates\nEmail: support@omnixglobalai.com\nPhone and WhatsApp: +971 50 000 0000"
     }
   },
   "adsAssign": {

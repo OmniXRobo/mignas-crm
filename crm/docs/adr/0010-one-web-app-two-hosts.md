@@ -5,7 +5,7 @@
 
 ## Context
 
-Staff use crm.demotravel.example and clients use my.demotravel.example. Cross-site API calls would need
+Staff use crm.omnixglobalai.com and clients use my.omnixglobalai.com. Cross-site API calls would need
 third-party cookies and CORS, which browsers increasingly block.
 
 ## Decision

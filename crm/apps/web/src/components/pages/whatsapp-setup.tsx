@@ -378,7 +378,7 @@ function NumberForm({
   const tc = useTranslations('common');
   const qc = useQueryClient();
   const [form, setForm] = useState({
-    name: account?.name ?? 'Demo Travel WhatsApp',
+    name: account?.name ?? 'OmniX Global Ai WhatsApp',
     wabaId: account?.wabaId ?? '',
     phoneNumberId: account?.phoneNumberId ?? '',
     accessToken: '',

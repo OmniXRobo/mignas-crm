@@ -1,16 +1,16 @@
-# CLAUDE.md — Demo Travel LLC Enterprise CRM (codename "FlyDesk")
+# CLAUDE.md — OmniX Global Ai LLC Enterprise CRM (codename "FlyDesk")
 
 > **White-label kit.** This code base is a rebrandable copy of a CRM already running in production for another company. Company names, domains, phone, email, Arabic names and the mobile app id come from `../brand.json` and are applied with `node ../rebrand.mjs --apply` (see `../CUSTOMIZE.md`). Never hard-code a company name, domain or contact detail anywhere else. "FlyDesk" is only the internal codename of the software (package names `@flydesk/*`, server paths, logs); users never see it.
 
 ## Project
 
-Production-ready (NOT a prototype) combined CRM for Demo Travel LLC, Dubai, UAE:
+Production-ready (NOT a prototype) combined CRM for OmniX Global Ai LLC, Dubai, UAE:
 Travel CRM + Visa Case Management + Immigration Cases (UK, USA, Schengen) + Bookings (flight, hotel, cruise, bus, insurance, transfers, packages) + Finance & Payments + Recruitment ATS & HR + WhatsApp-style omnichannel sales inbox (Meta Cloud API, Instagram, Messenger, web chat) + Marketing attribution + Automation + Dashboards.
 Self-hosted on a Contabo VPS.
 
 Full specification: `docs/MASTER_PROMPT.md`. Read the relevant section before starting any task. The spec wins over assumptions.
 
-Company: https://www.demotravel.example | +1 555 010 0123 | info@demotravel.example
+Company: https://www.omnixglobalai.com | +971 50 000 0000 | support@omnixglobalai.com
 Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages: English + Arabic (full RTL).
 
 ## Portals & Roles
@@ -28,7 +28,7 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 
 - Monorepo: pnpm + Turborepo, TypeScript strict, no `any`.
 - apps/web: Next.js App Router, Tailwind, shadcn/ui, TanStack Query/Table, RHF + Zod, Framer Motion, react-three-fiber (lazy 3D), next-intl (RTL), React Flow, PWA.
-  Staff: crm.demotravel.example | Clients: my.demotravel.example
+  Staff: crm.omnixglobalai.com | Clients: my.omnixglobalai.com
 - apps/api: NestJS modular monolith, REST /api/v1 + OpenAPI 3.1, Socket.IO (Redis adapter).
 - apps/worker: BullMQ (webhooks, outbound queue, media, automations, imports, PDFs, reports).
 - PostgreSQL 16+ + Prisma (raw SQL for partitions/RLS/triggers), PgBouncer, Redis 7, MinIO, ClamAV, ffmpeg, sharp, coturn (WebRTC calls).
@@ -79,7 +79,7 @@ apps/web · apps/api · apps/worker · packages/db · packages/shared (Zod contr
 ## Workspace UI
 
 - Must feel like WhatsApp Business Desktop/Mobile: left rail, chat list, conversation, collapsible contact-info pane; same density, ticks, voice notes, documents, photos/videos, location, contacts, reactions, replies, search, dark/light.
-- Copy UX patterns only — NOT WhatsApp logo, name, icon files or artwork. Use Demo Travel branding, own tokens, open-source icons, own wallpaper.
+- Copy UX patterns only — NOT WhatsApp logo, name, icon files or artwork. Use OmniX Global Ai branding, own tokens, open-source icons, own wallpaper.
 - Internal notes, assignment, collision indicator, SLA timers, templates, quick replies, CRM side panel.
 
 ## Brand

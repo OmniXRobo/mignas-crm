@@ -21,7 +21,7 @@ describe('Respond.io mapping', () => {
         email: 'Sara@Example.com',
         language: 'ar',
         status: 'open',
-        assignee: { id: 7, email: 'Lina@demotravel.example' },
+        assignee: { id: 7, email: 'Lina@omnixglobalai.com' },
         created_at: 1_700_000_000,
       }),
     ).toEqual({
@@ -31,7 +31,7 @@ describe('Respond.io mapping', () => {
       email: 'sara@example.com',
       language: 'ar',
       open: true,
-      assigneeEmail: 'lina@demotravel.example',
+      assigneeEmail: 'lina@omnixglobalai.com',
       createdAt: new Date(1_700_000_000_000),
     });
     expect(mapContact({ firstName: 'no id' })).toBeNull();

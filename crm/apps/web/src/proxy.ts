@@ -2,8 +2,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 /**
  * One Next.js app serves two hosts:
- * - crm.demotravel.example: staff (L0–L3), every route except /portal.
- * - my.demotravel.example: clients (L4), whose paths are rewritten under /portal.
+ * - crm.omnixglobalai.com: staff (L0–L3), every route except /portal.
+ * - my.omnixglobalai.com: clients (L4), whose paths are rewritten under /portal.
  * The staff host never serves /portal, and the portal host can only reach /portal pages.
  * /careers (public job openings) and /privacy (the privacy policy) are the same on both hosts.
  */

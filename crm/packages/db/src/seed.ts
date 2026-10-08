@@ -43,7 +43,7 @@ function required(name: string): string {
 async function main(): Promise<void> {
   const prisma = createPrismaClient({ connectionString: required('DATABASE_URL'), max: 2 });
   try {
-    const orgName = process.env.ORGANIZATION_NAME ?? 'Demo Travel LLC';
+    const orgName = process.env.ORGANIZATION_NAME ?? 'OmniX Global Ai LLC';
     let org = await prisma.organization.findFirst({ where: { name: orgName } });
     org ??= await prisma.organization.create({ data: { name: orgName } });
 

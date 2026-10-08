@@ -35,7 +35,7 @@ export class PortalService {
   async requestOtp(email: string): Promise<void> {
     if (!this.mail.configured)
       throw Problem.notConfigured(
-        'Sign-in by email is not available yet. Please contact Demo Travel on WhatsApp.',
+        'Sign-in by email is not available yet. Please contact OmniX Global Ai on WhatsApp.',
       );
     const organizationId = await this.org.defaultOrganizationId();
     const account = await this.prisma.db.portalAccount.findUnique({
@@ -59,8 +59,8 @@ export class PortalService {
     try {
       await this.mail.send({
         to: email,
-        subject: `${code} is your Demo Travel sign-in code`,
-        text: `Your Demo Travel sign-in code is ${code}.\nIt expires in 10 minutes. If you did not ask for it, you can ignore this email.\n`,
+        subject: `${code} is your OmniX Global Ai sign-in code`,
+        text: `Your OmniX Global Ai sign-in code is ${code}.\nIt expires in 10 minutes. If you did not ask for it, you can ignore this email.\n`,
       });
     } catch (e) {
       this.logger.error(`OTP email failed: ${(e as Error).message}`);

@@ -36,7 +36,7 @@ The Founder asked again that nobody should know a Founder exists, report to one,
 
 - Recruitment (candidate and job owners, application history, interview panels, scorecards, CV uploads) showed the Founder's real name; it now shows "Management", as Chats already did.
 - Chat notes written by the Founder said "A colleague"; they now say "Management".
-- The invite email said "<inviter> invited you"; it now says "Demo Travel LLC invited you".
+- The invite email said "<inviter> invited you"; it now says "OmniX Global Ai LLC invited you".
 - The Assign chats help text and the runbook no longer mention a Founder or a Founder email.
 
 Already hidden and re-checked: user lists, pickers and assignees, the roles screen and role choices, the audit log, Chats (assignee, typing, quick replies), the client portal (shows no staff). There are no reports, approvals, escalations or notifications that route to a Founder yet; when they are built, the Founder is never a default recipient, approver or escalation target.
