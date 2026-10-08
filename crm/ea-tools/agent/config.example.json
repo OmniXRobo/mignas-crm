@@ -1,0 +1,13 @@
+{
+  "apiUrl": "https://crm.omnixglobalai.com",
+  "tokenFile": "C:\\OmniX\\agent\\token.txt",
+  "templateTerminal": "C:\\OmniX\\template",
+  "root": "C:\\OmniX",
+  "pollSeconds": 20,
+  "licenceInput": "LicenceKey",
+  "defaultSymbol": "XAUUSD",
+  "defaultPeriod": "H1",
+  "symbols": {
+    "example-ea-slug": { "symbol": "EURUSD", "period": "M15" }
+  }
+}
