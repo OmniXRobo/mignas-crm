@@ -4,8 +4,11 @@
 
 ## Project
 
-Production-ready (NOT a prototype) combined CRM for OmniX Global Ai LLC, Dubai, UAE:
-Travel CRM + Visa Case Management + Immigration Cases (UK, USA, Schengen) + Bookings (flight, hotel, cruise, bus, insurance, transfers, packages) + Finance & Payments + Recruitment ATS & HR + WhatsApp-style omnichannel sales inbox (Meta Cloud API, Instagram, Messenger, web chat) + Marketing attribution + Automation + Dashboards.
+Production-ready (NOT a prototype) CRM for OmniX Global Ai LLC, Dubai, UAE ("Omnix CRM_3"):
+we sell subscriptions to our MT5 trading robots (EAs) for USDT, run clients' EAs on our own MT5
+server, and sell through a WhatsApp-style omnichannel inbox (Meta Cloud API). EA store, crypto
+payments, licences, MT5 accounts, IB link and live trading: ADR 0031. No recruitment, HR, visa or
+immigration modules.
 Self-hosted on a Contabo VPS.
 
 Full specification: `docs/MASTER_PROMPT.md`. Read the relevant section before starting any task. The spec wins over assumptions.
@@ -19,9 +22,8 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 - L1 Admin Panel (Owners): all business data, finance, approvals, staff; no secrets.
 - L2 Admin (Managers): department/team scope, approvals within limits.
 - L3 Worker (Executives): own + assigned records and queues.
-- L4 User Panel (Clients): own data only. NEVER any Recruitment/HR feature or data.
+- L4 User Panel (Clients): own data only: EA store, licences, orders, MT5 accounts, live trading.
 - RBAC + ABAC (action × resource × scope own/team/dept/branch/all) + field-level masking (passport no., cost/margin).
-- HR/Recruitment = separate security domain (HR dept + Founder/Owners only).
 - Staff sign-in: email + password, plus Google Authenticator once per device (ADR 0008). No passkeys, recovery codes or step-up. Maker–checker for refunds, discounts, exports, deletions, role changes.
 
 ## Stack (fixed — change only via ADR in docs/adr/)
@@ -116,4 +118,4 @@ docs/UNDERSTANDING.md (scope summary, risks, assumptions) · docs/ARCHITECTURE.m
 
 ## Current Status
 
-Kit baseline 1.0: Phase 0 done; the WhatsApp half of Phase 1 done (inbox, files, calls, templates, labels, assignment, chats by ad, alerts, Respond.io import, phone push notifications; Instagram and Messenger not yet); recruitment ATS and careers page done. Phases 2–8 not started. See docs/PROGRESS.md.
+WhatsApp inbox (Phase 1 WhatsApp half), EA store with USDT payments, licences, MT5 accounts, IB and live trading, chat export and the MT5 tools in `ea-tools/` are done. Open: CRM_2 data move, server install, phone app. The owner's 24 needs and their status: docs/PROGRESS.md, "New company".

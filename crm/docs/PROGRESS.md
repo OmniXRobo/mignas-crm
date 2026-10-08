@@ -33,14 +33,49 @@ This is **kit baseline 1.0**: a rebrandable copy of a CRM that runs in productio
 
 Instagram and Messenger channels, contacts/leads pipelines, quotes, invoices and payments, visa and immigration case management, document vault and e-sign, bookings and suppliers, automation and bot builders, broadcasts, marketing attribution, AI assist, custom reports, Founder cockpit, and the Phase 8 hardening/go-live work.
 
-## New company
+## New company: OmniX Global Ai LLC (Omnix CRM_3)
 
-- ⬜ brand.json filled in and `node rebrand.mjs --apply` run (../CUSTOMIZE.md)
-- ⬜ Logo replaced and icons rebuilt
-- ⬜ Theme colours and font applied, contrast tests green
-- ⬜ Business modules reviewed against the company's services (spec Section 1)
-- ⬜ Typecheck, lint, unit, integration and e2e tests green after rebranding
+Business: subscriptions to our MT5 trading robots (EAs), sold for USDT, plus the WhatsApp sales
+inbox. Repo: github.com/OmniXRobo/omnix-crm-3 (`main`). Staff `crm.omnixglobalai.com`, clients
+`my.omnixglobalai.com`.
+
+Set-up:
+
+- ✅ brand.json filled in and rebrand applied; OmniX Global Ai logo and icons; kit colours and fonts kept
+- ✅ Recruitment, interviews, visa and immigration removed (item 4)
+- ✅ Typecheck, lint, unit and integration tests green; e2e being brought to green in CI
+- ⏸ Founder name and email, public WhatsApp number (placeholder +971 50 000 0000 still in brand.json)
+- ⏸ IB broker and link, wallet addresses (typed into Store settings, not chat), TronGrid key (server `.env`)
 - ⬜ Server installed (docs/DEPLOYMENT.md), DNS and TLS live
-- ⬜ Founder signed in; Owners and staff added
 - ⬜ WhatsApp number connected (../guides/connect-whatsapp-number.md)
-- ⬜ Phone app built with the company's own signing key and Firebase project
+- ⬜ CRM_2 data moved (item 21): needs read access to CRM_2's database on its Contabo server
+- ⬜ Phone app with the company's own signing key and a new Firebase project (item 22)
+
+The owner's 24 needs:
+
+| #   | Need                                                              | Status | Where                                                                                     |
+| --- | ----------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
+| 1   | EAs with monthly, yearly, lifetime plans; licence, presets, guide | ✅     | Portal Store and Licences; ADR 0031                                                       |
+| 2   | One interface for Staff, Admins, Owners, Founder                  | ✅     | Staff app, permissions decide what shows                                                  |
+| 3   | Founder hidden from everyone                                      | ✅     | ADR 0015                                                                                  |
+| 4   | No recruitment, interviews, visa, immigration                     | ✅     |                                                                                           |
+| 5   | IB link prominent; free EA on IB accounts; EA run on our server   | ✅     | Portal header/sidebar, MT5 accounts, `ea-tools/agent`, docs/integrations/mt5-agent.md     |
+| 6   | EA performance PDFs                                               | ✅     | EA files of kind "Performance PDF"                                                        |
+| 7   | USDT by QR or address, receipt, automatic chain check, key shown  | ✅     | Checkout; docs/integrations/crypto-payments.md                                            |
+| 8   | One client can hold every EA                                      | ✅     |                                                                                           |
+| 9   | Kit colours, theme, quality, settings, WhatsApp connection        | ✅     |                                                                                           |
+| 10  | Signed in until Sign out; switch accounts on one device           | ✅     | 30-day sliding sessions                                                                   |
+| 11  | Auto-assign per ad; reassignment moves access and history         | ✅     | ADR 0028, 0032                                                                            |
+| 12  | Who assigned and when; Founder shows as System Assign             | ✅     | ADR 0032                                                                                  |
+| 13  | Voice note pause, scrub, delete before sending                    | ✅     |                                                                                           |
+| 14  | At least 6 months of chat history                                 | ✅     | Nothing deletes messages; the chat pages back through the full history                    |
+| 15  | Export a client's chats without media                             | ✅     | Contact panel > Export chat (.txt)                                                        |
+| 16  | Editable quick replies                                            | ✅     | Admins and above                                                                          |
+| 17  | Templates after 24 hours                                          | ✅     | ADR 0019                                                                                  |
+| 18  | Our MT5 trading live on the client dashboard                      | ✅     | `ea-tools/live-feed/OmniXLiveFeed.mq5`                                                    |
+| 19  | Sidebar                                                           | ✅     | Both apps; drawer on phones                                                               |
+| 20  | Light/dark switch                                                 | ✅     | Header of both apps                                                                       |
+| 21  | Move everything from CRM_2                                        | ⬜     | Needs CRM_2 database access                                                               |
+| 22  | Firebase for notifications and the APK                            | ⬜     | docs/integrations/firebase-fcm.md; steps given when the app is built                      |
+| 23  | Room for an AI customer-care agent                                | ✅     | ADR 0033, flag `ai.customer_care` (off)                                                   |
+| 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection |
