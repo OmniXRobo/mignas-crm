@@ -89,6 +89,7 @@ export async function upload<T>(
   path: string,
   form: FormData,
   onProgress?: (fraction: number) => void,
+  audience: Audience = 'staff',
 ): Promise<T> {
   const send = () =>
     new Promise<Response>((resolve, reject) => {
@@ -116,7 +117,7 @@ export async function upload<T>(
       xhr.send(form);
     });
   let res = await send();
-  if (res.status === 401 && (await refresh('staff'))) res = await send();
+  if (res.status === 401 && (await refresh(audience))) res = await send();
   if (!res.ok) throw await toError(res);
   return (await res.json()) as T;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type SyntheticEvent } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -13,10 +14,7 @@ import { ProblemNote } from '../ui/problem';
 export function PortalSignIn() {
   const t = useTranslations('portal');
   const ta = useTranslations('auth');
-  const tc = useTranslations('common');
-  const router = useRouter();
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -40,19 +38,6 @@ export function PortalSignIn() {
       setSent(true);
     });
   };
-
-  const verify = (value: string) =>
-    run(async () => {
-      await api('/portal/auth/otp/verify', {
-        body: { email, code: value },
-        audience: 'portal',
-        noRefresh: true,
-      });
-      router.replace('/');
-      router.refresh();
-    }).finally(() => {
-      setCode('');
-    });
 
   if (!sent)
     return (
@@ -78,8 +63,54 @@ export function PortalSignIn() {
         <Button type="submit" busy={busy} disabled={!email.includes('@')}>
           {t('sendCode')}
         </Button>
+        <p className="text-center text-sm text-muted">
+          {t('newClient')}{' '}
+          <Link href="/signup" className="text-link hover:underline">
+            {t('createAccount')}
+          </Link>
+        </p>
       </form>
     );
+
+  return (
+    <PortalCodeStep
+      email={email}
+      onBack={() => {
+        setSent(false);
+        setError(null);
+      }}
+    />
+  );
+}
+
+/** Second step of sign-in and sign-up: the 6-digit code from the email. */
+export function PortalCodeStep({ email, onBack }: { email: string; onBack: () => void }) {
+  const t = useTranslations('portal');
+  const ta = useTranslations('auth');
+  const tc = useTranslations('common');
+  const router = useRouter();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const verify = (value: string) => {
+    setBusy(true);
+    setError(null);
+    return api('/portal/auth/otp/verify', {
+      body: { email, code: value },
+      audience: 'portal',
+      noRefresh: true,
+    })
+      .then(() => {
+        router.replace('/');
+        router.refresh();
+      })
+      .catch(setError)
+      .finally(() => {
+        setBusy(false);
+        setCode('');
+      });
+  };
 
   const codeError = error instanceof ApiError && error.status < 500 ? error.message : undefined;
   return (
@@ -107,14 +138,7 @@ export function PortalSignIn() {
       <Button type="submit" busy={busy} disabled={code.length !== 6}>
         {ta('verify')}
       </Button>
-      <button
-        type="button"
-        className="text-sm text-link hover:underline"
-        onClick={() => {
-          setSent(false);
-          setError(null);
-        }}
-      >
+      <button type="button" className="text-sm text-link hover:underline" onClick={onBack}>
         {tc('back')}
       </button>
     </form>

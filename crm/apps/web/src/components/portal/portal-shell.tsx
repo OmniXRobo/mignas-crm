@@ -1,0 +1,251 @@
+'use client';
+
+import type { IbSettings } from '@flydesk/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bot,
+  ExternalLink,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  type LucideIcon,
+  Menu,
+  Receipt,
+  ServerCog,
+  X,
+} from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import { api, ApiError } from '@/lib/api';
+import { LanguageToggle } from '../language-toggle';
+import { Logo } from '../logo';
+import { ThemeToggle } from '../theme-toggle';
+import { cn } from '../ui/cn';
+import { ProblemNote } from '../ui/problem';
+import { Spinner } from '../ui/spinner';
+
+export interface PortalMe {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+const PortalMeContext = createContext<PortalMe | null>(null);
+export const usePortalMe = (): PortalMe | null => useContext(PortalMeContext);
+
+/** Calls the API as the signed-in client. */
+export const portalApi = <T,>(path: string, opts: Parameters<typeof api>[1] = {}) =>
+  api<T>(path, { ...opts, audience: 'portal' });
+
+interface Item {
+  /** Path on the portal host (my.…); the proxy maps it under /portal. */
+  href: string;
+  label: 'dashboard' | 'store' | 'licences' | 'accounts' | 'orders';
+  icon: LucideIcon;
+}
+
+const ITEMS: Item[] = [
+  { href: '/', label: 'dashboard', icon: LayoutDashboard },
+  { href: '/store', label: 'store', icon: Bot },
+  { href: '/licences', label: 'licences', icon: KeyRound },
+  { href: '/accounts', label: 'accounts', icon: ServerCog },
+  { href: '/orders', label: 'orders', icon: Receipt },
+];
+
+/** The IB link, prominent everywhere in the portal (item 5). */
+export function IbButton({ ib, compact = false }: { ib: IbSettings; compact?: boolean }) {
+  const t = useTranslations('portalNav');
+  if (!ib.link) return null;
+  return (
+    <a
+      href={ib.link}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn(
+        'flex items-center justify-center gap-2 rounded-lg bg-accent font-semibold text-accent-fg shadow-sm hover:brightness-95',
+        compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-sm',
+      )}
+    >
+      {t('openIb')}
+      <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden />
+    </a>
+  );
+}
+
+export function useIb() {
+  return useQuery({
+    queryKey: ['portal', 'ib'],
+    queryFn: () => portalApi<IbSettings>('/portal/store/ib'),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Client portal frame: sidebar on wide screens, a drawer on phones (item 19). */
+export function PortalShell({ children }: { children: ReactNode }) {
+  const t = useTranslations('portalNav');
+  const tc = useTranslations('common');
+  const router = useRouter();
+  const raw = usePathname();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  // On the my. host the browser shows "/store"; internally the route is "/portal/store".
+  const pathname = raw.replace(/^\/portal(?=\/|$)/, '') || '/';
+  const me = useQuery({
+    queryKey: ['portal-me'],
+    queryFn: () => portalApi<PortalMe>('/portal/me'),
+  });
+  const ib = useIb();
+
+  useEffect(() => {
+    if (me.error instanceof ApiError && me.error.status === 401) router.replace('/login');
+  }, [me.error, router]);
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  const signOut = async () => {
+    await portalApi('/portal/auth/logout', { method: 'POST', noRefresh: true }).catch(
+      () => undefined,
+    );
+    qc.clear();
+    router.replace('/login');
+  };
+
+  if (!me.data)
+    return (
+      <div className="flex min-h-dvh items-center justify-center p-4 text-muted">
+        {me.error && !(me.error instanceof ApiError && me.error.status === 401) ? (
+          <div className="flex max-w-md flex-col gap-3">
+            <ProblemNote error={me.error} />
+            <button className="text-link" onClick={() => void me.refetch()}>
+              {tc('retry')}
+            </button>
+          </div>
+        ) : (
+          <Spinner label={tc('loading')} />
+        )}
+      </div>
+    );
+
+  const active = (href: string) =>
+    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+
+  const nav = (
+    <nav aria-label={t('menu')} className="flex flex-1 flex-col gap-1">
+      {ITEMS.map((n) => (
+        <Link
+          key={n.href}
+          href={n.href}
+          aria-current={active(n.href) ? 'page' : undefined}
+          className={cn(
+            'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium',
+            active(n.href)
+              ? 'bg-rail-active text-rail-active-fg'
+              : 'text-rail-fg hover:bg-surface2/40',
+          )}
+        >
+          <n.icon className="size-5 shrink-0" aria-hidden />
+          {t(n.label)}
+        </Link>
+      ))}
+      {ib.data?.link ? (
+        <div className="mt-4 rounded-xl border border-line bg-surface p-3 text-text">
+          <p className="mb-2 text-xs text-muted">
+            {t('ibSide', { broker: ib.data.broker ?? t('ourBroker') })}
+          </p>
+          <IbButton ib={ib.data} />
+        </div>
+      ) : null}
+      <button
+        onClick={() => void signOut()}
+        className="mt-auto flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-rail-fg hover:bg-surface2/40"
+      >
+        <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+        {tc('signOut')}
+      </button>
+    </nav>
+  );
+
+  return (
+    <PortalMeContext.Provider value={me.data}>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded focus:bg-surface focus:p-2"
+      >
+        {tc('skipToContent')}
+      </a>
+      <div className="flex min-h-dvh">
+        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-4 border-e border-line bg-rail p-4 md:flex">
+          <Link href="/" className="block w-16" aria-label={t('home')}>
+            <Logo className="w-16" />
+          </Link>
+          {nav}
+        </aside>
+
+        {open ? (
+          <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true">
+            <button
+              className="absolute inset-0 bg-black/40"
+              aria-label={tc('close')}
+              onClick={() => {
+                setOpen(false);
+              }}
+            />
+            <aside className="absolute inset-y-0 start-0 flex w-72 max-w-[85%] flex-col gap-4 bg-rail p-4 shadow-xl">
+              <div className="flex items-center justify-between">
+                <Logo className="w-14" />
+                <button
+                  className="rounded-md p-2 text-rail-fg"
+                  aria-label={tc('close')}
+                  onClick={() => {
+                    setOpen(false);
+                  }}
+                >
+                  <X className="size-5" aria-hidden />
+                </button>
+              </div>
+              {nav}
+            </aside>
+          </div>
+        ) : null}
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 md:px-6">
+            <button
+              className="rounded-md p-2 text-muted hover:bg-surface2 md:hidden"
+              aria-label={t('menu')}
+              aria-expanded={open}
+              onClick={() => {
+                setOpen(true);
+              }}
+            >
+              <Menu className="size-5" aria-hidden />
+            </button>
+            <Link href="/" className="md:hidden" aria-label={t('home')}>
+              <Logo className="w-9" />
+            </Link>
+            {ib.data?.link ? (
+              <div className="md:hidden">
+                <IbButton ib={ib.data} compact />
+              </div>
+            ) : null}
+            <div className="ms-auto flex items-center gap-1">
+              <span className="hidden px-2 text-sm text-muted sm:inline">
+                {me.data.displayName}
+              </span>
+              <ThemeToggle />
+              <LanguageToggle />
+            </div>
+          </header>
+          <main id="main" className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+            {children}
+          </main>
+        </div>
+      </div>
+    </PortalMeContext.Provider>
+  );
+}
+
+export { QueryState } from '../ui/query-state';

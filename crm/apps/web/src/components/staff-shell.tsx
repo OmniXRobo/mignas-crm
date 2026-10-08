@@ -3,21 +3,27 @@
 import type { MeResponse, PermissionKey } from '@flydesk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Bot,
   Contact,
   Flag,
   House,
+  KeyRound,
   LogOut,
+  Menu,
   MessageCircle,
   type LucideIcon,
   ScrollText,
+  ServerCog,
   Settings,
   ShieldCheck,
   Users,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { MeContext } from '@/lib/me';
 import { applyPrefs } from '@/lib/prefs';
@@ -27,19 +33,38 @@ import { useChatAlerts } from './inbox/alerts';
 import { CallCenter } from './inbox/calls';
 import { useLiveUpdates } from '@/lib/live';
 import { Logo } from './logo';
+import { ThemeToggle } from './theme-toggle';
 import { cn } from './ui/cn';
 import { ProblemNote } from './ui/problem';
 import { Spinner } from './ui/spinner';
 
 export interface NavItem {
   href: string;
-  label: 'home' | 'inbox' | 'clients' | 'users' | 'roles' | 'audit' | 'flags' | 'settings';
+  label:
+    | 'home'
+    | 'inbox'
+    | 'clients'
+    | 'store'
+    | 'payments'
+    | 'licences'
+    | 'accounts'
+    | 'users'
+    | 'roles'
+    | 'audit'
+    | 'flags'
+    | 'settings';
   icon: LucideIcon;
   /** Shown when the user holds any of these. */
   permission?: PermissionKey | PermissionKey[];
 }
 
-const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set(['home', 'inbox', 'clients', 'settings']);
+const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
+  'home',
+  'inbox',
+  'clients',
+  'store',
+  'settings',
+]);
 
 export function navAllowed(n: NavItem, permissions: readonly string[]): boolean {
   if (!n.permission) return true;
@@ -52,6 +77,15 @@ export const NAV: NavItem[] = [
   { href: '/', label: 'home', icon: House },
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
+  { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
+  { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
+  { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },
+  {
+    href: '/store/accounts',
+    label: 'accounts',
+    icon: ServerCog,
+    permission: 'trading_account.read',
+  },
   { href: '/users', label: 'users', icon: Users, permission: 'user.read' },
   { href: '/roles', label: 'roles', icon: ShieldCheck, permission: 'role.read' },
   { href: '/audit', label: 'audit', icon: ScrollText, permission: 'audit_log.read' },
@@ -71,6 +105,10 @@ export function StaffShell({ children }: { children: ReactNode }) {
   useLiveUpdates(Boolean(me.data));
   const unreadChats = useChatAlerts(Boolean(me.data?.permissions.includes('conversation.read')));
   const ta = useTranslations('alerts');
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    setDrawer(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (me.error instanceof ApiError && me.error.status === 401)
@@ -117,8 +155,18 @@ export function StaffShell({ children }: { children: ReactNode }) {
     );
 
   const items = NAV.filter((n) => navAllowed(n, me.data.permissions));
-  const active = (href: string) =>
+  const matches = (href: string) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+  // The most specific item wins, so "/store/payments" lights Payments, not Store.
+  const current = items
+    .filter((n) => matches(n.href))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const active = (href: string) => href === current;
+  const savedMode = (theme: 'light' | 'dark') => {
+    void api('/auth/me/preferences', { method: 'PATCH', body: { theme } })
+      .then(() => qc.invalidateQueries({ queryKey: ['me'] }))
+      .catch(() => undefined);
+  };
 
   const signOut = async () => {
     await api('/auth/logout', { method: 'POST', noRefresh: true }).catch(() => undefined);
@@ -138,7 +186,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
         {/* Left rail, as in WhatsApp desktop */}
         <nav
           aria-label={t('menu')}
-          className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col items-center gap-1 border-e border-line bg-rail py-3 md:flex"
+          className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-line bg-rail py-3 md:flex"
         >
           <Link href="/" className="mb-3 block w-12" aria-label={tc('appName')}>
             <Logo className="w-12" />
@@ -183,18 +231,22 @@ export function StaffShell({ children }: { children: ReactNode }) {
 
         <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
           <header className="flex h-14 items-center justify-between gap-3 border-b border-line bg-surface px-4">
+            <button
+              className="rounded-md p-2 text-muted hover:bg-surface2 md:hidden"
+              aria-label={t('menu')}
+              aria-expanded={drawer}
+              onClick={() => {
+                setDrawer(true);
+              }}
+            >
+              <Menu className="size-5" aria-hidden />
+            </button>
             <Link href="/" className="md:hidden" aria-label={tc('appName')}>
               <Logo className="w-10" />
             </Link>
-            <div className="ms-auto flex items-center gap-3 text-sm">
-              <span className="hidden text-muted sm:inline">{me.data.displayName}</span>
-              <button
-                onClick={() => void signOut()}
-                className="rounded-md p-2 text-muted hover:bg-surface2 md:hidden"
-                aria-label={tc('signOut')}
-              >
-                <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
-              </button>
+            <div className="ms-auto flex items-center gap-1 text-sm">
+              <span className="hidden px-2 text-muted sm:inline">{me.data.displayName}</span>
+              <ThemeToggle onChange={savedMode} />
             </div>
           </header>
           <main
@@ -209,7 +261,67 @@ export function StaffShell({ children }: { children: ReactNode }) {
           </main>
         </div>
 
-        {/* Bottom bar on phones: the everyday modules; Home links to the rest. */}
+        {/* Side drawer on phones with every module (item 19). */}
+        {drawer ? (
+          <div
+            className="fixed inset-0 z-40 md:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('menu')}
+          >
+            <button
+              className="absolute inset-0 bg-black/40"
+              aria-label={tc('close')}
+              onClick={() => {
+                setDrawer(false);
+              }}
+            />
+            <nav className="absolute inset-y-0 start-0 flex w-72 max-w-[85%] flex-col gap-1 overflow-y-auto bg-rail p-4 shadow-xl">
+              <div className="mb-3 flex items-center justify-between">
+                <Logo className="w-12" />
+                <button
+                  className="rounded-md p-2 text-rail-fg"
+                  aria-label={tc('close')}
+                  onClick={() => {
+                    setDrawer(false);
+                  }}
+                >
+                  <X className="size-5" aria-hidden />
+                </button>
+              </div>
+              {items.map((n) => (
+                <Link
+                  key={n.href}
+                  href={n.href}
+                  aria-current={active(n.href) ? 'page' : undefined}
+                  className={cn(
+                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium',
+                    active(n.href)
+                      ? 'bg-rail-active text-rail-active-fg'
+                      : 'text-rail-fg hover:bg-surface2/40',
+                  )}
+                >
+                  <n.icon className="size-5 shrink-0" aria-hidden />
+                  {t(n.label)}
+                  {n.label === 'inbox' && unreadChats ? (
+                    <span className="ms-auto rounded-full bg-accent px-1.5 text-[11px] font-semibold text-accent-fg">
+                      {unreadChats > 99 ? '99+' : unreadChats}
+                    </span>
+                  ) : null}
+                </Link>
+              ))}
+              <button
+                onClick={() => void signOut()}
+                className="mt-auto flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-rail-fg hover:bg-surface2/40"
+              >
+                <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+                {tc('signOut')}
+              </button>
+            </nav>
+          </div>
+        ) : null}
+
+        {/* Bottom bar on phones: the everyday modules; the menu has the rest. */}
         <nav
           aria-label={t('menu')}
           className="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-surface md:hidden"
