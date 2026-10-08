@@ -330,8 +330,14 @@ model PortalAccount {
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   lastLoginAt    DateTime?           @map("last_login_at") @db.Timestamptz(3)
+  /// WhatsApp / phone in E.164, given at sign-up; links the client to their chat.
+  phoneE164      String?             @map("phone_e164")
+  country        String?
 
-  sessions Session[]
+  sessions        Session[]
+  orders          Order[]
+  licences        Licence[]
+  tradingAccounts TradingAccount[]
 
   @@unique([organizationId, email])
   @@map("portal_accounts")
@@ -612,17 +618,17 @@ model Conversation {
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   version            Int                @default(1)
 
-  channelAccount ChannelAccount      @relation(fields: [channelAccountId], references: [id])
-  contact        Contact             @relation(fields: [contactId], references: [id])
-  assignee       User?               @relation("ConversationAssignee", fields: [assigneeId], references: [id])
+  channelAccount ChannelAccount           @relation(fields: [channelAccountId], references: [id])
+  contact        Contact                  @relation(fields: [contactId], references: [id])
+  assignee       User?                    @relation("ConversationAssignee", fields: [assigneeId], references: [id])
   notes          ConversationNote[]
   calls          Call[]
   labels         ConversationLabel[]
   assignments    ConversationAssignment[]
   /// The click-to-WhatsApp ad the customer last came from (ADR 0028).
-  adSourceId     String?             @map("ad_source_id") @db.Uuid
-  adAt           DateTime?           @map("ad_at") @db.Timestamptz(3)
-  adSource       AdSource?           @relation(fields: [adSourceId], references: [id])
+  adSourceId     String?                  @map("ad_source_id") @db.Uuid
+  adAt           DateTime?                @map("ad_at") @db.Timestamptz(3)
+  adSource       AdSource?                @relation(fields: [adSourceId], references: [id])
 
   @@unique([channelAccountId, contactId])
   @@index([organizationId, status, lastMessageAt(sort: Desc)])
@@ -966,4 +972,315 @@ model PushSent {
 
   @@index([createdAt])
   @@map("push_sent")
+}
+
+// ───────────── EA store (ADR 0031) ─────────────
+// OmniX sells Expert Advisors (MT5 trading robots) by monthly, yearly or lifetime licence, paid in
+// crypto. Money is integer minor units (USD cents; USDT is treated as USD 1:1).
+
+enum ProductStatus {
+  draft
+  active
+  archived
+}
+
+enum PlanPeriod {
+  monthly
+  yearly
+  lifetime
+}
+
+/// One EA in the catalogue.
+model Product {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  slug           String
+  name           String
+  /// The EA model or version clients see on their licence, e.g. "Gold Scalper v4".
+  model          String
+  tagline        String?
+  description    String?
+  /// Symbols it trades, e.g. "XAUUSD, EURUSD".
+  markets        String?
+  status         ProductStatus @default(draft)
+  sortOrder      Int           @default(0) @map("sort_order")
+  /// Prices in USD cents; null = that plan is not offered.
+  priceMonthly   Int?          @map("price_monthly")
+  priceYearly    Int?          @map("price_yearly")
+  priceLifetime  Int?          @map("price_lifetime")
+  currency       String        @default("USD") @db.Char(3)
+  /// Free for an MT5 account opened and funded through our IB link.
+  ibFree         Boolean       @default(false) @map("ib_free")
+  /// "How to install" text, downloaded as a .txt file.
+  installGuide   String?       @map("install_guide")
+  version        Int           @default(1)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy      String?       @map("created_by") @db.Uuid
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?       @map("updated_by") @db.Uuid
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(3)
+
+  files    ProductFile[]
+  orders   Order[]
+  licences Licence[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, status, sortOrder])
+  @@map("products")
+}
+
+/// A file attached to an EA: performance sheet (PDF), preset (.set), the EA itself (.ex5) or a picture.
+model ProductFile {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  productId      String    @map("product_id") @db.Uuid
+  /// performance, preset, ea, image.
+  kind           String
+  fileName       String    @map("file_name")
+  mimeType       String    @map("mime_type")
+  fileSize       Int       @map("file_size")
+  sha256         String
+  storageKey     String    @map("storage_key")
+  uploadedBy     String?   @map("uploaded_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([productId, kind])
+  @@map("product_files")
+}
+
+/// Where clients send crypto. The network is never assumed: a wrong chain loses the money.
+model CryptoWallet {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// TRC20 (Tron), BEP20 (BNB Smart Chain) or ERC20 (Ethereum).
+  network        String
+  asset          String   @default("USDT")
+  address        String
+  label          String?
+  enabled        Boolean  @default(true)
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+
+  payments Payment[]
+
+  @@unique([organizationId, network, asset, address])
+  @@map("crypto_wallets")
+}
+
+enum OrderStatus {
+  awaiting_payment
+  verifying
+  paid
+  rejected
+  cancelled
+}
+
+/// A client choosing an EA and a plan. Paid orders issue a licence.
+model Order {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  organizationId  String      @map("organization_id") @db.Uuid
+  portalAccountId String      @map("portal_account_id") @db.Uuid
+  productId       String      @map("product_id") @db.Uuid
+  period          PlanPeriod
+  /// Price frozen when ordered, USD cents.
+  amountMinor     Int         @map("amount_minor")
+  currency        String      @default("USD") @db.Char(3)
+  status          OrderStatus @default(awaiting_payment)
+  paidAt          DateTime?   @map("paid_at") @db.Timestamptz(3)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  portalAccount PortalAccount @relation(fields: [portalAccountId], references: [id])
+  product       Product       @relation(fields: [productId], references: [id])
+  payments      Payment[]
+  licence       Licence?
+
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@index([portalAccountId, createdAt(sort: Desc)])
+  @@map("orders")
+}
+
+enum PaymentStatus {
+  /// Sent by the client; the chain check runs.
+  checking
+  confirmed
+  rejected
+}
+
+/// A crypto transfer a client says they made: transaction id and/or receipt screenshot.
+model Payment {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  orderId         String        @map("order_id") @db.Uuid
+  portalAccountId String        @map("portal_account_id") @db.Uuid
+  walletId        String        @map("wallet_id") @db.Uuid
+  network         String
+  asset           String
+  address         String
+  txHash          String?       @map("tx_hash")
+  amountMinor     Int           @map("amount_minor")
+  /// What the chain says arrived, USD cents.
+  receivedMinor   Int?          @map("received_minor")
+  receiptKey      String?       @map("receipt_key")
+  receiptName     String?       @map("receipt_name")
+  receiptMime     String?       @map("receipt_mime")
+  status          PaymentStatus @default(checking)
+  /// Why the chain check has not confirmed it yet, in words staff and the client can read.
+  checkNote       String?       @map("check_note")
+  checkAttempts   Int           @default(0) @map("check_attempts")
+  nextCheckAt     DateTime?     @map("next_check_at") @db.Timestamptz(3)
+  /// chain (automatic) or staff.
+  verifiedBy      String?       @map("verified_by")
+  verifiedById    String?       @map("verified_by_id") @db.Uuid
+  verifiedAt      DateTime?     @map("verified_at") @db.Timestamptz(3)
+  rejectReason    String?       @map("reject_reason")
+  chainData       Json?         @map("chain_data")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order  Order        @relation(fields: [orderId], references: [id])
+  wallet CryptoWallet @relation(fields: [walletId], references: [id])
+
+  /// A transaction pays for one order only.
+  @@unique([network, txHash])
+  @@index([status, nextCheckAt])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+enum LicenceStatus {
+  active
+  expired
+  revoked
+}
+
+/// A licence key for one EA. New keys are stored encrypted so clients can copy them any time;
+/// keys carried over from CRM_2 exist only as a hash (`keyEnc` null, `legacy` true).
+model Licence {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  organizationId   String        @map("organization_id") @db.Uuid
+  portalAccountId  String        @map("portal_account_id") @db.Uuid
+  productId        String        @map("product_id") @db.Uuid
+  orderId          String?       @unique @map("order_id") @db.Uuid
+  /// AES-256-GCM (context `licence.key`).
+  keyEnc           Bytes?        @map("key_enc")
+  /// SHA-256 of the key, for the EA's online check.
+  keyHash          String        @unique @map("key_hash")
+  keyPrefix        String        @map("key_prefix")
+  legacy           Boolean       @default(false)
+  period           PlanPeriod?
+  /// purchase, ib, manual, migrated.
+  source           String
+  status           LicenceStatus @default(active)
+  startsAt         DateTime      @map("starts_at") @db.Timestamptz(3)
+  /// Null for lifetime.
+  expiresAt        DateTime?     @map("expires_at") @db.Timestamptz(3)
+  /// The MT5 account the licence is tied to (IB licences always; others once first used).
+  accountLogin     String?       @map("account_login")
+  tradingAccountId String?       @map("trading_account_id") @db.Uuid
+  issuedById       String?       @map("issued_by_id") @db.Uuid
+  revokedAt        DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  revokedById      String?       @map("revoked_by_id") @db.Uuid
+  revokeReason     String?       @map("revoke_reason")
+  lastCheckAt      DateTime?     @map("last_check_at") @db.Timestamptz(3)
+  lastCheckAccount String?       @map("last_check_account")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  portalAccount PortalAccount @relation(fields: [portalAccountId], references: [id])
+  product       Product       @relation(fields: [productId], references: [id])
+  order         Order?        @relation(fields: [orderId], references: [id])
+
+  @@index([portalAccountId, status])
+  @@index([organizationId, status, expiresAt])
+  @@map("licences")
+}
+
+/// A client's real MT5 account, linked in the portal so we run their chosen EA on our server.
+model TradingAccount {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  portalAccountId String    @map("portal_account_id") @db.Uuid
+  broker          String
+  server          String
+  login           String
+  /// MT5 master password, AES-256-GCM (context `trading_account.password`). Only the agent on our
+  /// MT5 server ever receives it.
+  passwordEnc     Bytes     @map("password_enc")
+  /// Opened through our IB link: not_ib, pending, verified, rejected.
+  ibStatus        String    @default("not_ib") @map("ib_status")
+  ibNote          String?   @map("ib_note")
+  ibCheckedAt     DateTime? @map("ib_checked_at") @db.Timestamptz(3)
+  ibCheckedById   String?   @map("ib_checked_by_id") @db.Uuid
+  /// The EA to run on it.
+  productId       String?   @map("product_id") @db.Uuid
+  licenceId       String?   @map("licence_id") @db.Uuid
+  /// none, queued, installing, running, stopping, stopped, error.
+  setupStatus     String    @default("none") @map("setup_status")
+  setupNote       String?   @map("setup_note")
+  agentId         String?   @map("agent_id") @db.Uuid
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  portalAccount PortalAccount @relation(fields: [portalAccountId], references: [id])
+
+  @@unique([organizationId, server, login])
+  @@index([setupStatus, agentId])
+  @@map("trading_accounts")
+}
+
+/// The program on our Windows MT5 server that installs and runs EAs on clients' accounts.
+model EaAgent {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  /// SHA-256 of the agent's token; the token is shown once.
+  tokenHash      String    @unique @map("token_hash")
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@map("ea_agents")
+}
+
+/// One of our own MT5 accounts streamed live to the client portal (item 18) by the OmniX Live
+/// Feed EA.
+model LiveFeed {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  tokenHash      String    @unique @map("token_hash")
+  enabled        Boolean   @default(true)
+  sortOrder      Int       @default(0) @map("sort_order")
+  /// Latest account picture: balance, equity, positions, recent deals.
+  snapshot       Json?
+  /// Equity points for the chart, newest last (kept short).
+  history        Json      @default("[]")
+  updatedAt      DateTime? @map("updated_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@map("live_feeds")
+}
+
+/// Organization-wide settings for the store and the extras (IB link, AI agent, VOIP), as JSON per
+/// key. Secrets inside are encrypted by the service that owns the key.
+model AppSetting {
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String
+  value          Json
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+
+  @@id([organizationId, key])
+  @@map("app_settings")
 }
