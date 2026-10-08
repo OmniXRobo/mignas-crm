@@ -1,5 +1,5 @@
 {
-  "apiUrl": "https://crm.omnixglobalai.com",
+  "apiUrl": "https://soft.omnixglobalai.com",
   "tokenFile": "C:\\OmniX\\agent\\token.txt",
   "templateTerminal": "C:\\OmniX\\template",
   "root": "C:\\OmniX",

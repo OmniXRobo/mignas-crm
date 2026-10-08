@@ -15,7 +15,7 @@
 #property version   "1.00"
 #property description "Shares this account's live trading with the OmniX client portal. Read-only."
 
-input string CrmUrl          = "https://crm.omnixglobalai.com"; // CRM address
+input string CrmUrl          = "https://soft.omnixglobalai.com"; // CRM address
 input string FeedToken       = "";                              // Feed token (omxf_...)
 input int    IntervalSeconds = 5;                               // Send every (seconds)
 input int    MaxDeals        = 100;                             // Closed deals to show (max 100)

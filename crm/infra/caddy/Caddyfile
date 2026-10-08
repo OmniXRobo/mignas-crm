@@ -1,6 +1,6 @@
 # FlyDesk edge proxy. Hosts come from the environment (see .env.example):
-#   STAFF_HOST   crm.omnixglobalai.com   staff app      /api/* → api:4000, rest → web:3000
-#   PORTAL_HOST  my.omnixglobalai.com    client portal  /api/* → api:4000, rest → web:3000
+#   STAFF_HOST   soft.omnixglobalai.com   staff app      /api/* → api:4000, rest → web:3000
+#   PORTAL_HOST  user.omnixglobalai.com    client portal  /api/* → api:4000, rest → web:3000
 #   CAREERS_HOST careers.omnixglobalai.com              /api/* → api:4000, rest → web:3000
 #   API_HOST     api.omnixglobalai.com   machine-to-machine only: webhooks + health, everything else 404
 #   FILES_HOST   files.omnixglobalai.com MinIO S3 API (presigned URLs only; buckets are private)

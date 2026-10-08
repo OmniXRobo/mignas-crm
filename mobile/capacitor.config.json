@@ -5,11 +5,11 @@
   "appendUserAgent": "FlyDeskApp/1.1",
   "backgroundColor": "#FFFFFF",
   "server": {
-    "url": "https://crm.omnixglobalai.com",
+    "url": "https://soft.omnixglobalai.com",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
-      "crm.omnixglobalai.com"
+      "soft.omnixglobalai.com"
     ]
   },
   "android": {

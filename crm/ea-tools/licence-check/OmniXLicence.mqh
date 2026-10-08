@@ -23,7 +23,7 @@
 //+------------------------------------------------------------------+
 
 #ifndef OMNIX_CRM_URL
-#define OMNIX_CRM_URL "https://crm.omnixglobalai.com"
+#define OMNIX_CRM_URL "https://soft.omnixglobalai.com"
 #endif
 #ifndef OMNIX_CHECK_HOURS
 #define OMNIX_CHECK_HOURS 4

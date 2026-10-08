@@ -30,7 +30,7 @@ Behaviour:
 - IB licences are tied to their account from the start.
 - Keys migrated from CRM_2 are matched on CRM_2's stored hash.
 
-MQL5 side: add `https://crm.omnixglobalai.com` under Tools > Options > Expert Advisors > "Allow
+MQL5 side: add `https://soft.omnixglobalai.com` under Tools > Options > Expert Advisors > "Allow
 WebRequest for listed URL", call `WebRequest("POST", url + "/api/v1/licences/check", ...)` in
 `OnInit()` and every few hours in `OnTimer()`. If the server cannot be reached, keep running for a
 grace period (we suggest 24 hours) rather than stopping trades on a network blip.

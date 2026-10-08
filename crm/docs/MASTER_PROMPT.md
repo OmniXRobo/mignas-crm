@@ -79,7 +79,7 @@ Optimized for a single Contabo VPS, a small team and long-term maintainability.
 
 - **Monorepo:** pnpm workspaces + Turborepo; TypeScript strict everywhere; no `any`.
 - **apps/web:** Next.js (App Router, latest stable), React, Tailwind CSS, shadcn/ui (Radix primitives), TanStack Query, TanStack Table (virtualized), React Hook Form + Zod, Framer Motion, react-three-fiber + drei (3D, lazy-loaded), ECharts or Recharts, next-intl (i18n + RTL), Lucide/Phosphor icons, React Flow (automation builder). Installable **PWA** with web push.
-  - Staff app at `crm.omnixglobalai.com`, Client portal at `my.omnixglobalai.com` — separate route groups, layouts and auth cookies.
+  - Staff app at `soft.omnixglobalai.com`, Client portal at `user.omnixglobalai.com` — separate route groups, layouts and auth cookies.
 - **apps/api:** NestJS modular monolith, REST `/api/v1` with auto-generated OpenAPI 3.1, WebSocket gateway (Socket.IO + Redis adapter) for realtime.
 - **apps/worker:** BullMQ workers — webhook processing, outbound message queue, media downloads, automations, scheduled jobs, imports, PDF generation, reports, emails.
 - **Database:** PostgreSQL 16+ with Prisma ORM (use raw SQL migrations where Prisma lacks support: partitions, RLS policies, triggers). PgBouncer for pooling. Postgres Row-Level Security on the most sensitive tables (HR, documents, finance) in addition to service-layer scoping.
@@ -428,7 +428,7 @@ Index every list/filter/sort path. Partition `messages` and `audit_logs` monthly
 
 - Recommend exact VPS sizing after estimating load (starting point: production ≥ 8 vCPU / 16–32 GB RAM / NVMe; separate smaller staging VPS preferred). Ubuntu LTS.
 - Docker Compose services: caddy, web, api, worker (scalable), postgres, pgbouncer, redis, minio, clamav, coturn, prometheus, grafana, loki, promtail, uptime-kuma, glitchtip.
-- **Domains:** `crm.omnixglobalai.com` (staff), `my.omnixglobalai.com` (client portal), `api.omnixglobalai.com` (API + webhooks), `files.omnixglobalai.com` (user content), `careers.omnixglobalai.com` (optional), status page. Document every DNS record I must add, plus SPF, DKIM and DMARC for email sending.
+- **Domains:** `soft.omnixglobalai.com` (staff), `user.omnixglobalai.com` (client portal), `api.omnixglobalai.com` (API + webhooks), `files.omnixglobalai.com` (user content), `careers.omnixglobalai.com` (optional), status page. Document every DNS record I must add, plus SPF, DKIM and DMARC for email sending.
 - **Backups:** PostgreSQL continuous WAL archiving + daily base backups (pgBackRest or WAL-G) to encrypted offsite storage; MinIO replication offsite; retention 7 daily / 4 weekly / 12 monthly; **automated weekly restore test** with report; RPO ≤ 15 minutes, RTO ≤ 2 hours; snapshot before every migration.
 - **Deploy pipeline:** tests → build → scan → push → SSH deploy → pre-migration backup → migrate → health checks → switch traffic → auto-rollback on failure. Semantic versioning, tagged releases, changelog.
 - **Environments:** local (Docker Compose), staging (mirrors production, anonymized data only), production.

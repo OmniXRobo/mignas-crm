@@ -36,8 +36,8 @@ Instagram and Messenger channels, contacts/leads pipelines, quotes, invoices and
 ## New company: OmniX Global Ai LLC (Omnix CRM_3)
 
 Business: subscriptions to our MT5 trading robots (EAs), sold for USDT, plus the WhatsApp sales
-inbox. Repo: github.com/OmniXRobo/omnix-crm-3 (`main`). Staff `crm.omnixglobalai.com`, clients
-`my.omnixglobalai.com`.
+inbox. Repo: github.com/OmniXRobo/omnix-crm-3 (`main`). Staff `soft.omnixglobalai.com`, clients
+`user.omnixglobalai.com`: CRM_3 is the upgrade of CRM_2 and replaces it at CRM_2's own addresses.
 
 Set-up:
 

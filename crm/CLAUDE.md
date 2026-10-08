@@ -9,6 +9,8 @@ we sell subscriptions to our MT5 trading robots (EAs) for USDT, run clients' EAs
 server, and sell through a WhatsApp-style omnichannel inbox (Meta Cloud API). EA store, crypto
 payments, licences, MT5 accounts, IB link and live trading: ADR 0031. No recruitment, HR, visa or
 immigration modules.
+Omnix CRM_3 is the upgraded version of Omnix CRM_2, not a separate CRM: it takes over CRM_2's
+addresses (staff `soft.omnixglobalai.com`, clients `user.omnixglobalai.com`) and its data (item 21).
 Self-hosted on a Contabo VPS.
 
 Full specification: `docs/MASTER_PROMPT.md`. Read the relevant section before starting any task. The spec wins over assumptions.
@@ -30,7 +32,7 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 
 - Monorepo: pnpm + Turborepo, TypeScript strict, no `any`.
 - apps/web: Next.js App Router, Tailwind, shadcn/ui, TanStack Query/Table, RHF + Zod, Framer Motion, react-three-fiber (lazy 3D), next-intl (RTL), React Flow, PWA.
-  Staff: crm.omnixglobalai.com | Clients: my.omnixglobalai.com
+  Staff: soft.omnixglobalai.com | Clients: user.omnixglobalai.com
 - apps/api: NestJS modular monolith, REST /api/v1 + OpenAPI 3.1, Socket.IO (Redis adapter).
 - apps/worker: BullMQ (webhooks, outbound queue, media, automations, imports, PDFs, reports).
 - PostgreSQL 16+ + Prisma (raw SQL for partitions/RLS/triggers), PgBouncer, Redis 7, MinIO, ClamAV, ffmpeg, sharp, coturn (WebRTC calls).

@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Phone-app notifications (ADR 0029, migration 0018): the OmniX CRM app registers for Firebase notifications after sign-in; every new WhatsApp message rings the phones of whoever holds the chat, or of everyone who can take it while nobody does, with the customer's name and the message, and tapping opens the chat. Signing out stops them. Off until the worker has `FCM_SERVICE_ACCOUNT`.
 - New chats by ad (ADR 0028, migration 0017): customers from a Facebook or Instagram ad go to the people chosen for that ad (Chats > Assign chats > New chats by ad); chats show an "Ad" tag and the ad in Contact info.
 - The new transparent OmniX Global Ai logo everywhere (header, login, careers, privacy, favicon and phone home-screen icon).
-- A public privacy policy page at /privacy on both hosts, in English and Arabic, for the Meta app's Privacy policy URL (https://crm.omnixglobalai.com/privacy).
+- A public privacy policy page at /privacy on both hosts, in English and Arabic, for the Meta app's Privacy policy URL (https://soft.omnixglobalai.com/privacy).
 - Respond.io import, from the dry run on the real export: an `--assignees` file maps Respond.io staff emails to FlyDesk logins (email or staff ID), staff replies are credited by Respond.io user id, closing notes become "Closing note" lines in the chat, and template messages keep their text.
 - Recruitment (Interviews): jobs with a stage board, candidates, interview scheduling with a panel, scorecards, and an Interviews page; English and Arabic (migration 0006, ADR 0017).
 - WhatsApp inbox foundation: message schema (migration 0005), webhook signature check and payload parsing.
@@ -30,7 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Chats for daily work (ADR 0027, migration 0016): the chat list scrolls through every chat; Unread and Waiting for reply filters; a count on Chats and the browser tab, a sound and desktop notifications for new customer messages (Settings → Chat alerts); new chats on a number shared automatically among chosen people, fewest open chats first, with returning customers kept with their person; a Clients page listing everyone chatted with, searchable and filtered by kind.
 - Respond.io import (ADR 0026): a server command copies Respond.io contacts, chats, messages and files into Chats with their original times and senders, from the API export or the Data export CSVs; safe to run again, with a per-contact check report.
 - Staff IDs and Admin (ADR 0025, migration 0015): staff can sign in with a staff ID and no email; a company-wide Admin role adds staff (staff IDs or emails) but not Owners or other Admins.
-- Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at my.omnixglobalai.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
+- Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at user.omnixglobalai.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
 - Temporary passwords (ADR 0023): Users → Add staff makes an account with a temporary password shown once (no expiry; replaced at first sign-in), "New temporary password" for a forgotten one, and a server script that creates many logins from a list.
 
 ### Changed (chats)

@@ -133,7 +133,7 @@
     "method_invite": "أرسل رابط دعوة",
     "method_invite_help": "يختار كلمة مروره من رابط. يعمل الرابط لمدة 30 يومًا.",
     "tempPassword": "كلمة المرور المؤقتة",
-    "tempPasswordHelp": "أعطِ {email} كلمة المرور هذه. يسجّل الدخول في crm.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator.",
+    "tempPasswordHelp": "أعطِ {email} كلمة المرور هذه. يسجّل الدخول في soft.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator.",
     "tempPasswordOnce": "انسخها الآن. لن تظهر مرة أخرى؛ إذا ضاعت استخدم \"كلمة مرور مؤقتة جديدة\".",
     "newPassword": "كلمة مرور مؤقتة جديدة",
     "newPasswordConfirm": "إعطاء {name} كلمة مرور مؤقتة جديدة؟ تتوقف كلمة مروره الحالية ويُسجَّل خروجه من كل الأجهزة. يبقى المصادِق كما هو.",
@@ -146,7 +146,7 @@
     "staffIdHint": "ما يكتبه لتسجيل الدخول، مثل rashid.k. أحرف وأرقام ونقطة وشرطة وشرطة سفلية.",
     "firstPassword": "كلمة المرور الأولى (اختياري)",
     "firstPasswordHint": "12 حرفًا على الأقل. اتركها فارغة وسننشئ واحدة. يختار كلمة مروره عند أول تسجيل دخول.",
-    "tempPasswordHelpId": "أعطه رقم الموظف وكلمة المرور هذه. يسجّل الدخول في crm.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator."
+    "tempPasswordHelpId": "أعطه رقم الموظف وكلمة المرور هذه. يسجّل الدخول في soft.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator."
   },
   "roles": {
     "title": "الأدوار",

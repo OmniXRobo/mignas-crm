@@ -10,7 +10,7 @@ Candidates reach OmniX Global Ai through walk-ins, WhatsApp and job boards, and 
 
 ## Decision
 
-- **Where:** `/careers` on the existing hosts, so the public address is `https://my.omnixglobalai.com/careers` (it also answers on `crm.`). No new DNS record, Caddy entry or environment variable is needed. The infra's optional `CAREERS_HOST` (careers.omnixglobalai.com) stays unused until DNS, Caddy and the API's allowed origins are set up for it.
+- **Where:** `/careers` on the existing hosts, so the public address is `https://user.omnixglobalai.com/careers` (it also answers on `crm.`). No new DNS record, Caddy entry or environment variable is needed. The infra's optional `CAREERS_HOST` (careers.omnixglobalai.com) stays unused until DNS, Caddy and the API's allowed origins are set up for it.
 - **What shows:** a job appears while it is open and HR ticked **Show on the careers page** (`hr_jobs.careers_visible`, migration 0014). The public API (`GET /api/v1/careers/jobs`, `GET /careers/jobs/:id`) returns the title, department name, type, location, description and posting date. It never returns the owner, the pipeline, counts or pay.
 - **Applying:** `POST /api/v1/careers/jobs/:id/apply` (multipart: `data` JSON plus an optional CV) is signed out and limited to 5 a quarter-hour per address.
   - It needs a name, a mobile number in international form and ticked consent. Email, nationality, location, visa status and a message are optional.

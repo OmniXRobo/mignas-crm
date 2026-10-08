@@ -133,7 +133,7 @@
     "method_invite": "Send an invite link",
     "method_invite_help": "They choose their own password from a link. The link works for 30 days.",
     "tempPassword": "Temporary password",
-    "tempPasswordHelp": "Give {email} this password. They sign in at crm.omnixglobalai.com, choose their own password and set up Google Authenticator.",
+    "tempPasswordHelp": "Give {email} this password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator.",
     "tempPasswordOnce": "Copy it now. It is not shown again; if it is lost, use \"New temporary password\".",
     "newPassword": "New temporary password",
     "newPasswordConfirm": "Give {name} a new temporary password? Their current password stops working and they are signed out everywhere. Their authenticator stays as it is.",
@@ -146,7 +146,7 @@
     "staffIdHint": "What they type to sign in, e.g. rashid.k. Letters, numbers, dot, dash or underscore.",
     "firstPassword": "First password (optional)",
     "firstPasswordHint": "At least 12 characters. Leave empty and we will make one. They choose their own at first sign-in.",
-    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at crm.omnixglobalai.com, choose their own password and set up Google Authenticator."
+    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator."
   },
   "roles": {
     "title": "Roles",

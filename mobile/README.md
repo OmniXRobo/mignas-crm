@@ -1,6 +1,6 @@
 # OmniX CRM phone app
 
-Android APK and iPhone app for https://crm.omnixglobalai.com, built with Capacitor 8. The app opens
+Android APK and iPhone app for https://soft.omnixglobalai.com, built with Capacitor 8. The app opens
 the live CRM inside a native shell, so every server update shows up in the app with no new
 install. Private distribution only: no Play Store or App Store submission.
 

@@ -65,7 +65,7 @@ Swipe actions (archive, pin, mark unread), long-press menu, floating new-chat bu
 
 ## 3. Navigation map per portal
 
-### L0 Founder (crm.omnixglobalai.com)
+### L0 Founder (soft.omnixglobalai.com)
 
 ```
 Cockpit (3D globe, KPIs)
@@ -111,7 +111,7 @@ My Day (tasks, SLAs, targets, commission)
 └─ My performance
 ```
 
-### L4 Client (my.omnixglobalai.com, mobile-first, bottom tabs)
+### L4 Client (user.omnixglobalai.com, mobile-first, bottom tabs)
 
 ```
 Home (active cases timeline, upcoming trips, pending actions)

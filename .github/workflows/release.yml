@@ -165,7 +165,7 @@ jobs:
     # The `production` environment requires a manual approval (Settings → Environments).
     environment:
       name: production
-      url: https://${{ vars.PRODUCTION_STAFF_HOST || 'crm.omnixglobalai.com' }}
+      url: https://${{ vars.PRODUCTION_STAFF_HOST || 'soft.omnixglobalai.com' }}
     permissions:
       contents: read
       packages: read

@@ -7,7 +7,7 @@ Status: draft for Founder review · 2026-09-26
 1. **FlyDesk**: one production CRM for OmniX Global Ai LLC (Dubai) covering sales, visa and immigration cases, bookings, finance, HR/ATS, marketing attribution and automation. It will hold real money, passports and personal data.
 2. The daily heart of it is a **WhatsApp-Business-style omnichannel Workspace** (WhatsApp Cloud API direct, Instagram, Messenger, web chat), copying WhatsApp's UX patterns but never Meta's brand assets.
 3. **Five access levels**: L0 Founder, L1 Owners, L2 Managers, L3 Executives, L4 Clients. RBAC + ABAC with field masking, maker–checker approvals, mandatory staff MFA. HR/recruitment is a sealed security domain, invisible to clients and non-HR staff.
-4. **Two front doors**: staff app at `crm.omnixglobalai.com`, mobile-first client portal at `my.omnixglobalai.com`; English and Arabic (RTL) from day one; light/dark themes.
+4. **Two front doors**: staff app at `soft.omnixglobalai.com`, mobile-first client portal at `user.omnixglobalai.com`; English and Arabic (RTL) from day one; light/dark themes.
 5. **Fixed stack**: pnpm + Turborepo monorepo; Next.js web, NestJS API, BullMQ worker; PostgreSQL 16 + Prisma, Redis 7, MinIO, Caddy; Docker Compose on a Contabo VPS.
 6. **Modular monolith, event-driven inside**: transactional outbox → BullMQ, idempotent webhooks, adapters for every external vendor.
 7. **Contacts are keyed on compound identity** (BSUID first, then E.164 phone, email, hashed passport), because WhatsApp usernames mean some customers arrive without a phone number.

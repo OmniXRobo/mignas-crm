@@ -317,7 +317,7 @@ enum PortalAccountStatus {
   suspended
 }
 
-/// A client's login to my.omnixglobalai.com. Linked to a Contact once the Contacts module lands (Phase 2).
+/// A client's login to user.omnixglobalai.com. Linked to a Contact once the Contacts module lands (Phase 2).
 model PortalAccount {
   id             String              @id @default(uuid(7)) @db.Uuid
   organizationId String              @map("organization_id") @db.Uuid
