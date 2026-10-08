@@ -133,6 +133,8 @@ jobs:
       - if: steps.has.outputs.e2e == 'true'
         name: Install, build, migrate, seed
         run: |
+          # Voice notes are converted with ffmpeg, as the API image does in production.
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           echo "FIELD_ENCRYPTION_KEYS=1:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           pnpm install --frozen-lockfile
           pnpm build
