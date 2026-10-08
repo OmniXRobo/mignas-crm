@@ -1,0 +1,35 @@
+# Keep the Docker build context small and free of secrets.
+# Images are built from the repo root: docker build -f apps/<app>/Dockerfile .
+
+# VCS and editor state
+.git
+.github
+.vscode
+.idea
+**/.DS_Store
+
+# Secrets: never send env files into a build context (.env.example is harmless but unused)
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+
+# Dependencies and build output: rebuilt inside the image
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/generated
+**/*.tsbuildinfo
+**/playwright-report
+**/test-results
+
+# Not needed to build any image
+docs
+infra
+**/*.log
+**/Dockerfile
+.dockerignore

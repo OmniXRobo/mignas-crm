@@ -1,0 +1,95 @@
+import { z } from 'zod';
+
+const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+
+/** Every variable the API reads. Documented in the repo-root .env.example. */
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().min(1),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  /** Browser origins allowed to call state-changing endpoints (staff app and client portal). */
+  STAFF_ORIGIN: z.url(),
+  PORTAL_ORIGIN: z.url(),
+  /** Account name shown in Google Authenticator next to the user's email. */
+  TOTP_ISSUER: z.string().min(1).max(40).default('Demo Travel CRM'),
+  FIELD_ENCRYPTION_KEYS: z.string().min(1),
+  FIELD_ENCRYPTION_ACTIVE_KEY: z.coerce.number().int().positive(),
+  COOKIE_SECURE: bool.default(true),
+  /** Trust X-Forwarded-For from this many proxy hops (Caddy = 1). */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('Demo Travel <no-reply@demotravel.example>'),
+  OPENAPI_ENABLED: bool.default(false),
+  /** Meta Graph API (docs/integrations/meta-whatsapp.md). Only tests point the base URL elsewhere. */
+  META_GRAPH_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d$/)
+    .default('v25.0'),
+  META_GRAPH_BASE_URL: z.url().default('https://graph.facebook.com'),
+  /** Public address Meta calls for webhooks; defaults to the staff origin, which routes /api. */
+  WEBHOOK_BASE_URL: z.url().optional(),
+  /** Chat files (MinIO). Without them, sending files shows "not configured". */
+  S3_ENDPOINT: z.url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ACCESS_KEY: z.string().min(1).optional(),
+  S3_SECRET_KEY: z.string().min(1).optional(),
+  S3_MEDIA_BUCKET: z.string().default('flydesk-media'),
+  /** ClamAV clamd; production always sets it (docker-compose.yml). Uploads fail closed when set. */
+  /** Live updates from the worker (ADR 0020). Without it the browser falls back to checking often. */
+  REDIS_URL: z.string().min(1).optional(),
+  CLAMAV_HOST: z.string().min(1).optional(),
+  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
+  /** Converts recorded voice notes to Ogg Opus, the format WhatsApp plays as a voice message. */
+  FFMPEG_PATH: z.string().default('ffmpeg'),
+  /**
+   * WhatsApp calls: ICE servers for the browser, as JSON, e.g.
+   * [{"urls":"turn:turn.demotravel.example:3478","username":"…","credential":"…"}]. Optional: Meta's
+   * media servers are public, so most networks connect without one.
+   */
+  WEBRTC_ICE_SERVERS: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return [];
+      try {
+        return z
+          .array(
+            z.object({
+              urls: z.union([z.string(), z.array(z.string())]),
+              username: z.string().optional(),
+              credential: z.string().optional(),
+            }),
+          )
+          .parse(JSON.parse(v));
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'WEBRTC_ICE_SERVERS must be a JSON list of ICE servers',
+        });
+        return z.NEVER;
+      }
+    }),
+  /** Test-only switch. */
+  RATE_LIMIT_DISABLED: bool.default(false),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'log', 'debug', 'verbose']).default('log'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+    throw new Error(`Invalid environment:\n${lines.join('\n')}`);
+  }
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.RATE_LIMIT_DISABLED) {
+    throw new Error('RATE_LIMIT_DISABLED must not be set in production');
+  }
+  if (parsed.data.NODE_ENV === 'production' && !parsed.data.COOKIE_SECURE) {
+    throw new Error('COOKIE_SECURE must be true in production');
+  }
+  return parsed.data;
+}
+
+export const ENV = Symbol('ENV');

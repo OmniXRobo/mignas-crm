@@ -1,0 +1,112 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
+import { type IssuedTokens, SessionService } from '../auth/session.service.js';
+import { newNumericCode, safeEqualHex, sha256 } from '../auth/tokens.js';
+import { Problem } from '../common/problem.js';
+import { MailService } from '../mail/mail.service.js';
+import { OrganizationContext } from '../prisma/organization.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+const OTP_TTL_MS = 10 * 60_000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_PER_WINDOW = 3;
+const OTP_WINDOW_MS = 15 * 60_000;
+
+const otpHash = (organizationId: string, email: string, code: string): string =>
+  sha256(`${organizationId}:${email}:${code}`);
+
+/** Passwordless email sign-in for clients (L4). WhatsApp OTP joins once the WhatsApp channel is live. */
+@Injectable()
+export class PortalService {
+  private readonly logger = new Logger('PortalService');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sessions: SessionService,
+    private readonly mail: MailService,
+    private readonly audit: AuditService,
+    private readonly org: OrganizationContext,
+  ) {}
+
+  /**
+   * Always resolves the same way whether or not the email has an account, so the response never
+   * reveals who is a client. Only fails loudly when email sending is not configured at all.
+   */
+  async requestOtp(email: string): Promise<void> {
+    if (!this.mail.configured)
+      throw Problem.notConfigured(
+        'Sign-in by email is not available yet. Please contact Demo Travel on WhatsApp.',
+      );
+    const organizationId = await this.org.defaultOrganizationId();
+    const account = await this.prisma.db.portalAccount.findUnique({
+      where: { organizationId_email: { organizationId, email } },
+    });
+    if (!account || account.status !== 'active') return;
+    const recent = await this.prisma.db.portalOtp.count({
+      where: { organizationId, email, createdAt: { gt: new Date(Date.now() - OTP_WINDOW_MS) } },
+    });
+    if (recent >= OTP_MAX_PER_WINDOW) return;
+
+    const code = newNumericCode();
+    await this.prisma.db.portalOtp.create({
+      data: {
+        organizationId,
+        email,
+        codeHash: otpHash(organizationId, email, code),
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      },
+    });
+    try {
+      await this.mail.send({
+        to: email,
+        subject: `${code} is your Demo Travel sign-in code`,
+        text: `Your Demo Travel sign-in code is ${code}.\nIt expires in 10 minutes. If you did not ask for it, you can ignore this email.\n`,
+      });
+    } catch (e) {
+      this.logger.error(`OTP email failed: ${(e as Error).message}`);
+    }
+  }
+
+  async verifyOtp(email: string, code: string): Promise<IssuedTokens> {
+    const organizationId = await this.org.defaultOrganizationId();
+    const otp = await this.prisma.db.portalOtp.findFirst({
+      where: { organizationId, email, consumedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const invalid = Problem.unauthenticated(
+      'That code is not valid or has expired. Request a new one.',
+    );
+    if (!otp || otp.attempts >= OTP_MAX_ATTEMPTS) throw invalid;
+    if (!safeEqualHex(otp.codeHash, otpHash(organizationId, email, code))) {
+      await this.prisma.db.portalOtp.update({
+        where: { id: otp.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw invalid;
+    }
+    const consumed = await this.prisma.db.portalOtp.updateMany({
+      where: { id: otp.id, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    if (consumed.count !== 1) throw invalid;
+    const account = await this.prisma.db.portalAccount.findUnique({
+      where: { organizationId_email: { organizationId, email } },
+    });
+    if (!account || account.status !== 'active') throw invalid;
+
+    const tokens = await this.sessions.createPortalSession(account.id);
+    await this.prisma.db.portalAccount.update({
+      where: { id: account.id },
+      data: { lastLoginAt: new Date() },
+    });
+    await this.audit.record({
+      organizationId,
+      action: 'portal.login',
+      actorType: 'client',
+      actorId: account.id,
+      entityType: 'session',
+      entityId: tokens.sessionId,
+    });
+    return tokens;
+  }
+}

@@ -1,0 +1,250 @@
+import { createServer } from 'node:http';
+import { createPrismaClient, parseKeyring } from '@flydesk/db';
+import { Queue, Worker } from 'bullmq';
+import { Redis } from 'ioredis';
+import { LIVE_CHANNEL, type LiveEvent, type LiveTopic } from '@flydesk/shared';
+import { loadEnv } from './env.js';
+import {
+  downloadPendingMedia,
+  type MediaDeps,
+  ObjectStore,
+  processWebhookInbox,
+} from '@flydesk/inbox';
+import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
+import { relayOutbox } from './jobs/outbox-relay.js';
+import { ensureAuditPartitions } from './jobs/partitions.js';
+import { prunePushSent, sweepPush } from './jobs/push.js';
+import { verifyAuditChains } from './jobs/verify-audit.js';
+import { sweepWebhooks } from './jobs/webhooks.js';
+import { createLog } from './log.js';
+
+const env = loadEnv();
+const log = createLog(env.LOG_LEVEL);
+const prisma = createPrismaClient({
+  connectionString: env.DATABASE_URL,
+  max: env.DATABASE_POOL_MAX,
+});
+// BullMQ needs maxRetriesPerRequest: null on connections used by workers.
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+
+/** Inbound media needs storage and the token key; without them it waits (shown as not saved). */
+const media: MediaDeps | null =
+  env.S3_ENDPOINT &&
+  env.S3_ACCESS_KEY &&
+  env.S3_SECRET_KEY &&
+  env.FIELD_ENCRYPTION_KEYS &&
+  env.FIELD_ENCRYPTION_ACTIVE_KEY
+    ? {
+        prisma,
+        store: new ObjectStore({
+          endpoint: env.S3_ENDPOINT,
+          region: env.S3_REGION,
+          accessKey: env.S3_ACCESS_KEY,
+          secretKey: env.S3_SECRET_KEY,
+          bucket: env.S3_MEDIA_BUCKET,
+        }),
+        keyring: parseKeyring(env.FIELD_ENCRYPTION_KEYS, env.FIELD_ENCRYPTION_ACTIVE_KEY),
+        graphBase: env.META_GRAPH_BASE_URL,
+        graphVersion: env.META_GRAPH_VERSION,
+        clamav: env.CLAMAV_HOST ? { host: env.CLAMAV_HOST, port: env.CLAMAV_PORT } : null,
+      }
+    : null;
+if (!media) log.warn('media download off: S3_* or FIELD_ENCRYPTION_* not set');
+else if (!media.clamav) log.warn('media is stored without a virus scan: CLAMAV_HOST not set');
+
+/** Phone-app notifications (ADR 0029); off until a Firebase service account is configured. */
+let push: PushSender | null = null;
+if (env.FCM_SERVICE_ACCOUNT) {
+  try {
+    const client = new FcmClient(parseServiceAccount(env.FCM_SERVICE_ACCOUNT));
+    push = client;
+    log.info('phone notifications on', { firebaseProject: client.projectId });
+  } catch (e) {
+    log.error('phone notifications off: FCM_SERVICE_ACCOUNT is not a valid service-account key', {
+      error: String(e),
+    });
+  }
+} else log.warn('phone notifications off: FCM_SERVICE_ACCOUNT not set');
+
+/** Tells open staff apps to refresh (ADR 0020); a failure only delays them until their next check. */
+function live(topics: LiveTopic[]): void {
+  redis
+    .publish(LIVE_CHANNEL, JSON.stringify({ topics } satisfies LiveEvent))
+    .catch((e: unknown) => {
+      log.warn('live update not published', { error: String(e) });
+    });
+}
+
+const MAINTENANCE = 'maintenance';
+const DOMAIN_EVENTS = 'domain-events';
+
+const maintenance = new Queue(MAINTENANCE, { connection: redis });
+const domainEvents = new Queue(DOMAIN_EVENTS, { connection: redis });
+
+// Schedules are upserted on every start, so changing them here is enough.
+await maintenance.upsertJobScheduler(
+  'audit-partitions',
+  { pattern: '30 1 * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'audit.ensure-partitions' },
+);
+await maintenance.upsertJobScheduler(
+  'audit-verify',
+  { pattern: '0 2 * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'audit.verify-chain' },
+);
+await maintenance.upsertJobScheduler('outbox-relay', { every: 2000 }, { name: 'outbox.relay' });
+await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name: 'webhook.sweep' });
+// Media has its own queue so a large download never delays the outbox or webhooks.
+const mediaQueue = new Queue('media', { connection: redis });
+await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'media.sweep' });
+// Notifications too, so a slow Firebase call never delays anything else.
+const pushQueue = new Queue('push', { connection: redis });
+await pushQueue.upsertJobScheduler('push-sweep', { every: 2000 }, { name: 'push.sweep' });
+await pushQueue.upsertJobScheduler(
+  'push-prune',
+  { pattern: '15 3 * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'push.prune' },
+);
+
+const worker = new Worker(
+  MAINTENANCE,
+  async (job) => {
+    switch (job.name) {
+      case 'audit.ensure-partitions':
+        await ensureAuditPartitions(prisma);
+        return { ok: true };
+      case 'audit.verify-chain': {
+        const results = await verifyAuditChains(prisma);
+        for (const r of results) {
+          if (r.report.ok) log.info('audit chain intact', { ...r.report, org: r.organizationId });
+          else log.error('AUDIT CHAIN BROKEN', { ...r.report, org: r.organizationId });
+        }
+        return results;
+      }
+      case 'outbox.relay': {
+        const r = await relayOutbox(prisma, {
+          publish: async (topic, id, payload) => {
+            await domainEvents.add(topic, payload, { jobId: id, removeOnComplete: 1000 });
+          },
+        });
+        if (r.published || r.failed) log.info('outbox relayed', r);
+        return r;
+      }
+      case 'webhook.sweep': {
+        const r = await sweepWebhooks(prisma);
+        if (r.processed || r.failed) log.info('webhooks swept', r);
+        if (r.processed) live(['inbox', 'calls']);
+        return r;
+      }
+      default:
+        throw new Error(`Unknown maintenance job ${job.name}`);
+    }
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+const mediaWorker = new Worker(
+  'media',
+  async () => {
+    if (!media) return { off: true };
+    const r = await downloadPendingMedia(media);
+    if (r.stored || r.failed || r.retrying) log.info('media swept', { ...r });
+    if (r.stored || r.failed) live(['inbox']);
+    return r;
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+const pushWorker = new Worker(
+  'push',
+  async (job) => {
+    if (job.name === 'push.prune') return { pruned: await prunePushSent(prisma) };
+    if (!push) return { off: true };
+    const r = await sweepPush(prisma, push);
+    if (r.messages) log.info('notifications sent', { ...r });
+    return r;
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+pushWorker.on('failed', (job, err) => {
+  log.error('push job failed', { id: job?.id, error: err.message });
+});
+mediaWorker.on('failed', (job, err) => {
+  log.error('media job failed', { id: job?.id, error: err.message });
+});
+
+worker.on('failed', (job, err) => {
+  log.error('job failed', { job: job?.name, id: job?.id, error: err.message });
+});
+
+/** Domain events from the outbox. Topics nobody handles yet complete without doing anything. */
+const events = new Worker(
+  DOMAIN_EVENTS,
+  async (job) => {
+    switch (job.name) {
+      case 'webhook.meta': {
+        const r = await processWebhookInbox(prisma, (job.data as { inboxId: string }).inboxId);
+        if (r?.skipped.length) log.warn('webhook partly skipped', { skipped: r.skipped });
+        if (r && (r.messages || r.statuses || r.calls || r.templates))
+          live(r.calls ? ['inbox', 'calls'] : ['inbox']);
+        return r;
+      }
+      default:
+        return { ignored: true };
+    }
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 4 },
+);
+events.on('failed', (job, err) => {
+  log.error('event failed', { job: job?.name, id: job?.id, error: err.message });
+});
+
+// Partitions on boot too, so a fresh database never misses next month's partition.
+await ensureAuditPartitions(prisma).catch((e: unknown) => {
+  log.error('ensure partitions on boot failed', { error: String(e) });
+});
+
+const health = createServer((req, res) => {
+  if (req.url !== '/health') {
+    res.writeHead(404).end();
+    return;
+  }
+  Promise.all([redis.ping(), prisma.$queryRaw`SELECT 1`])
+    .then(() => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          status: 'ok',
+          redis: 'ok',
+          database: 'ok',
+          running:
+            worker.isRunning() &&
+            events.isRunning() &&
+            mediaWorker.isRunning() &&
+            pushWorker.isRunning(),
+        }),
+      );
+    })
+    .catch((e: unknown) => {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', error: String(e) }));
+    });
+});
+health.listen(env.WORKER_HEALTH_PORT, () => {
+  log.info('worker started', { healthPort: env.WORKER_HEALTH_PORT });
+});
+
+async function shutdown(signal: string): Promise<void> {
+  log.info('shutting down', { signal });
+  health.close();
+  await Promise.all([worker.close(), events.close(), mediaWorker.close(), pushWorker.close()]);
+  await Promise.all([
+    maintenance.close(),
+    domainEvents.close(),
+    mediaQueue.close(),
+    pushQueue.close(),
+  ]);
+  redis.disconnect();
+  await prisma.$disconnect();
+  process.exit(0);
+}
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.once('SIGINT', () => void shutdown('SIGINT'));

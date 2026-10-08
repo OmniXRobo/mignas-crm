@@ -1,0 +1,1184 @@
+// FlyDesk database schema. Conventions: docs/DATA_MODEL.md.
+// Raw SQL that Prisma cannot express (partitions, triggers, RLS helpers) lives in the migrations.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Organization ─────────────────────────────
+
+model Organization {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  name         String
+  baseCurrency String   @default("AED") @db.Char(3)
+  timezone     String   @default("Asia/Dubai")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branches        Branch[]
+  departments     Department[]
+  users           User[]
+  roles           Role[]
+  featureFlags    FeatureFlag[]
+  contacts        Contact[]
+  channelAccounts ChannelAccount[]
+  metaApp         MetaApp?
+  quickReplies    QuickReply[]
+  templates       MessageTemplate[]
+  labels          Label[]
+
+  @@map("organizations")
+}
+
+model Branch {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  code           String
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  users           User[]
+  contacts        Contact[]
+  channelAccounts ChannelAccount[]
+
+  @@unique([organizationId, code])
+  @@map("branches")
+}
+
+model Department {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  teams        Team[]
+  users        User[]
+
+  @@unique([organizationId, key])
+  @@map("departments")
+}
+
+model Team {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  name         String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  department Department   @relation(fields: [departmentId], references: [id])
+  members    TeamMember[]
+
+  @@unique([departmentId, name])
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId String @map("team_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+// ───────────────────────────── Identity & access ─────────────────────────────
+
+enum UserStatus {
+  invited
+  active
+  suspended
+  offboarded
+}
+
+enum ThemeMode {
+  light
+  dark
+  system
+}
+
+enum FontScale {
+  small
+  default
+  large
+}
+
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  organizationId     String     @map("organization_id") @db.Uuid
+  branchId           String     @map("branch_id") @db.Uuid
+  departmentId       String?    @map("department_id") @db.Uuid
+  /// Null for staff who sign in with a staff ID instead (ADR 0025).
+  email              String?
+  /// Staff ID for signing in without an email, lowercase (ADR 0025).
+  loginId            String?    @map("login_id")
+  displayName        String     @map("display_name")
+  passwordHash       String?    @map("password_hash")
+  /// Set for accounts created with a one-time password; cleared when the user picks their own.
+  passwordMustChange Boolean    @default(false) @map("password_must_change")
+  status             UserStatus @default(invited)
+  locale             String     @default("en")
+  theme              ThemeMode  @default(system)
+  colorTheme         String     @default("classic-green") @map("color_theme")
+  fontScale          FontScale  @default(default) @map("font_scale")
+  timezone           String     @default("Asia/Dubai")
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  version            Int        @default(1)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy          String?    @map("created_by") @db.Uuid
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy          String?    @map("updated_by") @db.Uuid
+  deletedAt          DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  organization          Organization       @relation(fields: [organizationId], references: [id])
+  branch                Branch             @relation(fields: [branchId], references: [id])
+  department            Department?        @relation(fields: [departmentId], references: [id])
+  roles                 UserRole[]
+  teams                 TeamMember[]
+  sessions              Session[]
+  totp                  MfaTotp?
+  trustedDevices        TrustedDevice[]
+  pushDevices           PushDevice[]
+  invites               UserInvite[]
+  ownedContacts         Contact[]          @relation("ContactOwner")
+  assignedConversations Conversation[]     @relation("ConversationAssignee")
+  conversationNotes     ConversationNote[] @relation("NoteAuthor")
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, loginId])
+  @@index([organizationId, status])
+  @@map("users")
+}
+
+enum Scope {
+  own
+  team
+  department
+  branch
+  all
+}
+
+model Role {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String
+  name           String
+  level          Int
+  departmentKey  String?  @map("department_key")
+  hrDomain       Boolean  @default(false) @map("hr_domain")
+  system         Boolean  @default(false)
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  permissions  RolePermission[]
+  users        UserRole[]
+
+  @@unique([organizationId, key])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId        String  @map("role_id") @db.Uuid
+  permissionKey String  @map("permission_key")
+  scope         Scope
+  approval      Boolean @default(false)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionKey, scope])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  grantedAt DateTime @default(now()) @map("granted_at") @db.Timestamptz(3)
+  grantedBy String?  @map("granted_by") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+enum PrincipalType {
+  staff
+  client
+}
+
+enum SessionStage {
+  mfa_pending
+  enroll_pending
+  active
+}
+
+/// One login. Access and refresh tokens are opaque random values stored only as SHA-256 hashes.
+model Session {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  principalType       PrincipalType @map("principal_type")
+  userId              String?       @map("user_id") @db.Uuid
+  portalAccountId     String?       @map("portal_account_id") @db.Uuid
+  stage               SessionStage
+  accessHash          String        @unique @map("access_hash")
+  accessExpiresAt     DateTime      @map("access_expires_at") @db.Timestamptz(3)
+  refreshHash         String        @unique @map("refresh_hash")
+  previousRefreshHash String?       @unique @map("previous_refresh_hash")
+  refreshRotatedAt    DateTime?     @map("refresh_rotated_at") @db.Timestamptz(3)
+  expiresAt           DateTime      @map("expires_at") @db.Timestamptz(3)
+  impersonatorId      String?       @map("impersonator_id") @db.Uuid
+  impersonationReason String?       @map("impersonation_reason")
+  ip                  String?
+  userAgent           String?       @map("user_agent")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt          DateTime      @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt           DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  revokeReason        String?       @map("revoke_reason")
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portalAccount PortalAccount? @relation(fields: [portalAccountId], references: [id], onDelete: Cascade)
+  pushDevices   PushDevice[]
+
+  @@index([userId, revokedAt])
+  @@index([portalAccountId, revokedAt])
+  @@map("sessions")
+}
+
+model MfaTotp {
+  userId       String    @id @map("user_id") @db.Uuid
+  /// AES-256-GCM envelope (see packages/db/src/crypto.ts).
+  secretEnc    Bytes     @map("secret_enc")
+  confirmedAt  DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// Last accepted 30-second time step, to reject code replay.
+  lastUsedStep BigInt?   @map("last_used_step")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_totp")
+}
+
+/// A browser that passed the authenticator check once; later sign-ins from it need only the
+/// password (ADR 0008). The cookie holds a random token; only its SHA-256 is stored.
+model TrustedDevice {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  ip         String?
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("trusted_devices")
+}
+
+/// One-time link to set a first password. Only the SHA-256 of the token is stored.
+model UserInvite {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy  String?   @map("created_by") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_invites")
+}
+
+// ───────────────────────────── Client portal (L4) ─────────────────────────────
+
+enum PortalAccountStatus {
+  active
+  suspended
+}
+
+/// A client's login to my.demotravel.example. Linked to a Contact once the Contacts module lands (Phase 2).
+model PortalAccount {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  contactId      String?             @unique @map("contact_id") @db.Uuid
+  email          String
+  displayName    String              @map("display_name")
+  status         PortalAccountStatus @default(active)
+  locale         String              @default("en")
+  theme          ThemeMode           @default(system)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastLoginAt    DateTime?           @map("last_login_at") @db.Timestamptz(3)
+
+  sessions Session[]
+
+  @@unique([organizationId, email])
+  @@map("portal_accounts")
+}
+
+model PortalOtp {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  email          String
+  codeHash       String    @map("code_hash")
+  attempts       Int       @default(0)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, email, createdAt])
+  @@map("portal_otps")
+}
+
+// ───────────────────────────── Audit (append-only, hash-chained, partitioned) ─────────────────────────────
+
+/// Partitioned monthly by created_at (raw SQL). UPDATE/DELETE are blocked by trigger.
+model AuditLog {
+  id             String   @default(uuid(7)) @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  organizationId String   @map("organization_id") @db.Uuid
+  seq            BigInt
+  actorType      String   @map("actor_type")
+  actorId        String?  @map("actor_id") @db.Uuid
+  impersonatorId String?  @map("impersonator_id") @db.Uuid
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  outcome        String   @default("success")
+  diff           Json?
+  metadata       Json?
+  ip             String?
+  userAgent      String?  @map("user_agent")
+  requestId      String?  @map("request_id")
+  prevHash       Bytes    @map("prev_hash")
+  hash           Bytes
+
+  @@id([id, createdAt])
+  @@index([organizationId, seq])
+  @@index([organizationId, entityType, entityId, createdAt(sort: Desc)])
+  @@index([organizationId, actorId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model AuditChainHead {
+  organizationId String   @id @map("organization_id") @db.Uuid
+  seq            BigInt
+  hash           Bytes
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("audit_chain_heads")
+}
+
+// ───────────────────────────── Platform ─────────────────────────────
+
+model FeatureFlag {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String
+  enabled        Boolean  @default(false)
+  description    String
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, key])
+  @@map("feature_flags")
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+  cancelled
+  expired
+}
+
+/// Maker-checker request. The checker must be a different user from the maker.
+model ApprovalRequest {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  kind           String
+  payload        Json
+  status         ApprovalStatus @default(pending)
+  makerId        String         @map("maker_id") @db.Uuid
+  checkerId      String?        @map("checker_id") @db.Uuid
+  reason         String?
+  decisionNote   String?        @map("decision_note")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz(3)
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
+  version        Int            @default(1)
+
+  @@index([organizationId, status, createdAt])
+  @@map("approval_requests")
+}
+
+/// Transactional outbox: written in the same transaction as the domain change, relayed to BullMQ.
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  topic       String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  @@index([publishedAt, createdAt])
+  @@map("outbox_events")
+}
+
+// ───────────── Inbox (Phase 1) ─────────────
+
+enum ContactType {
+  lead
+  client
+  traveller
+  corporate
+  supplier
+}
+
+enum Channel {
+  whatsapp
+  instagram
+  messenger
+  email
+  webchat
+  phone
+}
+
+enum ChannelAccountKind {
+  wa_number
+  ig_account
+  fb_page
+  webchat
+  email
+}
+
+enum ConversationStatus {
+  open
+  snoozed
+  resolved
+}
+
+enum MessageDirection {
+  inbound
+  outbound
+}
+
+/// Delivery state. Inbound messages are `received`; outbound ones only move forward
+/// (queued → sent → delivered → read → played), except `failed`.
+enum MessageStatus {
+  received
+  queued
+  sent
+  delivered
+  read
+  played
+  failed
+}
+
+enum AttachmentStatus {
+  pending
+  stored
+  failed
+}
+
+/// A person or business we talk to. Identities (phone, BSUID, username…) hang off it.
+model Contact {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  branchId          String      @map("branch_id") @db.Uuid
+  type              ContactType @default(lead)
+  displayName       String      @map("display_name")
+  preferredLanguage String?     @map("preferred_language")
+  ownerId           String?     @map("owner_id") @db.Uuid
+  mergedIntoId      String?     @map("merged_into_id") @db.Uuid
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  version           Int         @default(1)
+
+  organization  Organization      @relation(fields: [organizationId], references: [id])
+  branch        Branch            @relation(fields: [branchId], references: [id])
+  owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
+  identities    ContactIdentity[]
+  conversations Conversation[]
+
+  @@index([organizationId, displayName])
+  @@map("contacts")
+}
+
+/// How a contact is known on one channel. WhatsApp matches on BSUID first, then phone (ADR 0016).
+model ContactIdentity {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  contactId      String   @map("contact_id") @db.Uuid
+  channel        Channel
+  phoneE164      String?  @map("phone_e164")
+  waId           String?  @map("wa_id")
+  bsuid          String?
+  parentBsuid    String?  @map("parent_bsuid")
+  username       String?
+  profileName    String?  @map("profile_name")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  contact Contact @relation(fields: [contactId], references: [id])
+
+  @@unique([organizationId, channel, bsuid])
+  @@index([organizationId, channel, waId])
+  @@index([contactId])
+  @@map("contact_identities")
+}
+
+/// One connected account on a channel, e.g. a WhatsApp business number.
+model ChannelAccount {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  organizationId     String             @map("organization_id") @db.Uuid
+  branchId           String             @map("branch_id") @db.Uuid
+  kind               ChannelAccountKind
+  name               String
+  wabaId             String?            @map("waba_id")
+  phoneNumberId      String?            @unique @map("phone_number_id")
+  displayPhone       String?            @map("display_phone")
+  /// New conversations on this account belong to this department (e.g. Sales).
+  departmentId       String?            @map("department_id") @db.Uuid
+  /// System User token, AES-256-GCM (context `channel_account.access_token`).
+  accessTokenEnc     Bytes?             @map("access_token_enc")
+  enabled            Boolean            @default(true)
+  /// WhatsApp calling switched on for this number (Meta settings), by the Founder.
+  callingEnabled     Boolean            @default(false) @map("calling_enabled")
+  /// New chats on this number go to whichever of these people has the fewest open chats
+  /// (ADR 0027). Empty: new chats wait in the queue.
+  autoAssignUserIds  String[]           @default([]) @map("auto_assign_user_ids") @db.Uuid
+  /// When this number's message templates were last copied from Meta, and why that failed.
+  templatesSyncedAt  DateTime?          @map("templates_synced_at") @db.Timestamptz(3)
+  templatesSyncError String?            @map("templates_sync_error")
+  lastWebhookAt      DateTime?          @map("last_webhook_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy          String?            @map("created_by") @db.Uuid
+
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  branch        Branch         @relation(fields: [branchId], references: [id])
+  conversations Conversation[]
+  calls         Call[]
+  adSources     AdSource[]
+
+  @@map("channel_accounts")
+}
+
+/// One thread per contact per channel account, like a WhatsApp chat.
+model Conversation {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  organizationId     String             @map("organization_id") @db.Uuid
+  branchId           String             @map("branch_id") @db.Uuid
+  channelAccountId   String             @map("channel_account_id") @db.Uuid
+  contactId          String             @map("contact_id") @db.Uuid
+  status             ConversationStatus @default(open)
+  assigneeId         String?            @map("assignee_id") @db.Uuid
+  departmentId       String?            @map("department_id") @db.Uuid
+  /// Start of the 24-hour customer-service window.
+  lastInboundAt      DateTime?          @map("last_inbound_at") @db.Timestamptz(3)
+  lastMessageAt      DateTime?          @map("last_message_at") @db.Timestamptz(3)
+  lastMessagePreview String?            @map("last_message_preview")
+  lastMessageDir     MessageDirection?  @map("last_message_dir")
+  /// Content kind of the last message (text, image, audio…) so the list can show an icon.
+  lastMessageKind    String?            @map("last_message_kind")
+  unreadCount        Int                @default(0) @map("unread_count")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version            Int                @default(1)
+
+  channelAccount ChannelAccount      @relation(fields: [channelAccountId], references: [id])
+  contact        Contact             @relation(fields: [contactId], references: [id])
+  assignee       User?               @relation("ConversationAssignee", fields: [assigneeId], references: [id])
+  notes          ConversationNote[]
+  calls          Call[]
+  labels         ConversationLabel[]
+  /// The click-to-WhatsApp ad the customer last came from (ADR 0028).
+  adSourceId     String?             @map("ad_source_id") @db.Uuid
+  adAt           DateTime?           @map("ad_at") @db.Timestamptz(3)
+  adSource       AdSource?           @relation(fields: [adSourceId], references: [id])
+
+  @@unique([channelAccountId, contactId])
+  @@index([organizationId, status, lastMessageAt(sort: Desc)])
+  @@index([assigneeId, status])
+  @@map("conversations")
+}
+
+/// A Facebook or Instagram ad (or post) customers came from with "Send message" (ADR 0028), as Meta
+/// describes it in the first message's referral. New chats from it can go to chosen people.
+model AdSource {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  channelAccountId String   @map("channel_account_id") @db.Uuid
+  /// Meta's ad or post id (referral.source_id).
+  sourceId         String   @map("source_id")
+  /// "ad" or "post".
+  sourceType       String   @map("source_type")
+  headline         String?
+  body             String?
+  sourceUrl        String?  @map("source_url")
+  mediaType        String?  @map("media_type")
+  thumbnailUrl     String?  @map("thumbnail_url")
+  /// People new chats from this ad are shared among; empty means the number's own setting.
+  assignUserIds    String[] @default([]) @map("assign_user_ids") @db.Uuid
+  firstSeenAt      DateTime @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt       DateTime @map("last_seen_at") @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id])
+  conversations  Conversation[]
+
+  @@unique([channelAccountId, sourceId])
+  @@index([organizationId, lastSeenAt(sort: Desc)])
+  @@map("ad_sources")
+}
+
+/// Messages, range-partitioned by month on created_at (raw SQL in the migration).
+model Message {
+  id                String           @default(uuid(7)) @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  organizationId    String           @map("organization_id") @db.Uuid
+  conversationId    String           @map("conversation_id") @db.Uuid
+  direction         MessageDirection
+  /// Channel message type, e.g. text, image, audio, document, template, reaction.
+  type              String
+  /// Provider id (WhatsApp wamid). Unique per channel account via message_refs.
+  externalId        String?          @map("external_id")
+  status            MessageStatus
+  /// Normalised content for rendering; the raw provider object is kept in `raw`.
+  content           Json
+  raw               Json?
+  replyToExternalId String?          @map("reply_to_external_id")
+  sentByUserId      String?          @map("sent_by_user_id") @db.Uuid
+  /// When the provider says the message happened (inbound timestamp / first status).
+  sentAt            DateTime?        @map("sent_at") @db.Timestamptz(3)
+  deliveredAt       DateTime?        @map("delivered_at") @db.Timestamptz(3)
+  readAt            DateTime?        @map("read_at") @db.Timestamptz(3)
+  error             Json?
+
+  @@id([id, createdAt])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@map("messages")
+}
+
+/// Dedupe and lookup: provider message id → our message (partitioned tables cannot hold a
+/// global unique index on external_id alone).
+model MessageRef {
+  channelAccountId String   @map("channel_account_id") @db.Uuid
+  externalId       String   @map("external_id")
+  messageId        String   @map("message_id") @db.Uuid
+  messageCreatedAt DateTime @map("message_created_at") @db.Timestamptz(3)
+  conversationId   String   @map("conversation_id") @db.Uuid
+
+  @@id([channelAccountId, externalId])
+  @@map("message_refs")
+}
+
+/// Every delivery status we were told about, in arrival order (they can arrive out of order).
+model MessageStatusEvent {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  channelAccountId String        @map("channel_account_id") @db.Uuid
+  externalId       String        @map("external_id")
+  status           MessageStatus
+  occurredAt       DateTime      @map("occurred_at") @db.Timestamptz(3)
+  raw              Json
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([channelAccountId, externalId])
+  @@map("message_status_events")
+}
+
+/// Media carried by a message, re-hosted in MinIO because provider URLs expire.
+model Attachment {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  messageId        String           @map("message_id") @db.Uuid
+  messageCreatedAt DateTime         @map("message_created_at") @db.Timestamptz(3)
+  conversationId   String           @map("conversation_id") @db.Uuid
+  kind             String
+  mimeType         String?          @map("mime_type")
+  fileName         String?          @map("file_name")
+  fileSize         Int?             @map("file_size")
+  sha256           String?
+  externalMediaId  String?          @map("external_media_id")
+  storageKey       String?          @map("storage_key")
+  status           AttachmentStatus @default(pending)
+  error            String?
+  attempts         Int              @default(0)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([messageId])
+  @@index([status, createdAt])
+  @@map("attachments")
+}
+
+/// Internal note on a conversation; never sent to the contact.
+model ConversationNote {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  authorId       String    @map("author_id") @db.Uuid
+  body           String
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+  author       User         @relation("NoteAuthor", fields: [authorId], references: [id])
+
+  @@index([conversationId, createdAt])
+  @@map("conversation_notes")
+}
+
+enum CallDirection {
+  inbound
+  outbound
+}
+
+enum CallStatus {
+  /// Waiting for someone to answer (inbound) or for the customer to pick up (outbound).
+  ringing
+  /// Answered in FlyDesk; the media connection is being set up.
+  connecting
+  in_progress
+  completed
+  missed
+  rejected
+  failed
+}
+
+/// A WhatsApp voice call (Calling API, WebRTC in the staff member's browser).
+model Call {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  organizationId   String        @map("organization_id") @db.Uuid
+  channelAccountId String        @map("channel_account_id") @db.Uuid
+  conversationId   String        @map("conversation_id") @db.Uuid
+  /// Meta's call id (wacid…). Null only while an outbound call is being placed.
+  externalId       String?       @map("external_id")
+  direction        CallDirection
+  status           CallStatus    @default(ringing)
+  /// The customer's SDP: the offer of an incoming call, or the answer to ours.
+  remoteSdp        String?       @map("remote_sdp")
+  /// Who placed or answered it in FlyDesk.
+  handledById      String?       @map("handled_by_id") @db.Uuid
+  answeredAt       DateTime?     @map("answered_at") @db.Timestamptz(3)
+  endedAt          DateTime?     @map("ended_at") @db.Timestamptz(3)
+  durationSec      Int?          @map("duration_sec")
+  error            String?
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id])
+  conversation   Conversation   @relation(fields: [conversationId], references: [id])
+
+  @@unique([channelAccountId, externalId])
+  @@index([organizationId, status, createdAt])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@map("calls")
+}
+
+/// Saved answer staff insert by typing "/" and its shortcut in a chat. Shared by the organization.
+model QuickReply {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  shortcut       String
+  body           String
+  createdBy      String?   @map("created_by") @db.Uuid
+  updatedBy      String?   @map("updated_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, shortcut])
+  @@map("quick_replies")
+}
+
+/// A WhatsApp message template, copied from Meta (made and approved in WhatsApp Manager). Shared
+/// by every number on the same WhatsApp Business Account (ADR 0019).
+model MessageTemplate {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  wabaId          String   @map("waba_id")
+  /// Meta's template id.
+  externalId      String   @map("external_id")
+  name            String
+  language        String
+  /// MARKETING, UTILITY or AUTHENTICATION.
+  category        String
+  /// APPROVED, PENDING, REJECTED, PAUSED, DISABLED… as Meta reports it.
+  status          String
+  /// named ({{first_name}}) or positional ({{1}}).
+  parameterFormat String   @map("parameter_format")
+  components      Json
+  reason          String?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, wabaId, externalId])
+  @@index([organizationId, wabaId, name])
+  @@map("message_templates")
+}
+
+/// Our Meta app, one per organization (ADR 0016). The App Secret checks webhook signatures; the
+/// verify token is the value we give Meta when it confirms the callback URL.
+model MetaApp {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @unique @map("organization_id") @db.Uuid
+  appId          String   @map("app_id")
+  /// AES-256-GCM (context `meta_app.app_secret`).
+  appSecretEnc   Bytes    @map("app_secret_enc")
+  /// AES-256-GCM (context `meta_app.verify_token`).
+  verifyTokenEnc Bytes    @map("verify_token_enc")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@map("meta_apps")
+}
+
+/// Raw webhook payloads, stored before any processing so nothing is ever lost (ADR 0016).
+model WebhookInbox {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  provider    String
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  payload     Json
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  @@index([processedAt, receivedAt])
+  @@map("webhook_inbox")
+}
+
+// ───────────── Recruitment (HR domain, ADR 0017) ─────────────
+// Tables are prefixed hr_ and never reference contacts or conversations.
+
+enum HrJobStatus {
+  draft
+  open
+  on_hold
+  closed
+}
+
+enum HrEmploymentType {
+  full_time
+  part_time
+  contract
+  internship
+}
+
+enum HrCandidateSource {
+  walk_in
+  referral
+  website
+  whatsapp
+  job_board
+  social_media
+  agency
+  other
+}
+
+enum HrApplicationOutcome {
+  active
+  hired
+  rejected
+  withdrawn
+  talent_pool
+}
+
+enum HrInterviewMode {
+  in_person
+  video
+  phone
+}
+
+enum HrInterviewStatus {
+  scheduled
+  completed
+  no_show
+  cancelled
+}
+
+enum HrRecommendation {
+  strong_yes
+  yes
+  no
+  strong_no
+}
+
+model HrJob {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  branchId       String           @map("branch_id") @db.Uuid
+  departmentId   String?          @map("department_id") @db.Uuid
+  title          String
+  location       String?
+  employmentType HrEmploymentType @default(full_time) @map("employment_type")
+  status         HrJobStatus      @default(open)
+  openings       Int              @default(1)
+  description    String?
+  /// Ordered pipeline stage keys for this job.
+  stages         String[]
+  /// Listed on the public careers page (ADR 0024).
+  careersVisible Boolean          @default(false) @map("careers_visible")
+  ownerId        String?          @map("owner_id") @db.Uuid
+  createdBy      String           @map("created_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int              @default(1)
+
+  applications HrApplication[]
+
+  @@index([organizationId, status])
+  @@map("hr_jobs")
+}
+
+model HrCandidate {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
+  fullName          String            @map("full_name")
+  email             String?
+  phoneE164         String?           @map("phone_e164")
+  nationality       String?
+  currentLocation   String?           @map("current_location")
+  uaeVisaStatus     String?           @map("uae_visa_status")
+  noticePeriod      String?           @map("notice_period")
+  /// Expected monthly salary in AED, AES-256-GCM (context `hr_candidate.expected_salary`).
+  expectedSalaryEnc Bytes?            @map("expected_salary_enc")
+  source            HrCandidateSource @default(other)
+  tags              String[]
+  summary           String?
+  ownerId           String?           @map("owner_id") @db.Uuid
+  /// null when the candidate applied on the careers page.
+  createdBy         String?           @map("created_by") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt         DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  version           Int               @default(1)
+
+  applications HrApplication[]
+  files        HrCandidateFile[]
+
+  @@index([organizationId, fullName])
+  @@index([organizationId, phoneE164])
+  @@index([organizationId, email])
+  @@map("hr_candidates")
+}
+
+/// A CV or other document kept on a candidate (ADR 0022). Bytes live in private storage.
+model HrCandidateFile {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  candidateId    String    @map("candidate_id") @db.Uuid
+  /// cv | other
+  kind           String
+  fileName       String    @map("file_name")
+  mimeType       String    @map("mime_type")
+  fileSize       Int       @map("file_size")
+  sha256         String
+  storageKey     String    @map("storage_key")
+  /// null when the candidate sent it from the careers page.
+  uploadedBy     String?   @map("uploaded_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  candidate HrCandidate @relation(fields: [candidateId], references: [id])
+
+  @@index([candidateId, createdAt])
+  @@map("hr_candidate_files")
+}
+
+model HrApplication {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  candidateId    String               @map("candidate_id") @db.Uuid
+  jobId          String               @map("job_id") @db.Uuid
+  stage          String
+  outcome        HrApplicationOutcome @default(active)
+  outcomeReason  String?              @map("outcome_reason")
+  ownerId        String?              @map("owner_id") @db.Uuid
+  appliedAt      DateTime             @default(now()) @map("applied_at") @db.Timestamptz(3)
+  stageChangedAt DateTime             @default(now()) @map("stage_changed_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int                  @default(1)
+
+  candidate  HrCandidate          @relation(fields: [candidateId], references: [id])
+  job        HrJob                @relation(fields: [jobId], references: [id])
+  events     HrApplicationEvent[]
+  interviews HrInterview[]
+
+  @@unique([candidateId, jobId])
+  @@index([jobId, outcome, stage])
+  @@map("hr_applications")
+}
+
+model HrApplicationEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  applicationId String   @map("application_id") @db.Uuid
+  fromStage     String?  @map("from_stage")
+  toStage       String?  @map("to_stage")
+  outcome       String?
+  note          String?
+  /// null for the candidate applying on the careers page.
+  actorId       String?  @map("actor_id") @db.Uuid
+  at            DateTime @default(now()) @db.Timestamptz(3)
+
+  application HrApplication @relation(fields: [applicationId], references: [id])
+
+  @@index([applicationId, at])
+  @@map("hr_application_events")
+}
+
+model HrInterview {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  applicationId  String            @map("application_id") @db.Uuid
+  round          String
+  startsAt       DateTime          @map("starts_at") @db.Timestamptz(3)
+  durationMin    Int               @default(30) @map("duration_min")
+  mode           HrInterviewMode   @default(in_person)
+  location       String?
+  videoUrl       String?           @map("video_url")
+  status         HrInterviewStatus @default(scheduled)
+  notes          String?
+  /// Last WhatsApp reminder sent to the candidate (ADR 0022).
+  reminderSentAt DateTime?         @map("reminder_sent_at") @db.Timestamptz(3)
+  createdBy      String            @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int               @default(1)
+
+  application HrApplication      @relation(fields: [applicationId], references: [id])
+  panel       HrInterviewPanel[]
+  scorecards  HrScorecard[]
+
+  @@index([organizationId, startsAt])
+  @@index([applicationId])
+  @@map("hr_interviews")
+}
+
+model HrInterviewPanel {
+  interviewId String @map("interview_id") @db.Uuid
+  userId      String @map("user_id") @db.Uuid
+
+  interview HrInterview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@id([interviewId, userId])
+  @@index([userId])
+  @@map("hr_interview_panel")
+}
+
+model HrScorecard {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  interviewId    String           @map("interview_id") @db.Uuid
+  interviewerId  String           @map("interviewer_id") @db.Uuid
+  recommendation HrRecommendation
+  /// [{ criterion, score 1–5 }]
+  ratings        Json
+  comments       String?
+  submittedAt    DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(3)
+
+  interview HrInterview @relation(fields: [interviewId], references: [id])
+
+  @@unique([interviewId, interviewerId])
+  @@map("hr_scorecards")
+}
+
+/// A chat label such as "Visa ready" or "Follow up", shared by the whole team (ADR 0021).
+model Label {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  /// One of the app's label colours: green, blue, amber, red, teal, gray.
+  color          String
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization  Organization        @relation(fields: [organizationId], references: [id])
+  conversations ConversationLabel[]
+
+  @@index([organizationId, name])
+  @@map("labels")
+}
+
+model ConversationLabel {
+  conversationId String   @map("conversation_id") @db.Uuid
+  labelId        String   @map("label_id") @db.Uuid
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  label        Label        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, labelId])
+  @@index([labelId])
+  @@map("conversation_labels")
+}
+
+/// A phone app install that gets new-chat notifications (ADR 0029). Tied to the session that
+/// registered it: signing out, or the session ending, stops the notifications.
+model PushDevice {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  sessionId      String    @map("session_id") @db.Uuid
+  /// Firebase Cloud Messaging registration token.
+  token          String    @unique
+  /// "android" or "ios".
+  platform       String
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// Set when Firebase says the token no longer works.
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, revokedAt])
+  @@map("push_devices")
+}
+
+/// Inbound messages already handled by the push sweep, so each one notifies once. Pruned after
+/// two days.
+model PushSent {
+  messageId String   @id @map("message_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("push_sent")
+}

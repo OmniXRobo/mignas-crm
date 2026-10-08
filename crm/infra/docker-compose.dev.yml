@@ -1,0 +1,148 @@
+# FlyDesk local development services. Apps run on the host with `pnpm dev`.
+#
+#   docker compose -f infra/docker-compose.dev.yml up -d
+#   docker compose -f infra/docker-compose.dev.yml ps          # every service reports (healthy)
+#   docker compose -f infra/docker-compose.dev.yml down        # add -v to wipe the dev volumes
+#
+# Credentials here are development-only and match the defaults in the repo-root .env.example.
+# Host ports can be moved with env vars (e.g. DEV_POSTGRES_PORT=55432) if something else holds them.
+# Mailpit UI: http://localhost:8025 · MinIO console: http://localhost:9001 (flydesk / flydesk-dev-secret)
+
+name: flydesk-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: flydesk
+      POSTGRES_PASSWORD: flydesk
+      POSTGRES_DB: flydesk
+      TZ: UTC
+    ports:
+      - '127.0.0.1:${DEV_POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U flydesk -d flydesk']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Transaction pooling, as in production. Point DATABASE_URL at :6432 to test through it;
+  # migrations always go straight to Postgres on :5432.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    environment:
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: flydesk
+      DB_PASSWORD: flydesk
+      DB_NAME: flydesk
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: '200'
+      DEFAULT_POOL_SIZE: '20'
+      MAX_PREPARED_STATEMENTS: '200'
+      ADMIN_USERS: flydesk
+    ports:
+      - '127.0.0.1:${DEV_PGBOUNCER_PORT:-6432}:5432'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p 5432 -U flydesk -d flydesk']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # AOF on, and BullMQ needs noeviction.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:${DEV_REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # MinIO community builds are no longer published by MinIO Inc.; this is the maintained
+  # AGPLv3 build from the Pigsty project (same binary and API). See docs/DEPLOYMENT.md.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: flydesk
+      MINIO_ROOT_PASSWORD: flydesk-dev-secret
+    ports:
+      - '127.0.0.1:${DEV_MINIO_PORT:-9000}:9000'
+      - '127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Creates the private buckets and a least-privilege app user, then exits.
+  minio-init:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    entrypoint: ['/bin/bash', '/init/minio-init.sh']
+    environment:
+      MINIO_URL: http://minio:9000
+      MINIO_ROOT_USER: flydesk
+      MINIO_ROOT_PASSWORD: flydesk-dev-secret
+      MINIO_APP_ACCESS_KEY: flydesk-app
+      MINIO_APP_SECRET_KEY: flydesk-app-dev-secret
+      MINIO_BUCKETS: flydesk-documents flydesk-media flydesk-hr flydesk-exports
+    volumes:
+      - ./minio/minio-init.sh:/init/minio-init.sh:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: 'no'
+
+  # First start downloads ~300 MB of signatures; clamd reports healthy once they are loaded.
+  clamav:
+    image: clamav/clamav:1.5
+    ports:
+      - '127.0.0.1:${DEV_CLAMAV_PORT:-3310}:3310'
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ['CMD-SHELL', 'clamdcheck.sh']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10m
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.31
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: '1'
+      MP_SMTP_AUTH_ALLOW_INSECURE: '1'
+      MP_MAX_MESSAGES: '5000'
+    ports:
+      - '127.0.0.1:${DEV_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${DEV_MAILPIT_UI_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  clamav-db:

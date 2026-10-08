@@ -1,0 +1,50 @@
+{
+  "appId": "com.demotravel.crm",
+  "appName": "Demo Travel CRM",
+  "webDir": "www",
+  "appendUserAgent": "FlyDeskApp/1.1",
+  "backgroundColor": "#FFFFFF",
+  "server": {
+    "url": "https://crm.demotravel.example",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "crm.demotravel.example"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": true,
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 200,
+      "backgroundColor": "#FFFFFF",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_INSIDE"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#008069"
+    },
+    "Keyboard": {
+      "resize": "native"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}

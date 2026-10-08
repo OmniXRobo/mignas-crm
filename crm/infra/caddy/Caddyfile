@@ -1,0 +1,156 @@
+# FlyDesk edge proxy. Hosts come from the environment (see .env.example):
+#   STAFF_HOST   crm.demotravel.example   staff app      /api/* → api:4000, rest → web:3000
+#   PORTAL_HOST  my.demotravel.example    client portal  /api/* → api:4000, rest → web:3000
+#   CAREERS_HOST careers.demotravel.example              /api/* → api:4000, rest → web:3000
+#   API_HOST     api.demotravel.example   machine-to-machine only: webhooks + health, everything else 404
+#   FILES_HOST   files.demotravel.example MinIO S3 API (presigned URLs only; buckets are private)
+#   STATUS_HOST  status.demotravel.example public Uptime Kuma status page (read-only paths)
+# Admin UIs (Grafana, GlitchTip, Uptime Kuma admin, MinIO console, Prometheus) are NOT served here;
+# they bind to ADMIN_BIND_IP (localhost or WireGuard). See docs/DEPLOYMENT.md.
+#
+# Routing /api/* on the staff and portal hosts (instead of calling api.) keeps auth cookies
+# first-party and same-origin, so they can be SameSite=Lax/Strict and host-only.
+{
+	email {$ACME_EMAIL}
+	# Admin API stays on loopback inside the container (used by the healthcheck only).
+	admin 127.0.0.1:2019
+	# No trusted_proxies: Caddy is the first hop, so inbound X-Forwarded-* headers from clients
+	# are ignored and replaced; the api trusts exactly one hop (TRUST_PROXY_HOPS=1).
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+	metrics {
+		per_host
+	}
+	log default {
+		output stdout
+		format json
+	}
+}
+
+# ─────────────── Shared snippets ───────────────
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "accelerometer=(), autoplay=(self), camera=(self), display-capture=(), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=()"
+		# The block is deferred (it deletes headers), so these values replace what the upstream sent,
+		# except CSP: "+" appends a second policy instead of replacing the app's nonce-based one.
+		# Browsers enforce every CSP header, so the policies combine.
+		+Content-Security-Policy "frame-ancestors 'none'"
+		X-Frame-Options "DENY"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(compression) {
+	encode zstd gzip
+}
+
+(access_log) {
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Staff, portal and careers hosts share the same routing.
+(app_routes) {
+	import security_headers
+	import compression
+	import access_log
+
+	handle /api/* {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy api:4000 {
+			# Socket.IO / streaming responses
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# ─────────────── Sites ───────────────
+
+{$STAFF_HOST} {
+	import app_routes
+}
+
+{$PORTAL_HOST} {
+	import app_routes
+}
+
+{$CAREERS_HOST} {
+	import app_routes
+}
+
+{$API_HOST} {
+	import security_headers
+	import compression
+	import access_log
+
+	@allowed path /api/v1/webhooks/* /api/v1/health /api/v1/health/*
+	handle @allowed {
+		request_body {
+			max_size 5MB
+		}
+		reverse_proxy api:4000
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+{$FILES_HOST} {
+	import security_headers
+	import access_log
+	header {
+		# Uploaded content must never execute in a browsing context on this origin.
+		Content-Security-Policy "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
+		Cross-Origin-Resource-Policy "same-site"
+	}
+
+	request_body {
+		max_size 200MB
+	}
+	# Keep the original Host header: presigned signatures include it.
+	reverse_proxy minio:9000 {
+		flush_interval -1
+	}
+}
+
+{$STATUS_HOST} {
+	import security_headers
+	import compression
+	import access_log
+
+	# Only the public status page and what it loads; the Uptime Kuma admin UI stays private.
+	@public path /status/* /api/status-page/* /api/badge/* /assets/* /upload/* /icon.svg /favicon.ico /manifest.json
+	handle @public {
+		reverse_proxy uptime-kuma:3001
+	}
+	handle / {
+		redir * /status/flydesk 302
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Prometheus scrape endpoint, reachable only on the internal obs network (port not published).
+:2020 {
+	metrics /metrics
+}

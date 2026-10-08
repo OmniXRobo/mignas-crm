@@ -1,0 +1,437 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import {
+  assignSchema,
+  autoAssignInputSchema,
+  type AutoAssignInput,
+  type AutoAssignView,
+  type AdSourceView,
+  bulkAssignSchema,
+  type BulkAssignResult,
+  type ChannelOption,
+  type InboxCounts,
+  labelInputSchema,
+  type LabelView,
+  setLabelsSchema,
+  startChatSchema,
+  updateChatContactSchema,
+  type StartChatResult,
+  type StaffOption,
+  type ConversationDetail,
+  conversationListQuerySchema,
+  conversationStatusUpdateSchema,
+  type ChatFileView,
+  type ConversationSummary,
+  forwardSchema,
+  type ForwardResult,
+  MAX_MEDIA_BYTES,
+  quickReplyInputSchema,
+  type QuickReplyView,
+  sendLocationSchema,
+  sendMediaFieldsSchema,
+  type MessagePage,
+  type MessageView,
+  noteSchema,
+  type NoteView,
+  sendTextSchema,
+} from '@flydesk/shared';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { Can, Staff } from '../auth/decorators.js';
+import { LiveInterceptor } from '../live/live.interceptor.js';
+import type { StaffActor } from '../auth/principal.js';
+import { Problem } from '../common/problem.js';
+import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
+import { InboxService } from './inbox.service.js';
+import { LabelsService } from './labels.service.js';
+import { QuickRepliesService } from './quick-replies.service.js';
+
+/** The parts of a multer upload we use. */
+interface UploadedChatFile {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+  size: number;
+}
+
+const beforeSchema = z.object({ before: z.iso.datetime({ offset: true }).optional() });
+
+/** The shared WhatsApp inbox. Row-level scope is applied in InboxService. */
+@ApiTags('inbox')
+@Controller('inbox')
+@UseInterceptors(LiveInterceptor)
+export class InboxController {
+  constructor(
+    private readonly inbox: InboxService,
+    private readonly quick: QuickRepliesService,
+    private readonly labels: LabelsService,
+  ) {}
+
+  @Can('conversation.reply')
+  @Get('channels')
+  channels(@Staff() actor: StaffActor): Promise<ChannelOption[]> {
+    return this.inbox.channels(actor);
+  }
+
+  /** Opens (or finds) the chat with a phone number. */
+  @Can('conversation.reply')
+  @Post('conversations')
+  @ApiZodBody(startChatSchema)
+  startChat(
+    @Staff() actor: StaffActor,
+    @ZodBody(startChatSchema) body: z.output<typeof startChatSchema>,
+  ): Promise<StartChatResult> {
+    return this.inbox.startChat(actor, body);
+  }
+
+  @Can('conversation.read')
+  @Get('labels')
+  labelList(@Staff() actor: StaffActor): Promise<LabelView[]> {
+    return this.labels.list(actor);
+  }
+
+  @Can('conversation.assign')
+  @Post('labels')
+  @ApiZodBody(labelInputSchema)
+  addLabel(
+    @Staff() actor: StaffActor,
+    @ZodBody(labelInputSchema) body: z.output<typeof labelInputSchema>,
+  ): Promise<{ id: string }> {
+    return this.labels.create(actor, body);
+  }
+
+  @Can('conversation.assign')
+  @Put('labels/:id')
+  @HttpCode(204)
+  @ApiZodBody(labelInputSchema)
+  async updateLabel(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(labelInputSchema) body: z.output<typeof labelInputSchema>,
+  ): Promise<void> {
+    await this.labels.update(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Delete('labels/:id')
+  @HttpCode(204)
+  async deleteLabel(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.labels.remove(actor, id);
+  }
+
+  @Can('conversation.reply')
+  @Patch('conversations/:id/contact')
+  @HttpCode(204)
+  @ApiZodBody(updateChatContactSchema)
+  async updateContact(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(updateChatContactSchema) body: z.output<typeof updateChatContactSchema>,
+  ): Promise<void> {
+    await this.inbox.updateContact(actor, id, body);
+  }
+
+  @Can('conversation.reply')
+  @Put('conversations/:id/labels')
+  @HttpCode(204)
+  @ApiZodBody(setLabelsSchema)
+  async setLabels(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(setLabelsSchema) body: z.output<typeof setLabelsSchema>,
+  ): Promise<void> {
+    await this.labels.setForConversation(actor, id, body.labelIds);
+  }
+
+  @Can('conversation.read')
+  @Get('conversations')
+  list(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(conversationListQuerySchema))
+    q: z.output<typeof conversationListQuerySchema>,
+  ): Promise<ConversationSummary[]> {
+    return this.inbox.list(actor, q);
+  }
+
+  @Can('conversation.read')
+  @Get('counts')
+  counts(@Staff() actor: StaffActor): Promise<InboxCounts> {
+    return this.inbox.counts(actor);
+  }
+
+  @Can('conversation.assign')
+  @Get('staff')
+  staff(@Staff() actor: StaffActor): Promise<StaffOption[]> {
+    return this.inbox.staff(actor);
+  }
+
+  @Can('conversation.assign')
+  @Get('auto-assign')
+  autoAssign(@Staff() actor: StaffActor): Promise<AutoAssignView[]> {
+    return this.inbox.autoAssign(actor);
+  }
+
+  @Can('conversation.assign')
+  @Put('auto-assign/:id')
+  @ApiZodBody(autoAssignInputSchema)
+  setAutoAssign(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(autoAssignInputSchema)) body: AutoAssignInput,
+  ): Promise<AutoAssignView> {
+    return this.inbox.setAutoAssign(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Get('ads')
+  ads(@Staff() actor: StaffActor): Promise<AdSourceView[]> {
+    return this.inbox.ads(actor);
+  }
+
+  @Can('conversation.assign')
+  @Put('ads/:id')
+  @ApiZodBody(autoAssignInputSchema)
+  setAdAssign(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(autoAssignInputSchema)) body: AutoAssignInput,
+  ): Promise<AdSourceView> {
+    return this.inbox.setAdAssign(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Post('conversations/assign')
+  @HttpCode(200)
+  @ApiZodBody(bulkAssignSchema)
+  bulkAssign(
+    @Staff() actor: StaffActor,
+    @ZodBody(bulkAssignSchema) body: z.output<typeof bulkAssignSchema>,
+  ): Promise<BulkAssignResult> {
+    return this.inbox.bulkAssign(actor, body.conversationIds, body.assigneeId);
+  }
+
+  @Can('conversation.read')
+  @Get('conversations/:id')
+  detail(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<ConversationDetail> {
+    return this.inbox.detail(actor, id);
+  }
+
+  @Can('conversation.read')
+  @Get('conversations/:id/messages')
+  messages(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(beforeSchema)) q: z.output<typeof beforeSchema>,
+  ): Promise<MessagePage> {
+    return this.inbox.messages(actor, id, q.before);
+  }
+
+  @Can('conversation.read')
+  @Post('conversations/:id/read')
+  @HttpCode(204)
+  async markRead(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.inbox.markRead(actor, id);
+  }
+
+  @Can('conversation.reply')
+  @Post('conversations/:id/messages')
+  @ApiZodBody(sendTextSchema)
+  send(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(sendTextSchema) body: z.output<typeof sendTextSchema>,
+  ): Promise<MessageView> {
+    return this.inbox.sendText(actor, id, body);
+  }
+
+  /** Claiming (assigning to yourself) needs conversation.reply; the service checks the rest. */
+  @Can('conversation.reply')
+  @Post('conversations/:id/assign')
+  @HttpCode(204)
+  @ApiZodBody(assignSchema)
+  async assign(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(assignSchema) body: z.output<typeof assignSchema>,
+  ): Promise<void> {
+    await this.inbox.assign(actor, id, body.assigneeId);
+  }
+
+  @Can('conversation.reply')
+  @Patch('conversations/:id/status')
+  @HttpCode(204)
+  async setStatus(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(conversationStatusUpdateSchema))
+    body: z.output<typeof conversationStatusUpdateSchema>,
+  ): Promise<void> {
+    await this.inbox.setStatus(actor, id, body.status);
+  }
+
+  @Can('note.read')
+  @Get('conversations/:id/notes')
+  notes(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<NoteView[]> {
+    return this.inbox.notes(actor, id);
+  }
+
+  @Can('note.create')
+  @Post('conversations/:id/notes')
+  @ApiZodBody(noteSchema)
+  addNote(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(noteSchema) body: z.output<typeof noteSchema>,
+  ): Promise<{ id: string }> {
+    return this.inbox.addNote(actor, id, body.body);
+  }
+
+  /** A photo, video, audio file, document or recorded voice note (multipart: file + fields). */
+  @Can('conversation.reply')
+  @Post('conversations/:id/media')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_MEDIA_BYTES, files: 1 } }))
+  sendMedia(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @UploadedFile() file: UploadedChatFile | undefined,
+    @Body(new ZodPipe(sendMediaFieldsSchema)) fields: z.output<typeof sendMediaFieldsSchema>,
+  ): Promise<MessageView> {
+    if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a file.' }]);
+    return this.inbox.sendMedia(actor, id, file, fields);
+  }
+
+  @Can('conversation.reply')
+  @Post('conversations/:id/location')
+  @ApiZodBody(sendLocationSchema)
+  sendLocation(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(sendLocationSchema) body: z.output<typeof sendLocationSchema>,
+  ): Promise<MessageView> {
+    return this.inbox.sendLocation(actor, id, body);
+  }
+
+  @Can('conversation.reply')
+  @Post('messages/:id/forward')
+  @HttpCode(200)
+  @ApiZodBody(forwardSchema)
+  forward(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(forwardSchema) body: z.output<typeof forwardSchema>,
+  ): Promise<ForwardResult> {
+    return this.inbox.forward(actor, id, body);
+  }
+
+  @Can('conversation.read')
+  @Get('conversations/:id/files')
+  files(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<ChatFileView[]> {
+    return this.inbox.files(actor, id);
+  }
+
+  /**
+   * Streams a chat file. Photos, videos and audio open in the page; everything else (and any
+   * file with ?download=1) downloads, so a document can never run as a web page.
+   */
+  @Can('conversation.read')
+  @Get('files/:id')
+  async file(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('download') download: string | undefined,
+    @Headers('range') range: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const validRange = range && /^bytes=\d*-\d*$/.test(range) ? range : undefined;
+    const f = await this.inbox.fileContent(actor, id, validRange);
+    const inline =
+      download !== '1' && /^(image\/(jpeg|png|webp)|video\/(mp4|3gpp)|audio\/)/.test(f.mimeType);
+    const ascii = f.fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+    res.status(f.object.contentRange ? 206 : 200);
+    res.setHeader('Content-Type', inline ? f.mimeType : 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.fileName)}`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (f.object.contentLength !== undefined)
+      res.setHeader('Content-Length', String(f.object.contentLength));
+    if (f.object.contentRange) res.setHeader('Content-Range', f.object.contentRange);
+    f.object.body.on('error', () => res.destroy());
+    f.object.body.pipe(res);
+  }
+
+  @Can('conversation.reply')
+  @Get('quick-replies')
+  quickReplies(@Staff() actor: StaffActor): Promise<QuickReplyView[]> {
+    return this.quick.list(actor);
+  }
+
+  @Can('conversation.assign')
+  @Post('quick-replies')
+  @ApiZodBody(quickReplyInputSchema)
+  addQuickReply(
+    @Staff() actor: StaffActor,
+    @ZodBody(quickReplyInputSchema) body: z.output<typeof quickReplyInputSchema>,
+  ): Promise<{ id: string }> {
+    return this.quick.create(actor, body);
+  }
+
+  @Can('conversation.assign')
+  @Put('quick-replies/:id')
+  @HttpCode(204)
+  @ApiZodBody(quickReplyInputSchema)
+  async updateQuickReply(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(quickReplyInputSchema) body: z.output<typeof quickReplyInputSchema>,
+  ): Promise<void> {
+    await this.quick.update(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Delete('quick-replies/:id')
+  @HttpCode(204)
+  async deleteQuickReply(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.quick.remove(actor, id);
+  }
+}

@@ -1,0 +1,308 @@
+'use client';
+
+import type { MeResponse, PermissionKey } from '@flydesk/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  BriefcaseBusiness,
+  CalendarClock,
+  Contact,
+  Flag,
+  House,
+  LogOut,
+  MessageCircle,
+  type LucideIcon,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useEffect } from 'react';
+import { api, ApiError } from '@/lib/api';
+import { MeContext } from '@/lib/me';
+import { applyPrefs } from '@/lib/prefs';
+import { ChangePasswordForm } from './auth/change-password';
+import { LanguageToggle } from './language-toggle';
+import { useChatAlerts } from './inbox/alerts';
+import { CallCenter } from './inbox/calls';
+import { useLiveUpdates } from '@/lib/live';
+import { Logo } from './logo';
+import { cn } from './ui/cn';
+import { ProblemNote } from './ui/problem';
+import { Spinner } from './ui/spinner';
+
+export interface NavItem {
+  href: string;
+  label:
+    | 'home'
+    | 'inbox'
+    | 'clients'
+    | 'recruitment'
+    | 'interviews'
+    | 'users'
+    | 'roles'
+    | 'audit'
+    | 'flags'
+    | 'settings';
+  icon: LucideIcon;
+  /** Shown when the user holds any of these. */
+  permission?: PermissionKey | PermissionKey[];
+}
+
+const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
+  'home',
+  'inbox',
+  'recruitment',
+  'interviews',
+  'settings',
+]);
+
+export function navAllowed(n: NavItem, permissions: readonly string[]): boolean {
+  if (!n.permission) return true;
+  const keys: PermissionKey[] = Array.isArray(n.permission) ? n.permission : [n.permission];
+  return keys.some((k) => permissions.includes(k));
+}
+
+/** Only modules that have shipped appear here; each is hidden without its read permission. */
+export const NAV: NavItem[] = [
+  { href: '/', label: 'home', icon: House },
+  { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
+  { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
+  {
+    href: '/recruitment',
+    label: 'recruitment',
+    icon: BriefcaseBusiness,
+    permission: 'candidate.read',
+  },
+  {
+    href: '/interviews',
+    label: 'interviews',
+    icon: CalendarClock,
+    permission: ['candidate.read', 'scorecard.submit'],
+  },
+  { href: '/users', label: 'users', icon: Users, permission: 'user.read' },
+  { href: '/roles', label: 'roles', icon: ShieldCheck, permission: 'role.read' },
+  { href: '/audit', label: 'audit', icon: ScrollText, permission: 'audit_log.read' },
+  { href: '/features', label: 'flags', icon: Flag, permission: 'feature_flag.read' },
+  { href: '/settings', label: 'settings', icon: Settings },
+];
+
+export function StaffShell({ children }: { children: ReactNode }) {
+  const t = useTranslations('nav');
+  const tc = useTranslations('common');
+  const tp = useTranslations('password');
+  const router = useRouter();
+  const pathname = usePathname();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<MeResponse>('/auth/me') });
+  useLiveUpdates(Boolean(me.data));
+  const unreadChats = useChatAlerts(Boolean(me.data?.permissions.includes('conversation.read')));
+  const ta = useTranslations('alerts');
+
+  useEffect(() => {
+    if (me.error instanceof ApiError && me.error.status === 401)
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+  }, [me.error, router, pathname]);
+
+  // Keep the render-time cookies in step with the profile (e.g. after signing in elsewhere).
+  useEffect(() => {
+    if (!me.data) return;
+    applyPrefs(me.data.preferences);
+    if (me.data.preferences.locale !== locale) router.refresh();
+  }, [me.data, locale, router]);
+
+  if (!me.data)
+    return (
+      <div className="flex min-h-dvh items-center justify-center p-4 text-muted">
+        {me.error && !(me.error instanceof ApiError && me.error.status === 401) ? (
+          <div className="flex max-w-md flex-col gap-3">
+            <ProblemNote error={me.error} />
+            <button className="text-link" onClick={() => void me.refetch()}>
+              {tc('retry')}
+            </button>
+          </div>
+        ) : (
+          <Spinner label={tc('loading')} />
+        )}
+      </div>
+    );
+
+  // Signed in with a one-time password: the API blocks everything else until it is replaced.
+  if (me.data.passwordMustChange)
+    return (
+      <main className="fd-wall flex min-h-dvh items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-lg sm:p-8">
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <Logo className="w-16" />
+            <LanguageToggle />
+          </div>
+          <h1 className="mb-1 text-xl font-semibold">{tp('firstTitle')}</h1>
+          <p className="mb-4 text-sm text-muted">{tp('firstHelp')}</p>
+          <ChangePasswordForm onDone={() => void qc.invalidateQueries({ queryKey: ['me'] })} />
+        </div>
+      </main>
+    );
+
+  const items = NAV.filter((n) => navAllowed(n, me.data.permissions));
+  const active = (href: string) =>
+    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+
+  const signOut = async () => {
+    await api('/auth/logout', { method: 'POST', noRefresh: true }).catch(() => undefined);
+    qc.clear();
+    router.replace('/login');
+  };
+
+  return (
+    <MeContext.Provider value={me.data}>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded focus:bg-surface focus:p-2"
+      >
+        {tc('skipToContent')}
+      </a>
+      <div className="flex min-h-dvh">
+        {/* Left rail, as in WhatsApp desktop */}
+        <nav
+          aria-label={t('menu')}
+          className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col items-center gap-1 border-e border-line bg-rail py-3 md:flex"
+        >
+          <Link href="/" className="mb-3 block w-12" aria-label={tc('appName')}>
+            <Logo className="w-12" />
+          </Link>
+          {items.map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={active(n.href) ? 'page' : undefined}
+              className={cn(
+                'flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[11px] leading-tight',
+                active(n.href)
+                  ? 'bg-rail-active text-rail-active-fg'
+                  : 'text-rail-fg hover:bg-surface2/40',
+              )}
+            >
+              <span className="relative">
+                <n.icon className="size-5" aria-hidden />
+                {n.label === 'inbox' && unreadChats ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
+                    >
+                      {unreadChats > 99 ? '99+' : unreadChats}
+                    </span>
+                    <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
+                  </>
+                ) : null}
+              </span>
+              <span className="text-center">{t(n.label)}</span>
+            </Link>
+          ))}
+          <button
+            onClick={() => void signOut()}
+            className="mt-auto flex w-16 flex-col items-center gap-1 rounded-xl py-2 text-[11px] text-rail-fg hover:bg-surface2/40"
+          >
+            <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+            <span>{tc('signOut')}</span>
+          </button>
+        </nav>
+
+        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+          <header className="flex h-14 items-center justify-between gap-3 border-b border-line bg-surface px-4">
+            <Link href="/" className="md:hidden" aria-label={tc('appName')}>
+              <Logo className="w-10" />
+            </Link>
+            <div className="ms-auto flex items-center gap-3 text-sm">
+              <span className="hidden text-muted sm:inline">{me.data.displayName}</span>
+              <button
+                onClick={() => void signOut()}
+                className="rounded-md p-2 text-muted hover:bg-surface2 md:hidden"
+                aria-label={tc('signOut')}
+              >
+                <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+              </button>
+            </div>
+          </header>
+          <main
+            id="main"
+            className={cn(
+              'w-full flex-1',
+              // The inbox fills the screen edge to edge, like WhatsApp.
+              active('/inbox') ? 'min-h-0' : 'mx-auto max-w-6xl p-4 md:p-6',
+            )}
+          >
+            <CallCenter>{children}</CallCenter>
+          </main>
+        </div>
+
+        {/* Bottom bar on phones: the everyday modules; Home links to the rest. */}
+        <nav
+          aria-label={t('menu')}
+          className="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-surface md:hidden"
+        >
+          {items
+            .filter((n) => BOTTOM_BAR.has(n.label))
+            .map((n) => (
+              <Link
+                key={n.href}
+                href={n.href}
+                aria-current={active(n.href) ? 'page' : undefined}
+                className={cn(
+                  'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]',
+                  active(n.href) ? 'text-link' : 'text-muted',
+                )}
+              >
+                <span className="relative">
+                  <n.icon className="size-5" aria-hidden />
+                  {n.label === 'inbox' && unreadChats ? (
+                    <>
+                      <span
+                        aria-hidden
+                        className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
+                      >
+                        {unreadChats > 99 ? '99+' : unreadChats}
+                      </span>
+                      <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
+                    </>
+                  ) : null}
+                </span>
+                <span>{t(n.label)}</span>
+              </Link>
+            ))}
+        </nav>
+      </div>
+    </MeContext.Provider>
+  );
+}
+
+/** Page wrapper: title plus a permission gate. */
+export function Page({
+  title,
+  permission,
+  actions,
+  children,
+}: {
+  title: string;
+  permission?: PermissionKey | PermissionKey[];
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const tc = useTranslations('common');
+  const me = useQuery<MeResponse>({ queryKey: ['me'], enabled: false });
+  const allowed =
+    !permission ||
+    navAllowed({ href: '', label: 'home', icon: House, permission }, me.data?.permissions ?? []);
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {allowed ? actions : null}
+      </div>
+      {allowed ? children : <p className="text-muted">{tc('notAllowed')}</p>}
+    </div>
+  );
+}

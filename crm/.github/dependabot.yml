@@ -1,0 +1,69 @@
+# Dependabot: weekly, grouped so that routine bumps arrive as a few PRs instead of dozens.
+# Security updates are raised immediately regardless of this schedule.
+version: 2
+updates:
+  - package-ecosystem: npm # pnpm workspace (reads pnpm-lock.yaml)
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Asia/Dubai
+    open-pull-requests-limit: 10
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: 'chore(deps)'
+      include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      nest:
+        patterns: ['@nestjs/*']
+      prisma:
+        patterns: ['prisma', '@prisma/*']
+      next-react:
+        patterns: ['next', 'react', 'react-dom', '@types/react', '@types/react-dom']
+    ignore:
+      # Node major follows the LTS plan in docs/DEPLOYMENT.md, not Dependabot.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Dubai
+    commit-message:
+      prefix: 'ci(deps)'
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/api
+      - /apps/web
+      - /apps/worker
+      - /infra/pgbackrest
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Dubai
+    commit-message:
+      prefix: 'build(deps)'
+    groups:
+      base-images:
+        patterns: ['*']
+
+  - package-ecosystem: docker-compose
+    directory: /infra
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Dubai
+    commit-message:
+      prefix: 'build(deps)'
+    groups:
+      compose-images:
+        update-types: [minor, patch]

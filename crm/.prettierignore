@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+**/generated/**
+**/.next/**
+**/dist/**
+docs/MASTER_PROMPT.md
+docs/ui/brand-preview.html
+apps/web/next-env.d.ts

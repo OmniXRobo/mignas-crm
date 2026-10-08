@@ -1,0 +1,46 @@
+# PROGRESS — single source of truth
+
+Legend: ✅ done · 🟡 in progress · ⏸ waiting on Founder · ⬜ not started
+
+This is **kit baseline 1.0**: a rebrandable copy of a CRM that runs in production for another company. Everything marked ✅ below is built, tested and in daily use there. A new company starts from this baseline; record its own progress from the "New company" section down.
+
+| Phase                   | Scope                                                                                                                                                                                                         | Status                                                      | Sign-off |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------- |
+| Kick-off                | Section 20 steps 1–3: understanding, CLAUDE.md, docs skeleton, architecture, data model, RBAC, migration plan, security outline, UI spec + tokens                                                             | ✅ in the kit                                               | —        |
+| 0 Foundations           | Repo, CI, Docker dev env, design system + tokens, auth + MFA, RBAC engine + permission tests, audit log, i18n EN/AR RTL, app shells L0–L4, staging on Contabo with TLS, backups, monitoring                   | ✅ in the kit                                               | —        |
+| 1 Omnichannel Workspace | WhatsApp Cloud API messaging, webhooks, media pipeline, templates, 24h window, assignment, notes, quick replies, labels, contact panel, realtime, Instagram + Messenger, mobile layout · **Respond.io M0–M2** | 🟡 WhatsApp done; Instagram, Messenger, Respond.io M3+ open | —        |
+| 2 Sales and Money       | Contacts, leads, pipelines, quotes, invoices, payments (first gateway), tasks/calendar, core dashboards · **Respond.io M3**                                                                                   | ⬜                                                          | —        |
+| 3 Cases                 | Visa + immigration case management, document vault, OCR, e-sign, client portal                                                                                                                                | ⬜                                                          | —        |
+| 4 Bookings              | Flights, hotels, cruise, bus, insurance, transfers, packages, itineraries, suppliers, payables, commissions                                                                                                   | ⬜                                                          | —        |
+| 5 HR                    | Recruitment ATS, careers page, recruitment bot, People module                                                                                                                                                 | 🟡 ATS core and careers page done                           | —        |
+| 6 Growth                | Automation builder, bot builder, broadcasts, attribution (Lead Ads, CTWA, Marketing API, CAPI; Google Ads optional), AI assist                                                                                | ⬜                                                          | —        |
+| 7 Advanced              | WhatsApp Calling (WebRTC + coturn), custom report builder, Founder cockpit with 3D globe                                                                                                                      | 🟡 WhatsApp calling done                                    | —        |
+| 8 Hardening and Go-Live | Load tests, security review, a11y audit, DR drill, UAT, training, **Respond.io M4–M6 cutover**, 2 weeks hypercare, **M7 decommission** after sign-off                                                         | ⬜                                                          | —        |
+
+## Built in the baseline
+
+- Foundations: pnpm/Turborepo monorepo, TypeScript strict, CI and release workflows, Docker images (api, web, worker, migrate), Compose with profiles, Caddy TLS, server hardening script, deploy with automatic rollback, nightly backups and a weekly restore test, Prometheus/Loki/Alloy/Grafana, Uptime Kuma, GlitchTip.
+- Sign-in: email or staff ID + password, Google Authenticator once per device (ADR 0008, 0009), 30-day sliding sessions, temporary passwords (ADR 0023), invites, forced first-password change.
+- Roles: Founder (hidden from everyone, ADR 0015), Owners, Admins, managers, staff and clients; RBAC/ABAC engine with a permission-matrix test suite (ADR 0025 staff IDs and Admin role); audit log (partitioned, hash-chained); field encryption (AES-256-GCM); feature flags.
+- Web: staff app and client portal on two hosts (ADR 0010), English and Arabic RTL, light/dark, four colour themes, text size, public privacy page, PWA icons.
+- WhatsApp workspace (Meta Cloud API, ADR 0016): Settings > WhatsApp connection (App ID, App Secret and number token stored encrypted; health checks), signed webhook intake, BSUID-first contact matching, chat list (Mine / Unassigned / All, Unread, Waiting for reply, labels, search, endless scroll), WhatsApp-style conversation with ticks, reactions, quoted replies, internal notes, contact panel, 24-hour window; photos, videos, documents, audio, voice notes, locations both ways, virus-scanned and stored privately; forwarding; quick replies; templates with variables (ADR 0019); blue ticks; live updates (ADR 0020); new chat by number and shared labels (ADR 0021); bulk assignment and automatic sharing of new chats per number (ADR 0027); chats routed by Facebook/Instagram ad (ADR 0028); sound, tab-count and desktop alerts.
+- WhatsApp calls in the browser (ADR 0018), switched per number.
+- Respond.io import (ADR 0026): API export or Data export CSVs, idempotent, with a reconciliation report and dry run.
+- Recruitment ATS (ADR 0017, 0022, 0024): jobs with stage boards, candidates (pay hidden by permission), interviews with panels and scorecards, CVs, WhatsApp interview reminders by template, public careers page with apply form.
+- Phone app (../mobile, ADR 0029): Android APK and iOS project wrapping the staff app, with push notifications for new chats through Firebase.
+
+## Not built yet (Phases 2–8 of the spec)
+
+Instagram and Messenger channels, contacts/leads pipelines, quotes, invoices and payments, visa and immigration case management, document vault and e-sign, bookings and suppliers, automation and bot builders, broadcasts, marketing attribution, AI assist, custom reports, Founder cockpit, and the Phase 8 hardening/go-live work.
+
+## New company
+
+- ⬜ brand.json filled in and `node rebrand.mjs --apply` run (../CUSTOMIZE.md)
+- ⬜ Logo replaced and icons rebuilt
+- ⬜ Theme colours and font applied, contrast tests green
+- ⬜ Business modules reviewed against the company's services (spec Section 1)
+- ⬜ Typecheck, lint, unit, integration and e2e tests green after rebranding
+- ⬜ Server installed (docs/DEPLOYMENT.md), DNS and TLS live
+- ⬜ Founder signed in; Owners and staff added
+- ⬜ WhatsApp number connected (../guides/connect-whatsapp-number.md)
+- ⬜ Phone app built with the company's own signing key and Firebase project

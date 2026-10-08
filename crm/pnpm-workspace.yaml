@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - packages/*
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
+  - '@nestjs/core'
+  - esbuild
+  - sharp
+  - '@swc/core'
+  - '@node-rs/argon2'
+  - simple-git-hooks
+  - unrs-resolver

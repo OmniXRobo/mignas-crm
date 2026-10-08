@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '22'
+  TURBO_TELEMETRY_DISABLED: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  # Pinned scanner images (Dependabot does not update these; bump deliberately).
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.74.0
+  SEMGREP_IMAGE: semgrep/semgrep:1.178.0
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12
+
+jobs:
+  verify:
+    name: Build, typecheck, lint, format, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0 (version from packageManager)
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+
+  integration:
+    name: API integration tests (Testcontainers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Build the API's workspace dependencies (shared, db incl. prisma generate) first.
+      - run: pnpm exec turbo run build --filter=@flydesk/api...
+      - run: pnpm --filter @flydesk/api test:integration
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flydesk
+          POSTGRES_PASSWORD: flydesk
+          POSTGRES_DB: flydesk
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U flydesk -d flydesk" --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+      mailpit:
+        image: axllent/mailpit:v1.31
+        ports: ['1025:1025', '8025:8025']
+    env:
+      DATABASE_URL: postgresql://flydesk:flydesk@localhost:5432/flydesk
+      REDIS_URL: redis://localhost:6379/0
+      STAFF_ORIGIN: http://localhost:3000
+      PORTAL_ORIGIN: http://my.localhost:3000
+      PORTAL_HOST: my.localhost
+      API_INTERNAL_URL: http://localhost:4000
+      TOTP_ISSUER: Demo Travel CRM
+      # CI-only throwaway key, generated below; never a real secret.
+      FIELD_ENCRYPTION_ACTIVE_KEY: '1'
+      COOKIE_SECURE: 'false'
+      TRUST_PROXY_HOPS: '0'
+      SMTP_URL: smtp://localhost:1025
+      RATE_LIMIT_DISABLED: 'true'
+      MAILPIT_URL: http://localhost:8025
+      E2E_FOUNDER_EMAIL: founder@demo.test
+      E2E_FOUNDER_PASSWORD: e2e founder password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check for a Playwright config
+        id: has
+        run: |
+          if [ -f apps/web/playwright.config.ts ]; then echo "e2e=true" >> "$GITHUB_OUTPUT"; else echo "e2e=false" >> "$GITHUB_OUTPUT"; echo "No apps/web/playwright.config.ts yet: skipping."; fi
+      - if: steps.has.outputs.e2e == 'true'
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - if: steps.has.outputs.e2e == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - if: steps.has.outputs.e2e == 'true'
+        name: Install, build, migrate, seed
+        run: |
+          echo "FIELD_ENCRYPTION_KEYS=1:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm --filter @flydesk/db migrate:deploy
+          FOUNDER_EMAIL="$E2E_FOUNDER_EMAIL" FOUNDER_NAME="E2E Founder" FOUNDER_INITIAL_PASSWORD="$E2E_FOUNDER_PASSWORD" \
+            pnpm --filter @flydesk/db seed
+          pnpm --filter @flydesk/web exec playwright install --with-deps chromium
+      - if: steps.has.outputs.e2e == 'true'
+        name: Start API and web
+        run: |
+          (cd apps/api && NODE_ENV='test' nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &)
+          # Run the standalone server exactly as the production image does.
+          web=apps/web/.next/standalone/apps/web
+          cp -r apps/web/.next/static "$web/.next/static"
+          if [ -d apps/web/public ]; then cp -r apps/web/public "$web/public"; fi
+          (PORT=3000 HOSTNAME=0.0.0.0 nohup node "$web/server.js" > "$RUNNER_TEMP/web.log" 2>&1 &)
+          for url in http://localhost:4000/api/v1/health/ready http://localhost:3000/; do
+            for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 2; done
+            curl -fsS -o /dev/null "$url" || { echo "$url not up"; cat "$RUNNER_TEMP"/*.log; exit 1; }
+          done
+      - if: steps.has.outputs.e2e == 'true'
+        run: pnpm test:e2e
+      - if: failure() && steps.has.outputs.e2e == 'true'
+        run: tail -n 200 "$RUNNER_TEMP"/api.log "$RUNNER_TEMP"/web.log || true
+      - if: failure() && steps.has.outputs.e2e == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-traces
+          path: apps/web/test-results
+          retention-days: 7
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks (full history)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            git --redact --no-banner --verbose --exit-code 1 /repo
+
+  trivy:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Report HIGH and CRITICAL (dependencies, secrets, Dockerfile misconfigurations)
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+            fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 0 /src
+      - name: Fail on CRITICAL with a fix available
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+            fs --scanners vuln,secret,misconfig --severity CRITICAL --ignore-unfixed --exit-code 1 /src
+
+  semgrep:
+    name: Semgrep (p/ci, p/typescript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --config p/ci --config p/typescript --error \
+            --exclude node_modules --exclude dist --exclude .next --exclude generated
+
+  workflows:
+    name: Lint workflows and shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: actionlint (with shellcheck)
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+      - name: shellcheck infra scripts
+        run: shellcheck -x infra/scripts/*.sh infra/scripts/fd infra/minio/*.sh
+      - name: Compose files are valid
+        run: |
+          docker compose -f infra/docker-compose.dev.yml config --quiet
+          docker compose -f infra/docker-compose.yml --env-file .env.example \
+            --profile migrate --profile observability config --quiet

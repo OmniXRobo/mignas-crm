@@ -1,0 +1,96 @@
+# RBAC Matrix
+
+Status: draft for Founder review · 2026-09-26. The seeded default; the Founder can clone and edit roles in the Role editor. The automated permission test matrix (Phase 0) asserts exactly this table.
+
+## Model
+
+`permission = action : resource` granted to a role with a **scope** (`own` · `team` · `dept` · `branch` · `all`) and optional **field rules** (mask/hide). A user's effective permissions are the union of their roles. HR resources additionally require membership of the HR domain (HR department, Founder, Owners). The Founder is invisible to every other role (ADR 0015). Clients (L4) are a separate principal type and can only ever reach `portal:*` resources bound to their own contact ID.
+
+Legend: **A** all · **B** branch · **D** own department · **T** team · **O** own/assigned · **R** read-only · **✗** none · **(ap)** needs maker–checker approval · (su) marks are void: step-up was removed by ADR 0008.
+
+## Roles (seeded)
+
+| Level | Roles                                                                                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L0    | Founder                                                                                                                                                |
+| L1    | Owner                                                                                                                                                  |
+| L2    | Admin (company-wide, ADR 0025), Sales Manager, Visa Ops Manager, Immigration Manager, Bookings Manager, Finance Manager, HR Manager, Marketing Manager |
+| L3    | Sales Executive, Document/Visa Executive, Booking Agent, Recruiter, Accountant                                                                         |
+| L4    | Client                                                                                                                                                 |
+
+## Business data
+
+Admin (Founder, 2026-10-07; ADR 0025): a company-wide L2 role in the Management department. It has the department managers' grants at scope `all` (chats, contacts, leads, deals, quotes, approvals, reports), reads visa cases, bookings, invoices and payments, and adds staff (`user.read`, `user.invite`, `user.offboard` at `all`). Role levels limit it to granting and managing level-3 roles: it cannot create Owners, Admins or managers, change roles, or reach HR, pay, integrations, flags or secrets. Staff can sign in with a staff ID instead of an email.
+
+Chats (Founder, 2026-09-27): every staff role handles chats. A chat assigned to a staff member is hidden from other staff; Admins (department managers), Owners and the Founder see every chat. The queue is unassigned chats on the number's department, or on a number with no department. Migration 0009 adds these grants to the seeded roles.
+
+| Resource · action            | Founder     | Owner      | Dept Manager                     | Executive                      | Client                        |
+| ---------------------------- | ----------- | ---------- | -------------------------------- | ------------------------------ | ----------------------------- |
+| Conversations · read/reply   | A           | A          | A (every chat)                   | O + queues                     | own thread (portal)           |
+| Conversations · assign       | A           | A          | A (one or many at once)          | ✗ (self-claim from queue only) | ✗                             |
+| Internal notes               | A           | A          | A                                | O + queues                     | ✗ never visible               |
+| New chat from a phone number | A           | A          | A                                | A (the chat becomes theirs)    | ✗                             |
+| Contact details from a chat  | A           | A          | A                                | O + queues (where they reply)  | ✗                             |
+| Labels · manage the list     | A           | A          | A                                | ✗                              | ✗                             |
+| Labels · set on a chat       | A           | A          | A                                | O + queues (where they reply)  | ✗ never visible               |
+| Contacts · read/edit         | A           | A          | D                                | O                              | own profile (limited fields)  |
+| Contacts · merge             | A           | A          | D (ap)                           | ✗                              | ✗                             |
+| Contacts · delete            | A (ap)      | A (ap)     | ✗                                | ✗                              | request via DSR               |
+| Passport number · full view  | A (su)      | A (su)     | D (su) with `pii.passport.view`  | masked (last 4)                | own (masked, reveal with OTP) |
+| Leads / deals                | A           | A          | D                                | O                              | ✗                             |
+| Quotes · create              | A           | A          | D                                | O                              | accept own                    |
+| Discounts above threshold    | A           | A (ap)     | D (ap)                           | request only                   | ✗                             |
+| Cost price / margin          | A           | A          | D                                | ✗ hidden                       | ✗                             |
+| Visa / immigration cases     | A           | A          | D                                | O                              | own (status, docs, messages)  |
+| Change case outcome          | A           | A (ap)     | D (ap)                           | ✗                              | ✗                             |
+| Passport custody log         | A           | A          | D                                | O (add events)                 | R own                         |
+| Bookings                     | A           | A          | D                                | O                              | own (view, e-tickets)         |
+| Suppliers / payables         | A           | A          | Bookings/Finance D               | R (Booking Agent)              | ✗                             |
+| Invoices · issue             | A           | A          | Finance D                        | Accountant O                   | view/pay own                  |
+| Payments · record manual     | A           | A          | Finance D                        | Accountant O                   | ✗                             |
+| Refunds / write-offs         | A (ap)      | A (ap)     | Finance D (ap)                   | request only                   | request via support           |
+| Commissions · view           | A           | A          | D (team)                         | own                            | ✗                             |
+| Commission rules · edit      | A           | A (ap)     | ✗                                | ✗                              | ✗                             |
+| Broadcasts · send            | A           | A          | Marketing D; > N recipients (ap) | ✗                              | ✗                             |
+| Templates · submit to Meta   | A           | A          | Marketing D                      | ✗                              | ✗                             |
+| Automations · edit/publish   | A           | A          | D (ap to publish)                | ✗                              | ✗                             |
+| Reports · dashboards         | A (cockpit) | A          | D                                | own                            | ✗                             |
+| Data export (CSV)            | A (su)(ap)  | A (su)(ap) | D (su)(ap)                       | ✗                              | own data (DSR)                |
+
+## HR domain (sealed)
+
+| Resource · action           | Founder | Owner  | HR Manager | Recruiter         | Other managers                                             | Other executives | Client |
+| --------------------------- | ------- | ------ | ---------- | ----------------- | ---------------------------------------------------------- | ---------------- | ------ |
+| Recruitment inbox           | A       | A      | A          | O + HR queues     | ✗                                                          | ✗                | ✗      |
+| Requisitions · create       | A       | A      | A          | ✗                 | own dept (request)                                         | ✗                | ✗      |
+| Requisitions · approve      | A       | A (ap) | A (ap)     | ✗                 | ✗                                                          | ✗                | ✗      |
+| Candidates / applications   | A       | A      | A          | O (assigned jobs) | interview panel: only scheduled candidates, scorecard only | ✗                | ✗      |
+| Candidate CVs and files     | A       | A      | A          | O (assigned jobs) | ✗                                                          | ✗                | ✗      |
+| WhatsApp interview reminder | A       | A      | A          | O (assigned jobs) | ✗                                                          | ✗                | ✗      |
+| Offers · issue              | A       | A      | A (ap)     | ✗                 | ✗                                                          | ✗                | ✗      |
+| Employees · profile         | A       | A      | A          | ✗                 | own direct reports (limited)                               | own self-service | ✗      |
+| Compensation                | A (su)  | A (su) | A (su)     | ✗                 | ✗                                                          | own payslip data | ✗      |
+| Leave · approve             | A       | A      | A          | ✗                 | direct reports                                             | request own      | ✗      |
+
+## System
+
+| Resource · action                          | Founder                             | Owner               | Managers                       | Executives | Client |
+| ------------------------------------------ | ----------------------------------- | ------------------- | ------------------------------ | ---------- | ------ |
+| Integrations & secrets                     | A (su)                              | health status only  | ✗                              | ✗          | ✗      |
+| Role editor / permission changes           | A (su)(ap if second Founder exists) | request only        | ✗                              | ✗          | ✗      |
+| Users · invite/offboard                    | A                                   | A                   | request for own team           | ✗          | ✗      |
+| Impersonate ("view as")                    | A (reason + audit)                  | ✗                   | ✗                              | ✗          | ✗      |
+| Feature flags, kill switches, maintenance  | A                                   | ✗                   | ✗                              | ✗          | ✗      |
+| Audit log viewer                           | A                                   | A (business events) | ✗                              | ✗          | ✗      |
+| Settings (pipelines, SLAs, tax, numbering) | A                                   | A                   | D (pipelines/SLAs of own dept) | ✗          | ✗      |
+| API keys / outgoing webhooks               | A (su)                              | ✗                   | ✗                              | ✗          | ✗      |
+
+## Enforcement layers
+
+1. **API guard** on every route: `@Can('reply', 'conversation')` resolves scope into a query filter; denial → 403 problem+json + audit event.
+2. **Repository scoping**: every query takes a `ScopeFilter`; unscoped repository methods don't exist outside the admin/audit module.
+3. **Postgres RLS** on `hr.*`, `documents`, `finance.*` using `SET LOCAL app.user_id / app.scopes` per transaction.
+4. **Field serializer** applies masks/hides by permission before responses leave the API.
+5. **UI** hides what can't be used, but is never the control.
+
+Test matrix: for each role × resource × action × scope, a fixture world (two branches, three departments, records owned by different users, one client, one candidate) asserts allowed rows returned, denied rows absent, masked fields masked.

@@ -1,0 +1,678 @@
+'use client';
+
+import type { ConversationDetail, MessageView } from '@flydesk/shared';
+import {
+  FileText,
+  Headphones,
+  LayoutTemplate,
+  Image as ImageIcon,
+  MapPin,
+  Mic,
+  Paperclip,
+  Send,
+  Square,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import { DropdownMenu } from 'radix-ui';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useToast } from '../toast';
+import { Button } from '../ui/button';
+import { cn } from '../ui/cn';
+import { Dialog } from '../ui/dialog';
+import { useContentText } from './bubble';
+import { ACCEPT, checkFile, formatSize, mimeOf, prepareImage } from './files';
+import { LocationDialog } from './location-dialog';
+import {
+  fillQuickReply,
+  matchQuickReplies,
+  QuickRepliesDialog,
+  QuickReplyPopup,
+  useQuickReplies,
+} from './quick-replies';
+import { useTypingPing } from './hooks';
+import { type PendingSink, useSender } from './sender';
+import { TemplateDialog } from './templates';
+
+/** Longest voice note, as in WhatsApp. */
+const MAX_RECORDING_S = 15 * 60;
+
+export function Composer({
+  c,
+  replyTo,
+  clearReply,
+  sink,
+  dropped,
+  clearDropped,
+}: {
+  c: ConversationDetail;
+  replyTo: MessageView | null;
+  clearReply: () => void;
+  sink: PendingSink;
+  /** Files dropped or pasted on the chat, waiting for their preview. */
+  dropped: File[];
+  clearDropped: () => void;
+}) {
+  const t = useTranslations('inbox');
+  const text = useContentText();
+  const { sendText, sendFile, sendLocation, sendTemplate } = useSender(c, sink);
+  const ping = useTypingPing(c.id);
+  const [body, setBody] = useState('');
+  const [staged, setStaged] = useState<File[]>([]);
+  const [dialog, setDialog] = useState<'location' | 'quick' | 'template' | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [qrIndex, setQrIndex] = useState(0);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const pickers = {
+    media: useRef<HTMLInputElement>(null),
+    document: useRef<HTMLInputElement>(null),
+    audio: useRef<HTMLInputElement>(null),
+  };
+  const quick = useQuickReplies();
+  const showQuick = body.startsWith('/') && !body.includes('\n') && !body.includes(' ');
+  const matches = useMemo(
+    () => (showQuick && quick.data ? matchQuickReplies(quick.data, body) : []),
+    [showQuick, quick.data, body],
+  );
+
+  useEffect(() => {
+    if (replyTo) input.current?.focus();
+  }, [replyTo]);
+  useEffect(() => {
+    if (dropped.length) {
+      setStaged((xs) => [...xs, ...dropped]);
+      clearDropped();
+    }
+  }, [dropped, clearDropped]);
+  useEffect(() => {
+    setQrIndex(0);
+  }, [body]);
+
+  // More than 24 hours since the customer wrote: WhatsApp only allows an approved template.
+  if (c.replyBlockedReason === 'window_closed')
+    return (
+      <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted sm:flex-row sm:justify-center">
+        <span>{t('blocked_window_closed')}</span>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setDialog('template');
+          }}
+        >
+          <LayoutTemplate className="size-4" aria-hidden />
+          {t('sendTemplate')}
+        </Button>
+        {dialog === 'template' ? (
+          <TemplateDialog
+            c={c}
+            onSend={(s) => void sendTemplate(s)}
+            onClose={() => {
+              setDialog(null);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  if (c.replyBlockedReason)
+    return (
+      <div className="shrink-0 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
+        {t(`blocked_${c.replyBlockedReason}`)}
+      </div>
+    );
+
+  const submit = () => {
+    const v = body.trim();
+    if (!v) return;
+    const quoted = replyTo;
+    setBody('');
+    clearReply();
+    void sendText(v, quoted).then((ok) => {
+      if (!ok) setBody((cur) => cur || v);
+    });
+  };
+
+  const pickQuick = (i: number) => {
+    const r = matches[i];
+    if (!r) return;
+    setBody(fillQuickReply(r.body, c.contact.displayName));
+    input.current?.focus();
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showQuick && matches.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setQrIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        pickQuick(qrIndex);
+        return;
+      }
+    }
+    if (e.key === 'Escape' && showQuick) {
+      setBody('');
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const onPicked = (files: FileList | null) => {
+    if (files?.length) setStaged((xs) => [...xs, ...Array.from(files)]);
+  };
+
+  const item =
+    'flex cursor-pointer items-center gap-3 rounded px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface2';
+
+  return (
+    <div className="relative shrink-0 border-t border-line bg-surface2 px-2 py-2 sm:px-3">
+      {showQuick ? (
+        <QuickReplyPopup
+          items={matches}
+          active={qrIndex}
+          onPick={(r) => {
+            setBody(fillQuickReply(r.body, c.contact.displayName));
+            input.current?.focus();
+          }}
+          onManage={() => {
+            setDialog('quick');
+          }}
+        />
+      ) : null}
+      {replyTo ? (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border-s-4 border-primary bg-surface px-3 py-2 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-link">
+              {t('replyingTo', {
+                who: replyTo.direction === 'outbound' ? t('you') : c.contact.displayName,
+              })}
+            </p>
+            <p className="truncate" dir="auto">
+              {text(replyTo.content)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={clearReply}
+            className="rounded p-1 text-muted hover:bg-surface2"
+            aria-label={t('cancelReply')}
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      ) : null}
+
+      {recording ? (
+        <Recorder
+          onCancel={() => {
+            setRecording(false);
+          }}
+          onDone={(file) => {
+            setRecording(false);
+            void sendFile(file, { voice: true, replyTo });
+            clearReply();
+          }}
+        />
+      ) : (
+        <form
+          className="flex items-end gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              aria-label={t('attach')}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface"
+            >
+              <Paperclip className="size-5" aria-hidden />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                side="top"
+                align="start"
+                className="z-50 min-w-52 rounded-lg border border-line bg-surface p-1 shadow-lg"
+              >
+                <DropdownMenu.Item className={item} onSelect={() => pickers.media.current?.click()}>
+                  <ImageIcon className="size-4 text-link" aria-hidden />
+                  {t('attachMedia')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => pickers.document.current?.click()}
+                >
+                  <FileText className="size-4 text-link" aria-hidden />
+                  {t('attachDocument')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item className={item} onSelect={() => pickers.audio.current?.click()}>
+                  <Headphones className="size-4 text-link" aria-hidden />
+                  {t('attachAudio')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => {
+                    setDialog('location');
+                  }}
+                >
+                  <MapPin className="size-4 text-link" aria-hidden />
+                  {t('attachLocation')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => {
+                    setDialog('quick');
+                  }}
+                >
+                  <Zap className="size-4 text-link" aria-hidden />
+                  {t('quickReplies')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => {
+                    setDialog('template');
+                  }}
+                >
+                  <LayoutTemplate className="size-4 text-link" aria-hidden />
+                  {t('templates')}
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+          {(['media', 'document', 'audio'] as const).map((k) => (
+            <input
+              key={k}
+              ref={pickers[k]}
+              type="file"
+              multiple={k !== 'audio'}
+              accept={ACCEPT[k]}
+              className="hidden"
+              aria-hidden
+              tabIndex={-1}
+              onChange={(e) => {
+                onPicked(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          ))}
+          <label htmlFor="composer" className="sr-only">
+            {t('typeMessage')}
+          </label>
+          <textarea
+            id="composer"
+            ref={input}
+            rows={1}
+            value={body}
+            onChange={(e) => {
+              setBody(e.target.value);
+              if (e.target.value.trim()) ping();
+            }}
+            onKeyDown={onKey}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length) {
+                e.preventDefault();
+                setStaged((xs) => [...xs, ...files]);
+              }
+            }}
+            maxLength={4096}
+            dir="auto"
+            placeholder={t('typeMessageHint')}
+            aria-autocomplete="list"
+            aria-controls={showQuick ? 'quick-replies' : undefined}
+            aria-activedescendant={
+              showQuick && matches[qrIndex] ? `qr-${matches[qrIndex].id}` : undefined
+            }
+            className="max-h-40 min-h-10 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm [field-sizing:content] placeholder:text-muted focus:border-primary focus:outline-none"
+          />
+          {body.trim() ? (
+            <button
+              type="submit"
+              aria-label={t('send')}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90"
+            >
+              <Send className="size-5 rtl:-scale-x-100" aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={t('recordVoice')}
+              onClick={() => {
+                setRecording(true);
+              }}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90"
+            >
+              <Mic className="size-5" aria-hidden />
+            </button>
+          )}
+        </form>
+      )}
+
+      {staged.length ? (
+        <StagedFiles
+          files={staged}
+          onRemove={(i) => {
+            setStaged((xs) => xs.filter((_, j) => j !== i));
+          }}
+          onCancel={() => {
+            setStaged([]);
+          }}
+          onSend={(items) => {
+            setStaged([]);
+            const quoted = replyTo;
+            clearReply();
+            void (async () => {
+              for (const [i, it] of items.entries())
+                await sendFile(it.file, {
+                  ...(it.caption ? { caption: it.caption } : {}),
+                  replyTo: i === 0 ? quoted : null,
+                });
+            })();
+          }}
+        />
+      ) : null}
+      {dialog === 'location' ? (
+        <LocationDialog
+          onSend={(p) => void sendLocation(p)}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog === 'template' ? (
+        <TemplateDialog
+          c={c}
+          onSend={(s) => void sendTemplate(s)}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog === 'quick' ? (
+        <QuickRepliesDialog
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Preview before sending files, with a caption each (WhatsApp's "add a caption"). */
+function StagedFiles({
+  files,
+  onRemove,
+  onCancel,
+  onSend,
+}: {
+  files: File[];
+  onRemove: (i: number) => void;
+  onCancel: () => void;
+  onSend: (items: { file: File; caption: string }[]) => void;
+}) {
+  const t = useTranslations('inbox');
+  const tc = useTranslations('common');
+  const locale = useLocale();
+  const [captions, setCaptions] = useState<string[]>([]);
+  const [prepared, setPrepared] = useState<(File | null)[]>([]);
+  const [busy, setBusy] = useState(true);
+
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    void Promise.all(
+      files.map((f) => (mimeOf(f).startsWith('image/') ? prepareImage(f) : Promise.resolve(f))),
+    ).then((out) => {
+      if (!live) return;
+      setPrepared(out);
+      setBusy(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [files]);
+
+  const previews = useMemo(
+    () =>
+      prepared.map((f) => (f && mimeOf(f).startsWith('image/') ? URL.createObjectURL(f) : null)),
+    [prepared],
+  );
+  useEffect(
+    () => () => {
+      for (const p of previews) if (p) URL.revokeObjectURL(p);
+    },
+    [previews],
+  );
+
+  const checks = prepared.map((f) => (f ? checkFile(f) : null));
+  const blocked = checks.some((ch) => ch && !ch.ok);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o) onCancel();
+      }}
+      title={t('sendFiles', { count: files.length })}
+    >
+      <div className="flex flex-col gap-3">
+        <ul className="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto">
+          {files.map((orig, i) => {
+            const f = prepared[i] ?? orig;
+            const ch = checks[i];
+            const preview = previews[i];
+            const kind = ch?.ok ? ch.kind : null;
+            return (
+              <li
+                key={`${orig.name}-${String(i)}`}
+                className="flex gap-3 rounded-lg border border-line p-2"
+              >
+                {preview ? (
+                  <img src={preview} alt="" className="size-20 shrink-0 rounded object-cover" />
+                ) : (
+                  <span className="flex size-20 shrink-0 items-center justify-center rounded bg-surface2">
+                    <FileText className="size-8 text-muted" aria-hidden />
+                  </span>
+                )}
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div className="flex items-start gap-2">
+                    <p className="min-w-0 flex-1 truncate text-sm font-medium" dir="auto">
+                      {f.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemove(i);
+                      }}
+                      className="rounded p-1 text-muted hover:bg-surface2"
+                      aria-label={t('removeFile', { name: f.name })}
+                    >
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted">{formatSize(f.size, locale)}</p>
+                  {ch && !ch.ok ? (
+                    <p role="alert" className="text-xs text-danger">
+                      {ch.reason === 'size'
+                        ? t('fileTooBig', { max: formatSize(ch.maxBytes ?? 0, locale) })
+                        : t('fileTypeRefused')}
+                    </p>
+                  ) : kind && kind !== 'audio' ? (
+                    <input
+                      type="text"
+                      value={captions[i] ?? ''}
+                      maxLength={1024}
+                      dir="auto"
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setCaptions((xs) => {
+                          const n = [...xs];
+                          n[i] = v;
+                          return n;
+                        });
+                      }}
+                      aria-label={t('captionFor', { name: f.name })}
+                      placeholder={t('addCaption')}
+                      className="h-9 rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted focus:border-primary focus:outline-none"
+                    />
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCancel}>
+            {tc('cancel')}
+          </Button>
+          <Button
+            busy={busy}
+            disabled={blocked || files.length === 0}
+            onClick={() => {
+              onSend(
+                files.map((f, i) => ({
+                  file: prepared[i] ?? f,
+                  caption: captions[i]?.trim() ?? '',
+                })),
+              );
+            }}
+          >
+            <Send className="size-4 rtl:-scale-x-100" aria-hidden />
+            {t('send')}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function pickRecorderType(): string {
+  for (const type of ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'])
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type)) return type;
+  return '';
+}
+
+/** Records a voice note with the microphone; the server turns it into a WhatsApp voice message. */
+function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File) => void }) {
+  const t = useTranslations('inbox');
+  const toast = useToast();
+  const [seconds, setSeconds] = useState(0);
+  const [ready, setReady] = useState(false);
+  const rec = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const keep = useRef(false);
+  const stream = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const type = pickRecorderType();
+    if (!type || !('mediaDevices' in navigator)) {
+      toast(t('micUnsupported'), 'danger');
+      onCancel();
+      return;
+    }
+    navigator.mediaDevices
+      .getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+      .then((s) => {
+        if (!live) {
+          for (const tr of s.getTracks()) tr.stop();
+          return;
+        }
+        stream.current = s;
+        const r = new MediaRecorder(s, { mimeType: type });
+        r.ondataavailable = (e) => {
+          if (e.data.size) chunks.current.push(e.data);
+        };
+        r.onstop = () => {
+          for (const tr of s.getTracks()) tr.stop();
+          if (!keep.current) return;
+          const blob = new Blob(chunks.current, { type });
+          const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
+          onDone(new File([blob], `voice-message.${ext}`, { type }));
+        };
+        r.start(1000);
+        rec.current = r;
+        setReady(true);
+      })
+      .catch(() => {
+        toast(t('micDenied'), 'danger');
+        onCancel();
+      });
+    return () => {
+      live = false;
+      keep.current = false;
+      if (rec.current?.state === 'recording') rec.current.stop();
+      for (const tr of stream.current?.getTracks() ?? []) tr.stop();
+    };
+    // Starts once per recording.
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const h = setInterval(() => {
+      setSeconds((s) => s + 1);
+    }, 1000);
+    return () => {
+      clearInterval(h);
+    };
+  }, [ready]);
+
+  const stop = (send: boolean) => {
+    keep.current = send;
+    if (rec.current?.state === 'recording') rec.current.stop();
+    if (!send) onCancel();
+  };
+
+  useEffect(() => {
+    if (seconds >= MAX_RECORDING_S) stop(true);
+  }, [seconds]);
+
+  const mm = String(Math.floor(seconds / 60));
+  const ss = String(seconds % 60).padStart(2, '0');
+  return (
+    <div className="flex items-center gap-3" role="group" aria-label={t('recording')}>
+      <button
+        type="button"
+        onClick={() => {
+          stop(false);
+        }}
+        aria-label={t('discardRecording')}
+        className="flex size-10 items-center justify-center rounded-full text-danger hover:bg-surface"
+      >
+        <Trash2 className="size-5" aria-hidden />
+      </button>
+      <span className="flex flex-1 items-center gap-2 text-sm">
+        <span
+          className={cn('size-2.5 rounded-full bg-danger', ready && 'animate-pulse')}
+          aria-hidden
+        />
+        <span aria-live="off" className="tabular-nums">
+          {mm}:{ss}
+        </span>
+        <span className="text-muted">{ready ? t('recording') : t('micStarting')}</span>
+      </span>
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={() => {
+          stop(true);
+        }}
+        aria-label={t('sendRecording')}
+        className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90 disabled:opacity-60"
+      >
+        {ready ? (
+          <Send className="size-5 rtl:-scale-x-100" aria-hidden />
+        ) : (
+          <Square className="size-4" aria-hidden />
+        )}
+      </button>
+    </div>
+  );
+}

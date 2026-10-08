@@ -1,0 +1,13 @@
+# FlyDesk pgBackRest schedule. Install on the host for the deploy user:  crontab -e  (paste), or
+#   crontab -l | cat - /srv/flydesk/current/infra/pgbackrest/crontab | crontab -
+# Times are server time (UTC). /srv/flydesk/current is the symlink deploy.sh maintains.
+SHELL=/bin/bash
+FD="/srv/flydesk/current/infra/scripts/fd exec -T -u postgres postgres"
+
+# Weekly full (Sunday 01:00) and daily differential (Mon–Sat 01:00) to repo1
+0 1 * * 0    $FD pgbackrest --stanza=flydesk --repo=1 --type=full backup >> /srv/flydesk/logs/pgbackrest.log 2>&1
+0 1 * * 1-6  $FD pgbackrest --stanza=flydesk --repo=1 --type=diff backup >> /srv/flydesk/logs/pgbackrest.log 2>&1
+# Monthly full to repo2 (1st of the month, 03:00)
+0 3 1 * *    $FD pgbackrest --stanza=flydesk --repo=2 --type=full backup >> /srv/flydesk/logs/pgbackrest.log 2>&1
+# Weekly restore test (Wednesday 04:00): restores into a throwaway container and runs sanity queries
+0 4 * * 3    /srv/flydesk/current/infra/scripts/restore-test.sh >> /srv/flydesk/logs/restore-test.log 2>&1

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Operator shortcut for Docker Compose on a FlyDesk server, always pointed at the running release
+# (resolved path, so compose sees the same file paths deploy.sh used and recreates nothing by accident).
+#   fd ps · fd logs -f api · fd exec postgres psql -U flydesk · fd --profile observability up -d
+# Install once:  sudo ln -s /srv/flydesk/current/infra/scripts/fd /usr/local/bin/fd
+set -euo pipefail
+FLYDESK_ROOT="${FLYDESK_ROOT:-/srv/flydesk}"
+release="$(readlink -f "$FLYDESK_ROOT/current")" || { echo "no current release under $FLYDESK_ROOT" >&2; exit 1; }
+exec docker compose -f "$release/infra/docker-compose.yml" --env-file "${ENV_FILE:-$FLYDESK_ROOT/.env}" "$@"

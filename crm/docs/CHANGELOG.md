@@ -1,0 +1,68 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
+
+## [Unreleased]
+
+### Added
+
+- Phone-app notifications (ADR 0029, migration 0018): the Demo Travel CRM app registers for Firebase notifications after sign-in; every new WhatsApp message rings the phones of whoever holds the chat, or of everyone who can take it while nobody does, with the customer's name and the message, and tapping opens the chat. Signing out stops them. Off until the worker has `FCM_SERVICE_ACCOUNT`.
+- New chats by ad (ADR 0028, migration 0017): customers from a Facebook or Instagram ad go to the people chosen for that ad (Chats > Assign chats > New chats by ad); chats show an "Ad" tag and the ad in Contact info.
+- The new transparent Demo Travel logo everywhere (header, login, careers, privacy, favicon and phone home-screen icon).
+- A public privacy policy page at /privacy on both hosts, in English and Arabic, for the Meta app's Privacy policy URL (https://crm.demotravel.example/privacy).
+- Respond.io import, from the dry run on the real export: an `--assignees` file maps Respond.io staff emails to FlyDesk logins (email or staff ID), staff replies are credited by Respond.io user id, closing notes become "Closing note" lines in the chat, and template messages keep their text.
+- Recruitment (Interviews): jobs with a stage board, candidates, interview scheduling with a panel, scorecards, and an Interviews page; English and Arabic (migration 0006, ADR 0017).
+- WhatsApp inbox foundation: message schema (migration 0005), webhook signature check and payload parsing.
+- WhatsApp receiver: Meta webhooks are stored, then filed into contacts, chats and messages by the worker; Settings > WhatsApp connection for the Founder (migration 0007, ADR 0016).
+- WhatsApp inbox (Chats): chat list with All / Mine / Unassigned and search, WhatsApp-style conversation with ticks, reactions and quoted replies, text replies inside the 24-hour window, take / assign / close chats, internal notes and a contact panel; English and Arabic, light and dark. Chats check for news every 5 seconds until realtime arrives.
+- Chat files (2026-09-27): photos, videos, documents, audio and voice notes both ways, locations, a photo viewer, downloads, a "Media and documents" list in the contact panel, forwarding to up to 5 chats, and quick replies typed with / (migration 0008). Incoming files are saved to private storage and virus-scanned; outgoing files are checked against WhatsApp's limits first.
+- WhatsApp calls (ADR 0018, migration 0010): incoming calls ring on any page with Answer and Decline, calls run in the browser with mute and a timer, staff call customers from the chat, and each call is added to the chat when it ends ("Voice call · 1:35", "Missed voice call"). The Founder switches calling on per number in Settings > WhatsApp connection.
+- Assign chats: one screen to tick many chats and hand them to a colleague (or back to waiting) in one click, showing how many open chats each person holds.
+- WhatsApp templates (ADR 0019, migration 0011): approved templates are copied from Meta and sent from the chat with their variables filled in and a preview; after 24 hours the chat offers "Send a template". Status changes arrive from Meta's template webhook.
+- Opening a chat marks the customer's messages read on WhatsApp (blue ticks).
+- Live updates (ADR 0020): new messages, ticks and calls appear at once instead of on the next check; the API reads `REDIS_URL`.
+- New chat (ADR 0021): start a WhatsApp chat by typing a customer's number; the chat is yours and opens on "Send a template".
+- Chat labels (ADR 0021, migration 0012): managers keep a shared list of coloured labels, staff put them on chats, and the chat list filters by label.
+- Chats: fix a person's name, kind of contact and preferred language from the contact panel; the chat header shows when a colleague is replying (ADR 0021).
+- Candidate CVs (ADR 0022, migration 0013): upload PDF, Word or photo CVs and documents on the candidate's page, virus-scanned and downloadable.
+- WhatsApp interview reminders (ADR 0022): send the candidate an approved template about their interview, with the date, time, place and job filled in; the interview shows when it was reminded.
+
+- Chats for daily work (ADR 0027, migration 0016): the chat list scrolls through every chat; Unread and Waiting for reply filters; a count on Chats and the browser tab, a sound and desktop notifications for new customer messages (Settings → Chat alerts); new chats on a number shared automatically among chosen people, fewest open chats first, with returning customers kept with their person; a Clients page listing everyone chatted with, searchable and filtered by kind.
+- Respond.io import (ADR 0026): a server command copies Respond.io contacts, chats, messages and files into Chats with their original times and senders, from the API export or the Data export CSVs; safe to run again, with a per-contact check report.
+- Staff IDs and Admin (ADR 0025, migration 0015): staff can sign in with a staff ID and no email; a company-wide Admin role adds staff (staff IDs or emails) but not Owners or other Admins.
+- Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at my.demotravel.example/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
+- Temporary passwords (ADR 0023): Users → Add staff makes an account with a temporary password shown once (no expiry; replaced at first sign-in), "New temporary password" for a forgotten one, and a server script that creates many logins from a list.
+
+### Changed (chats)
+
+- Respond.io import `--until`: a customer message after the cut-off is imported when FlyDesk did not receive it from WhatsApp itself, and left out only when FlyDesk has the same message (same chat, kind and text, within 10 minutes). Re-runs pair it again instead of adding it twice.
+
+- Every staff role can handle chats. A chat assigned to a staff member is hidden from other staff; Admins and Owners see every chat (migration 0009). Chats held by the Founder show as held by "Management".
+
+### Changed
+
+- Staying signed in: a device in use stays signed in; each refresh moves the session's end to 30 days from now (staff sessions were a fixed 7 days). A new device still signs in (ADR 0008).
+
+- Invite links last 30 days instead of 72 hours, and the invite email is signed by Demo Travel LLC (ADR 0023).
+- The Founder is hidden everywhere: recruitment pages and chat notes show "Management" instead of the Founder's name (ADR 0015 addendum).
+
+- Light-theme success and warning colours are slightly darker so status labels stay readable on grey panels.
+- Buttons darken on hover instead of fading, so their text stays readable.
+
+- Every password field has a show/hide eye button.
+- Staff can change their password in Settings; an account created with a one-time password must replace it before anything else (migration 0004).
+- The Founder is hidden from every other role: user lists, roles screen, audit log, and management actions (ADR 0015).
+- The API starts on an unseeded database and reports it as not ready instead of crashing.
+- Phase 0 foundations (2026-09-26):
+  - Monorepo, shared RBAC/ABAC engine and contracts.
+  - Prisma schema with a partitioned, hash-chained audit log and field encryption.
+  - API: sign-in with password plus Google Authenticator once per device, users, roles, audit, feature flags, client portal OTP.
+  - Web app: staff shell and client portal, EN/AR RTL, four green themes.
+  - BullMQ worker: outbox relay, audit partitions, nightly chain check.
+  - Tests: unit, integration and Playwright.
+  - ADRs 0002–0012.
+
+### Removed
+
+- Passkeys, recovery codes and step-up re-authentication, at the Founder's request (ADR 0008).
+- Kick-off planning docs: CLAUDE.md, understanding/risks, architecture, data model, RBAC matrix, Respond.io migration plan, security outline, UI spec and design tokens, brand assets.
