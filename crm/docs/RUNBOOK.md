@@ -321,7 +321,7 @@ MAILPIT_URL=http://localhost:8025 pnpm test:e2e
 
 Run the whole suite on a freshly seeded database: `phase0.spec.ts` sets up the Founder and saves
 their sign-in to `apps/web/e2e/.state/` (ignored by git), and later specs such as
-`phase1-recruitment.spec.ts` sign in as the Founder from it.
+`phase1-whatsapp.spec.ts` sign in as the Founder from it.
 
 `E2E_FOUNDER_EMAIL` / `E2E_FOUNDER_PASSWORD` override the default Founder credentials used by the
 tests. CI (`.github/workflows/ci.yml`, job `e2e`) runs the same flow with the production build and

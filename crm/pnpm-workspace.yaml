@@ -11,3 +11,8 @@ onlyBuiltDependencies:
   - '@node-rs/argon2'
   - simple-git-hooks
   - unrs-resolver
+# Supply-chain guards (pnpm 10.16+): wait a week before taking a new release, never accept a
+# release that drops provenance the previous one had, and keep transitive deps on the registry.
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+blockExoticSubdeps: true

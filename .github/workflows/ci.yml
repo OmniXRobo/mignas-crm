@@ -64,6 +64,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: crm/pnpm-lock.yaml
+      # Voice-note tests convert audio with ffmpeg, as the API image does in production.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: pnpm install --frozen-lockfile
       # Build the API's workspace dependencies (shared, db incl. prisma generate) first.
       - run: pnpm exec turbo run build --filter=@flydesk/api...

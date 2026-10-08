@@ -18,17 +18,31 @@ export function totp(secretBase32: string, stepsAhead = 0): string {
   return n.toString().padStart(6, '0');
 }
 
-const lastStep = new Map<string, number>();
+/**
+ * Last 30 s step used per secret, kept on disk: spec files with different browser options run in
+ * separate worker processes, and a code reused across them is refused as a replay.
+ */
+const STEPS = 'e2e/.state/totp-steps.json';
+
+function readSteps(): Record<string, number> {
+  try {
+    return JSON.parse(readFileSync(STEPS, 'utf8')) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
 
 /** A code the server has not seen yet: codes are single use, so wait for the next 30 s step. */
 export async function freshCode(secret: string): Promise<string> {
-  const used = lastStep.get(secret) ?? -1;
+  const steps = readSteps();
+  const used = steps[secret] ?? -1;
   let step = Math.floor(Date.now() / 30_000);
   if (step <= used) {
     await new Promise((r) => setTimeout(r, (used + 1) * 30_000 - Date.now() + 200));
     step = Math.floor(Date.now() / 30_000);
   }
-  lastStep.set(secret, step);
+  mkdirSync('e2e/.state', { recursive: true });
+  writeFileSync(STEPS, JSON.stringify({ ...readSteps(), [secret]: step }));
   return totp(secret);
 }
 
