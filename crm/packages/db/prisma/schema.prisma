@@ -618,6 +618,7 @@ model Conversation {
   notes          ConversationNote[]
   calls          Call[]
   labels         ConversationLabel[]
+  assignments    ConversationAssignment[]
   /// The click-to-WhatsApp ad the customer last came from (ADR 0028).
   adSourceId     String?             @map("ad_source_id") @db.Uuid
   adAt           DateTime?           @map("ad_at") @db.Timestamptz(3)
@@ -627,6 +628,26 @@ model Conversation {
   @@index([organizationId, status, lastMessageAt(sort: Desc)])
   @@index([assigneeId, status])
   @@map("conversations")
+}
+
+/// Every change of who holds a chat, for the line in the chat ("Assigned to Sara by Ahmed,
+/// 8 Oct 17:40"). `byUserId` is null for automatic assignment; a Founder's assignment shows as
+/// "System Assign" to everyone (ADR 0032).
+model ConversationAssignment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  fromUserId     String?  @map("from_user_id") @db.Uuid
+  toUserId       String?  @map("to_user_id") @db.Uuid
+  byUserId       String?  @map("by_user_id") @db.Uuid
+  /// manual, claim, bulk, reply, new_chat, call, auto_number, auto_ad, import.
+  method         String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("conversation_assignments")
 }
 
 /// A Facebook or Instagram ad (or post) customers came from with "Send message" (ADR 0028), as Meta

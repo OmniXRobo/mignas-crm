@@ -1,4 +1,4 @@
-import { appendAudit } from '@flydesk/db';
+import { appendAudit, recordAssignment } from '@flydesk/db';
 import type { Account, Tx } from './contacts.js';
 
 /** Roles at this level (the Founder) are never given chats automatically (ADR 0015). */
@@ -64,7 +64,17 @@ export async function recordAutoAssign(
   conversationId: string,
   from: string | null,
   to: string | null,
+  /** The person came from the ad's own list rather than the number's (ADR 0028). */
+  byAd = false,
 ): Promise<void> {
+  await recordAssignment(tx, {
+    organizationId: account.organizationId,
+    conversationId,
+    from,
+    to,
+    by: null,
+    method: byAd ? 'auto_ad' : 'auto_number',
+  });
   await appendAudit(tx, {
     organizationId: account.organizationId,
     action: 'conversation.auto_assigned',

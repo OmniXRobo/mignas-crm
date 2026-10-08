@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@flydesk/db';
+import { type Prisma, recordAssignment } from '@flydesk/db';
 import { recordCallMessage, RING_WINDOW_MS } from '@flydesk/inbox';
 import type { CallConfig, CallView } from '@flydesk/shared';
 import { AuditService } from '../audit/audit.service.js';
@@ -107,11 +107,20 @@ export class CallsService {
           ? { status: 'in_progress', answeredAt: new Date() }
           : { status: 'failed', error: acc.error.message, endedAt: new Date() },
       });
-      if (acc.ok && row.conversation.assigneeId === null)
+      if (acc.ok && row.conversation.assigneeId === null) {
         await tx.conversation.update({
           where: { id: row.conversationId },
           data: { assigneeId: actor.userId, version: { increment: 1 } },
         });
+        await recordAssignment(tx, {
+          organizationId: actor.organizationId,
+          conversationId: row.conversationId,
+          from: null,
+          to: actor.userId,
+          by: actor.userId,
+          method: 'call',
+        });
+      }
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
         action: acc.ok ? 'call.answered' : 'call.answer_failed',
@@ -257,11 +266,20 @@ export class CallsService {
           sentById: actor.userId,
           at: new Date(),
         });
-      if (conversation.assigneeId === null)
+      if (conversation.assigneeId === null) {
         await tx.conversation.update({
           where: { id: conversation.id },
           data: { assigneeId: actor.userId, version: { increment: 1 } },
         });
+        await recordAssignment(tx, {
+          organizationId: actor.organizationId,
+          conversationId: conversation.id,
+          from: null,
+          to: actor.userId,
+          by: actor.userId,
+          method: 'call',
+        });
+      }
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
         action: 'call.placed',

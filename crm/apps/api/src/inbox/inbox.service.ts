@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@flydesk/db';
+import { type Prisma, recordAssignment } from '@flydesk/db';
 import {
   type AttachmentView,
   baseMime,
@@ -677,6 +677,15 @@ export class InboxService {
             status: 'stored',
           },
         });
+      if (row.assigneeId === null)
+        await recordAssignment(tx, {
+          organizationId: row.organizationId,
+          conversationId: row.id,
+          from: null,
+          to: actor.userId,
+          by: actor.userId,
+          method: 'reply',
+        });
       await tx.conversation.update({
         where: { id: row.id },
         data: {
@@ -851,6 +860,14 @@ export class InboxService {
       await tx.conversation.update({
         where: { id: row.id },
         data: { assigneeId, version: { increment: 1 } },
+      });
+      await recordAssignment(tx, {
+        organizationId: row.organizationId,
+        conversationId: row.id,
+        from: row.assigneeId,
+        to: assigneeId,
+        by: actor.userId,
+        method: claiming ? 'claim' : 'manual',
       });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
@@ -1043,6 +1060,15 @@ export class InboxService {
             assigneeId: actor.userId,
           },
         }));
+      if (!existing)
+        await recordAssignment(tx, {
+          organizationId: account.organizationId,
+          conversationId: conversation.id,
+          from: null,
+          to: actor.userId,
+          by: actor.userId,
+          method: 'new_chat',
+        });
       if (!existing)
         await this.audit.recordIn(tx, {
           organizationId: actor.organizationId,
@@ -1272,7 +1298,15 @@ export class InboxService {
           where: { id: { in: changing.map((r) => r.id) } },
           data: { assigneeId, version: { increment: 1 } },
         });
-        for (const r of changing)
+        for (const r of changing) {
+          await recordAssignment(tx, {
+            organizationId: actor.organizationId,
+            conversationId: r.id,
+            from: r.assigneeId,
+            to: assigneeId,
+            by: actor.userId,
+            method: 'bulk',
+          });
           await this.audit.recordIn(tx, {
             organizationId: actor.organizationId,
             action: 'conversation.assigned',
@@ -1282,6 +1316,7 @@ export class InboxService {
             entityId: r.id,
             diff: { assigneeId: { from: r.assigneeId, to: assigneeId }, bulk: true },
           });
+        }
       });
     return {
       assigned: changing.length,

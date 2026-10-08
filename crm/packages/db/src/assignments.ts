@@ -1,0 +1,43 @@
+import type { Prisma } from '../generated/prisma/client.js';
+
+/** How a chat came to change hands (ADR 0032). */
+export type AssignmentMethod =
+  | 'manual'
+  | 'claim'
+  | 'bulk'
+  | 'reply'
+  | 'new_chat'
+  | 'call'
+  | 'auto_number'
+  | 'auto_ad'
+  | 'import';
+
+export interface AssignmentChange {
+  organizationId: string;
+  conversationId: string;
+  from: string | null;
+  to: string | null;
+  /** The person who did it; null when it happened automatically. */
+  by: string | null;
+  method: AssignmentMethod;
+  at?: Date;
+}
+
+/** Record one change of who holds a chat, inside the transaction that made it. */
+export async function recordAssignment(
+  tx: Prisma.TransactionClient,
+  change: AssignmentChange,
+): Promise<void> {
+  if (change.from === change.to) return;
+  await tx.conversationAssignment.create({
+    data: {
+      organizationId: change.organizationId,
+      conversationId: change.conversationId,
+      fromUserId: change.from,
+      toUserId: change.to,
+      byUserId: change.by,
+      method: change.method,
+      ...(change.at ? { createdAt: change.at } : {}),
+    },
+  });
+}

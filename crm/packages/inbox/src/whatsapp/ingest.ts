@@ -265,7 +265,14 @@ async function ingestMessage(
   const newer = !conversation.lastMessageAt || sentAt >= conversation.lastMessageAt;
   const assignee = await autoAssignee(tx, account, conversation.assigneeId, ad?.assignUserIds);
   if (assignee !== undefined)
-    await recordAutoAssign(tx, account, conversation.id, conversation.assigneeId, assignee);
+    await recordAutoAssign(
+      tx,
+      account,
+      conversation.id,
+      conversation.assigneeId,
+      assignee,
+      Boolean(ad?.assignUserIds.length),
+    );
   await tx.conversation.update({
     where: { id: conversation.id },
     data: {
