@@ -7,7 +7,7 @@ import {
   type ConversationDetail,
 } from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileText, Mic, Pencil, Video, X } from 'lucide-react';
+import { Download, FileDown, FileText, Mic, Pencil, Video, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -124,6 +124,19 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
         </dl>
         <ChatLabels conversationId={c.id} labels={c.labels} canEdit={c.can.reply} />
         <Files id={c.id} />
+        {me.can('conversation.export') ? (
+          <div className="border-b border-line p-4">
+            <a
+              href={`/api/v1/inbox/conversations/${c.id}/export?tz=${encodeURIComponent(dates.timeZone)}`}
+              download
+              className="flex items-center gap-2 text-sm text-link hover:underline"
+            >
+              <FileDown className="size-4" aria-hidden />
+              {t('exportChat')}
+            </a>
+            <p className="mt-1 text-xs text-muted">{t('exportChatHelp')}</p>
+          </div>
+        ) : null}
         {me.can('note.read') ? <Notes id={c.id} canAdd={me.can('note.create')} /> : null}
       </div>
       {editing ? (

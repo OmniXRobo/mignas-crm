@@ -59,9 +59,11 @@ import { Can, Staff } from '../auth/decorators.js';
 import { LiveInterceptor } from '../live/live.interceptor.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
+import { sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { InboxService } from './inbox.service.js';
 import { LabelsService } from './labels.service.js';
+import { ChatExportService } from './export.service.js';
 import { QuickRepliesService } from './quick-replies.service.js';
 
 /** The parts of a multer upload we use. */
@@ -83,6 +85,7 @@ export class InboxController {
     private readonly inbox: InboxService,
     private readonly quick: QuickRepliesService,
     private readonly labels: LabelsService,
+    private readonly exporter: ChatExportService,
   ) {}
 
   @Can('conversation.reply')
@@ -303,6 +306,19 @@ export class InboxController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<AssignmentEventView[]> {
     return this.inbox.assignments(actor, id);
+  }
+
+  /** Every chat with this client as a .txt file, without photos, videos, voice or documents. */
+  @Can('conversation.export')
+  @Get('conversations/:id/export')
+  async exportChat(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('tz') tz: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const file = await this.exporter.export(actor, id, tz ?? 'Asia/Dubai');
+    sendTextFile(res, file.fileName, file.text);
   }
 
   @Can('note.read')

@@ -3,6 +3,7 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module.js';
 import { CallsController } from './calls.controller.js';
 import { CallsService } from './calls.service.js';
 import { InboxController } from './inbox.controller.js';
+import { ChatExportService } from './export.service.js';
 import { InboxService } from './inbox.service.js';
 import { LabelsService } from './labels.service.js';
 import { QuickRepliesService } from './quick-replies.service.js';
@@ -13,7 +14,14 @@ import { TypingController } from './typing.controller.js';
 @Module({
   imports: [WhatsAppModule],
   controllers: [InboxController, CallsController, TemplatesController, TypingController],
-  providers: [InboxService, QuickRepliesService, CallsService, TemplatesService, LabelsService],
+  providers: [
+    ChatExportService,
+    InboxService,
+    QuickRepliesService,
+    CallsService,
+    TemplatesService,
+    LabelsService,
+  ],
   exports: [InboxService, TemplatesService],
 })
 export class InboxModule {}

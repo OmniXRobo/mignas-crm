@@ -569,7 +569,9 @@
     "systemAssign": "System Assign",
     "assignLogTo": "Assigned to {name} by {by}",
     "assignLogTook": "{name} took this chat",
-    "assignLogQueue": "Moved to the queue by {by}"
+    "assignLogQueue": "Moved to the queue by {by}",
+    "exportChat": "Export chat (.txt)",
+    "exportChatHelp": "Every message with this client as text. Photos, videos, voice messages and documents are left out."
   },
   "calls": {
     "voiceCall": "WhatsApp voice call",

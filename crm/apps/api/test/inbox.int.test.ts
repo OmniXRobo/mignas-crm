@@ -649,6 +649,46 @@ describe('assigning, notes and closing', () => {
   });
 });
 
+describe('exporting a client’s chats', () => {
+  it('gives every message as text, files left out, notes never included', async () => {
+    await inbound('971501110002', 'Sara Ali', 'wamid.EXP-IMG', {
+      type: 'image',
+      image: { id: 'media-exp-1', mime_type: 'image/jpeg', caption: 'My passport page' },
+    });
+    const res = await manager
+      .get(`/api/v1/inbox/conversations/${sara}/export?tz=Asia/Dubai`)
+      .buffer(true)
+      .parse((r, cb) => {
+        let data = '';
+        r.setEncoding('utf8');
+        r.on('data', (c: string) => (data += c));
+        r.on('end', () => {
+          cb(null, data);
+        });
+      })
+      .expect(200);
+    expect(res.headers['content-type']).toMatch(/^text\/plain/);
+    expect(res.headers['content-disposition']).toContain('attachment');
+    const text = res.body as string;
+    expect(text).toContain('Chats with Sara Ali');
+    expect(text).toContain('(Asia/Dubai) by ib.manager');
+    expect(text).toMatch(
+      /\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2} - Sara Ali: <photo omitted> My passport page/,
+    );
+    expect(text).not.toContain('Wants 3 nights');
+    expect(text).not.toContain('media-exp-1');
+  });
+
+  it('only for people who may see the chat, and it is audited', async () => {
+    await visaExec.get(`/api/v1/inbox/conversations/${sara}/export`).expect(404);
+    const row = await db.auditLog.findFirst({
+      where: { action: 'conversation.exported' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(row?.metadata).toMatchObject({ conversations: 1 });
+  });
+});
+
 describe('starting a chat from a phone number', () => {
   let mona = '';
   const accountId = async () =>
