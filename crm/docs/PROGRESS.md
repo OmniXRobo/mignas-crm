@@ -44,7 +44,7 @@ Set-up:
 - ✅ brand.json filled in and rebrand applied; OmniX Global Ai logo and icons; kit colours and fonts kept
 - ✅ Recruitment, interviews, visa and immigration removed (item 4)
 - ✅ Typecheck, lint, unit and integration tests green; e2e being brought to green in CI
-- ✅ Founder details received (entered only on the server at first seed, never in the repo); public WhatsApp number +44 7456 041344 in brand.json
+- ✅ Founder details received (entered only on the server at first seed, never in the repo); public WhatsApp number +44 7456 041344 in brand.json (the same number CRM_2 uses, so its chats continue in the same threads after the move)
 - ✅ Two IB brokers (MultiBank, XM): Store settings > IB links once the server runs; IB accounts are checked by staff in the brokers' IB portals (no IB API key)
 - ⏸ Wallet addresses (typed into Store settings, not chat) and TronGrid key (server `.env`)
 - ⬜ Server installed (docs/DEPLOYMENT.md), DNS and TLS live
