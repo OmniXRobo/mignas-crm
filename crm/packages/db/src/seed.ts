@@ -27,6 +27,11 @@ export const FEATURE_FLAGS: { key: string; description: string }[] = [
   { key: 'messenger.messaging', description: 'Facebook Messenger (needs Meta credentials)' },
   { key: 'whatsapp.calling', description: 'WhatsApp Business Calling via WebRTC' },
   { key: 'ai.assist', description: 'AI reply suggestions and summaries (needs Anthropic API key)' },
+  {
+    key: 'ai.customer_care',
+    description:
+      'AI agent that answers clients on WhatsApp and hands over to staff (ADR 0033; not built yet)',
+  },
   { key: 'google_ads', description: 'Google Ads attribution (optional)' },
   { key: 'maintenance_mode', description: 'Show the maintenance page to staff and clients' },
 ];
