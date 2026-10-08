@@ -176,7 +176,7 @@ warn "Docker publishes ports around UFW. Only Caddy may publish on 0.0.0.0; admi
 
 # ─────────────────────────────────────────────────────────────────────────────
 step "fail2ban"
-write_file /etc/fail2ban/jail.d/flydesk.local 0644 <<EOF && systemctl restart fail2ban || true
+if write_file /etc/fail2ban/jail.d/flydesk.local 0644 <<EOF; then
 # Managed by infra/scripts/harden-server.sh
 [DEFAULT]
 bantime = 1h
@@ -189,6 +189,8 @@ backend = systemd
 enabled = true
 port = $SSH_PORT
 EOF
+  systemctl restart fail2ban || true
+fi
 systemctl enable --now fail2ban >/dev/null
 fail2ban-client status sshd 2>/dev/null | sed 's/^/    /' || warn "fail2ban sshd jail not reporting yet"
 
@@ -211,7 +213,7 @@ info "security updates install daily; check /var/run/reboot-required weekly"
 
 # ─────────────────────────────────────────────────────────────────────────────
 step "Kernel and memory settings"
-write_file /etc/sysctl.d/90-flydesk.conf 0644 <<'EOF' && sysctl --system >/dev/null || true
+if write_file /etc/sysctl.d/90-flydesk.conf 0644 <<'EOF'; then
 # Managed by infra/scripts/harden-server.sh
 # Redis background saves need overcommit.
 vm.overcommit_memory = 1
@@ -226,6 +228,8 @@ net.ipv4.tcp_syncookies = 1
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
 EOF
+  sysctl --system >/dev/null || true
+fi
 if [[ "$SWAP_SIZE" != "0" ]] && ! swapon --show | grep -q .; then
   fallocate -l "$SWAP_SIZE" /swapfile
   chmod 600 /swapfile

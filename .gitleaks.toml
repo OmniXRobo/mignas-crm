@@ -1,0 +1,8 @@
+# gitleaks reads this file from the repository root.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixed fake values used only by the API integration tests"
+regexTarget = "secret"
+regexes = ['''^abcdef0123456789abcdef0123456789$''']

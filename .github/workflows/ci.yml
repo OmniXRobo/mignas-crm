@@ -140,19 +140,21 @@ jobs:
         name: Start API and web
         run: |
           (cd apps/api && NODE_ENV='test' nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &)
+          # The worker files incoming WhatsApp webhooks, so the inbox tests need it running.
+          (cd apps/worker && NODE_ENV='test' nohup node dist/main.js > "$RUNNER_TEMP/worker.log" 2>&1 &)
           # Run the standalone server exactly as the production image does.
           web=apps/web/.next/standalone/apps/web
           cp -r apps/web/.next/static "$web/.next/static"
           if [ -d apps/web/public ]; then cp -r apps/web/public "$web/public"; fi
           (PORT=3000 HOSTNAME=0.0.0.0 nohup node "$web/server.js" > "$RUNNER_TEMP/web.log" 2>&1 &)
-          for url in http://localhost:4000/api/v1/health/ready http://localhost:3000/; do
+          for url in http://localhost:4000/api/v1/health/ready http://localhost:4100/health http://localhost:3000/; do
             for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" && break; sleep 2; done
             curl -fsS -o /dev/null "$url" || { echo "$url not up"; cat "$RUNNER_TEMP"/*.log; exit 1; }
           done
       - if: steps.has.outputs.e2e == 'true'
         run: pnpm test:e2e
       - if: failure() && steps.has.outputs.e2e == 'true'
-        run: tail -n 200 "$RUNNER_TEMP"/api.log "$RUNNER_TEMP"/web.log || true
+        run: tail -n 200 "$RUNNER_TEMP"/api.log "$RUNNER_TEMP"/worker.log "$RUNNER_TEMP"/web.log || true
       - if: failure() && steps.has.outputs.e2e == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
