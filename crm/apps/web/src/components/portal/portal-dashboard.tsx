@@ -33,14 +33,15 @@ export function PortalDashboard() {
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">{t('welcome', { name: me?.displayName ?? '' })}</h1>
 
-      {ib.data?.link ? (
-        <Card className="flex flex-col gap-4 border-accent bg-surface md:flex-row md:items-center">
+      {ib.data?.brokers.length ? (
+        <Card
+          id="ib"
+          className="flex scroll-mt-20 flex-col gap-4 border-accent bg-surface md:flex-row md:items-center"
+        >
           <Gift className="size-10 shrink-0 text-accent" aria-hidden />
           <div className="flex-1">
             <h2 className="text-lg font-semibold">{t('ibTitle')}</h2>
-            <p className="mt-1 text-sm text-muted">
-              {ib.data.note ?? t('ibNote', { broker: ib.data.broker ?? t('ourBroker') })}
-            </p>
+            <p className="mt-1 text-sm text-muted">{ib.data.note ?? t('ibNote')}</p>
             <ol className="mt-2 list-decimal ps-5 text-sm">
               <li>{t('ibStep1')}</li>
               <li>{t('ibStep2')}</li>
@@ -55,8 +56,10 @@ export function PortalDashboard() {
               </li>
             </ol>
           </div>
-          <div className="md:w-56">
-            <IbButton ib={ib.data} />
+          <div className="flex flex-col gap-2 md:w-64">
+            {ib.data.brokers.map((b) => (
+              <IbButton key={b.link} ib={b} />
+            ))}
           </div>
         </Card>
       ) : null}

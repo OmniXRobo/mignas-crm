@@ -13,7 +13,7 @@ Self-hosted on a Contabo VPS.
 
 Full specification: `docs/MASTER_PROMPT.md`. Read the relevant section before starting any task. The spec wins over assumptions.
 
-Company: https://www.omnixglobalai.com | +971 50 000 0000 | support@omnixglobalai.com
+Company: https://www.omnixglobalai.com | +44 7456 041344 | support@omnixglobalai.com
 Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages: English + Arabic (full RTL).
 
 ## Portals & Roles

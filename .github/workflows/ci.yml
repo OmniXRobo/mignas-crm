@@ -110,6 +110,10 @@ jobs:
       MAILPIT_URL: http://localhost:8025
       E2E_FOUNDER_EMAIL: founder@demo.test
       E2E_FOUNDER_PASSWORD: e2e founder password
+      # Throwaway MinIO for chat files, started below; never a real secret.
+      S3_ENDPOINT: http://localhost:9000
+      S3_ACCESS_KEY: e2e-minio
+      S3_SECRET_KEY: e2e-minio-secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check for a Playwright config
@@ -136,6 +140,13 @@ jobs:
           FOUNDER_EMAIL="$E2E_FOUNDER_EMAIL" FOUNDER_NAME="E2E Founder" FOUNDER_INITIAL_PASSWORD="$E2E_FOUNDER_PASSWORD" \
             pnpm --filter @flydesk/db seed
           pnpm --filter @flydesk/web exec playwright install --with-deps chromium
+      - if: steps.has.outputs.e2e == 'true'
+        name: Start file storage (MinIO)
+        run: |
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER="$S3_ACCESS_KEY" \
+            -e MINIO_ROOT_PASSWORD="$S3_SECRET_KEY" pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+          for _ in $(seq 1 60); do curl -fsS -o /dev/null "$S3_ENDPOINT/minio/health/live" && break; sleep 2; done
+          curl -fsS --aws-sigv4 'aws:amz:us-east-1:s3' --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" -X PUT "$S3_ENDPOINT/flydesk-media"
       - if: steps.has.outputs.e2e == 'true'
         name: Start API and web
         run: |

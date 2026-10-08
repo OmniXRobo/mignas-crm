@@ -271,7 +271,7 @@ export (`contacts.jsonl`, `messages/`, `media.jsonl`) works the same way without
      worker node dist/import-respondio.js /import/respondio-ui-export \
        --media /import/respondio-media --csv-timezone Asia/Dubai \
        --assignees /import/respondio-assignees.csv \
-       --number "+971 50 000 0000" --channel <channel id> --dry-run \
+       --number "+44 7456 041344" --channel <channel id> --dry-run \
      > /opt/flydesk/migration/respondio-dry-run.csv
    ```
 

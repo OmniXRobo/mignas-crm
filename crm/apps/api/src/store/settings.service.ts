@@ -56,8 +56,7 @@ export class AppSettingsService {
 
   ib(organizationId: string): Promise<IbSettings> {
     return this.get(organizationId, 'store.ib', ibSettingsSchema, {
-      link: null,
-      broker: null,
+      brokers: [],
       note: null,
     });
   }

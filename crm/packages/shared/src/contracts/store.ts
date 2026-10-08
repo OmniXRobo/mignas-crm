@@ -305,10 +305,16 @@ export const ibDecisionSchema = z.object({
   note: optText(300),
 });
 
-/** The IB link shown at the top of the client portal. */
+/** One broker we are an IB with, and our sign-up link there. */
+export const ibBrokerSchema = z.object({
+  broker: z.string().trim().min(2).max(80),
+  link: z.url().max(500),
+});
+export type IbBroker = z.output<typeof ibBrokerSchema>;
+
+/** The IB links shown at the top of the client portal, one button per broker. */
 export const ibSettingsSchema = z.object({
-  link: z.url().max(500).nullable(),
-  broker: optText(80),
+  brokers: z.array(ibBrokerSchema).max(6).default([]),
   /** One or two lines telling clients what they get. */
   note: optText(500),
 });

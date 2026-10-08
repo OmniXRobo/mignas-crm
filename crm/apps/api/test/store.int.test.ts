@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db';
 import type {
+  IbSettings,
   LicenceView,
   OrderView,
   ProductView,
@@ -225,7 +226,13 @@ describe('catalogue', () => {
     walletId = (w.body as WalletView).id;
     await founder
       .put('/api/v1/store/ib')
-      .send({ link: 'https://broker.example/ib?ref=omnix', broker: 'Example Markets', note: null })
+      .send({
+        brokers: [
+          { broker: 'Example Markets', link: 'https://broker.example/ib?ref=omnix' },
+          { broker: 'Other FX', link: 'https://other.example/a/1' },
+        ],
+        note: null,
+      })
       .expect(204);
   });
 });
@@ -243,7 +250,10 @@ describe('client checkout', () => {
       .send({ email: 'trader@example.test', code })
       .expect(204);
     const ib = await client.get('/api/v1/portal/store/ib').expect(200);
-    expect((ib.body as { link: string }).link).toBe('https://broker.example/ib?ref=omnix');
+    expect((ib.body as IbSettings).brokers).toEqual([
+      { broker: 'Example Markets', link: 'https://broker.example/ib?ref=omnix' },
+      { broker: 'Other FX', link: 'https://other.example/a/1' },
+    ]);
   });
 
   it('shows performance sheets to everyone but presets only to licence holders', async () => {

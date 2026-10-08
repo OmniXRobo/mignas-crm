@@ -132,9 +132,20 @@ test('invite a colleague who then sets a password and an authenticator', async (
   await signInPassword(colleague, STAFF.email, STAFF.password);
   await enroll(colleague);
   await expect(colleague.getByRole('heading', { name: /welcome, amina/i })).toBeVisible();
-  // An executive sees Home, their chats, their clients and Settings.
+  // An executive sees Home, their chats and clients, the EA store screens for their own clients,
+  // and Settings.
   const nav = colleague.getByRole('navigation').first();
-  await expect(nav.getByRole('link')).toHaveText(['', 'Home', 'Chats', 'Clients', 'Settings']);
+  await expect(nav.getByRole('link')).toHaveText([
+    '',
+    'Home',
+    'Chats',
+    'Clients',
+    'EAs',
+    'Payments',
+    'Licences',
+    'MT5 accounts',
+    'Settings',
+  ]);
   await colleague.goto('/users');
   await expect(colleague.getByText('You do not have access to this page.')).toBeVisible();
   await ctx.close();

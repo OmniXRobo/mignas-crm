@@ -31,7 +31,7 @@ It will handle real clients, real money, real passports and personal data, and r
 |---|---|
 | Legal name | OmniX Global Ai LLC (registered in Dubai, UAE) |
 | Website | https://www.omnixglobalai.com |
-| Phone | +971 50 000 0000 (ask me which numbers are WhatsApp-enabled) |
+| Phone | +44 7456 041344 (ask me which numbers are WhatsApp-enabled) |
 | Email | support@omnixglobalai.com |
 | Base currency | AED (multi-currency required) |
 | Default timezone | Asia/Dubai (per-user timezone supported) |

@@ -223,7 +223,7 @@
     "codeSent": "If {email} has a portal account, a code is on its way. It expires in 10 minutes.",
     "welcome": "Welcome, {name}",
     "intro": "Your EA licences, MT5 accounts and our live trading are here.",
-    "contact": "Questions? Email support@omnixglobalai.com or call +971 50 000 0000.",
+    "contact": "Questions? Email support@omnixglobalai.com or call +44 7456 041344.",
     "newClient": "New here?",
     "createAccount": "Create your account"
   },
@@ -661,7 +661,7 @@
     },
     "contact": {
       "title": "Contact us",
-      "body": "OmniX Global Ai LLC, Dubai, United Arab Emirates\nEmail: support@omnixglobalai.com\nPhone and WhatsApp: +971 50 000 0000"
+      "body": "OmniX Global Ai LLC, Dubai, United Arab Emirates\nEmail: support@omnixglobalai.com\nPhone and WhatsApp: +44 7456 041344"
     }
   },
   "adsAssign": {
@@ -683,15 +683,14 @@
     "licences": "My licences",
     "accounts": "MT5 accounts",
     "orders": "Orders",
-    "openIb": "Open a free account",
-    "ibSide": "Open your trading account with {broker} through our link and get our EA free.",
-    "ourBroker": "our broker"
+    "openIb": "Open an account with {broker}",
+    "ibSide": "Open your trading account through one of our links and get our EA free.",
+    "freeEa": "Free EA"
   },
   "portalHome": {
     "welcome": "Welcome, {name}",
     "ibTitle": "Get our EA free with our IB link",
-    "ibNote": "Open and fund an MT5 account with {broker} through our link, and we run the EA on that account for free.",
-    "ourBroker": "our broker",
+    "ibNote": "Open and fund an MT5 account through one of our links, and we run the EA on that account for free.",
     "ibStep1": "Open your account with the button.",
     "ibStep2": "Fund it.",
     "ibStep3": "Add it under <link>MT5 accounts</link> and tick “Opened through your IB link”.",
@@ -1033,15 +1032,14 @@
     "saveWallet": "Save wallet",
     "off": "Hidden",
     "edit": "Edit",
-    "ib": "IB link",
-    "ibHelp": "Shown at the top of every page of the client portal.",
-    "ibLink": "IB sign-up link",
-    "ibLinkHint": "The broker's link with our IB code. Leave empty to hide the button.",
+    "ib": "IB links",
+    "ibHelp": "One button per broker, shown at the top of every page of the client portal.",
+    "ibLink": "Sign-up link with our IB code",
     "ibBroker": "Broker name",
     "ibNote": "Message to clients",
     "ibNoteHint": "One or two lines about what they get.",
-    "saveIb": "Save IB link",
-    "ibSaved": "IB link saved.",
+    "saveIb": "Save IB links",
+    "ibSaved": "IB links saved.",
     "feeds": "Live trading feeds",
     "feedsHelp": "Our own MT5 accounts shown live on the client dashboard. Put the OmniX Live Feed EA on each account with its token.",
     "addFeed": "Add feed",
@@ -1064,6 +1062,9 @@
     "revokeAgentConfirm": "Switch off {name}? It can no longer fetch jobs.",
     "create": "Create",
     "tokenTitle": "Copy this token now",
-    "tokenHelp": "It is shown only once. Paste it into the program's settings on the server, never into a chat."
+    "tokenHelp": "It is shown only once. Paste it into the program's settings on the server, never into a chat.",
+    "addBroker": "Add broker",
+    "removeBroker": "Remove {broker}",
+    "noBrokers": "No IB links yet. Clients see no IB button until you add one."
   }
 }

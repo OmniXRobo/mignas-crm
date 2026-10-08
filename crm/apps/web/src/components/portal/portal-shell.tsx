@@ -1,6 +1,6 @@
 'use client';
 
-import type { IbSettings } from '@flydesk/shared';
+import type { IbBroker, IbSettings } from '@flydesk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
@@ -54,10 +54,9 @@ const ITEMS: Item[] = [
   { href: '/orders', label: 'orders', icon: Receipt },
 ];
 
-/** The IB link, prominent everywhere in the portal (item 5). */
-export function IbButton({ ib, compact = false }: { ib: IbSettings; compact?: boolean }) {
+/** One broker's IB sign-up link, prominent everywhere in the portal (item 5). */
+export function IbButton({ ib, compact = false }: { ib: IbBroker; compact?: boolean }) {
   const t = useTranslations('portalNav');
-  if (!ib.link) return null;
   return (
     <a
       href={ib.link}
@@ -68,7 +67,7 @@ export function IbButton({ ib, compact = false }: { ib: IbSettings; compact?: bo
         compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-sm',
       )}
     >
-      {t('openIb')}
+      {t('openIb', { broker: ib.broker })}
       <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden />
     </a>
   );
@@ -150,12 +149,12 @@ export function PortalShell({ children }: { children: ReactNode }) {
           {t(n.label)}
         </Link>
       ))}
-      {ib.data?.link ? (
-        <div className="mt-4 rounded-xl border border-line bg-surface p-3 text-text">
-          <p className="mb-2 text-xs text-muted">
-            {t('ibSide', { broker: ib.data.broker ?? t('ourBroker') })}
-          </p>
-          <IbButton ib={ib.data} />
+      {ib.data?.brokers.length ? (
+        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-text">
+          <p className="text-xs text-muted">{t('ibSide')}</p>
+          {ib.data.brokers.map((b) => (
+            <IbButton key={b.link} ib={b} />
+          ))}
         </div>
       ) : null}
       <button
@@ -226,10 +225,13 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <Link href="/" className="md:hidden" aria-label={t('home')}>
               <Logo className="w-9" />
             </Link>
-            {ib.data?.link ? (
-              <div className="md:hidden">
-                <IbButton ib={ib.data} compact />
-              </div>
+            {ib.data?.brokers.length ? (
+              <Link
+                href="/#ib"
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg md:hidden"
+              >
+                {t('freeEa')}
+              </Link>
             ) : null}
             <div className="ms-auto flex items-center gap-1">
               <span className="hidden px-2 text-sm text-muted sm:inline">

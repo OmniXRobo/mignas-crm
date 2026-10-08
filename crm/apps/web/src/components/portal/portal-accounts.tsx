@@ -118,10 +118,14 @@ function AddAccount({ products, onDone }: { products: ProductView[]; onDone: () 
           <span className="block text-muted">{t('viaIbHint')}</span>
         </span>
       </label>
-      {ib.data?.link && !form.viaIb ? (
-        <div className="rounded-lg bg-surface2 p-3 text-sm">
-          <p className="mb-2">{t('noAccountYet')}</p>
-          <IbButton ib={ib.data} compact />
+      {ib.data?.brokers.length && !form.viaIb ? (
+        <div className="flex flex-col gap-2 rounded-lg bg-surface2 p-3 text-sm">
+          <p>{t('noAccountYet')}</p>
+          <div className="flex flex-wrap gap-2">
+            {ib.data.brokers.map((b) => (
+              <IbButton key={b.link} ib={b} compact />
+            ))}
+          </div>
         </div>
       ) : null}
       {Object.keys(errors).length ? null : <ProblemNote error={add.error} />}

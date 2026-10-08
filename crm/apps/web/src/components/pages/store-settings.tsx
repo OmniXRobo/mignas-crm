@@ -275,12 +275,16 @@ function IbForm({ ib, canEdit }: { ib: IbSettings; canEdit: boolean }) {
   const t = useTranslations('storeSettings');
   const notify = useToast();
   const qc = useQueryClient();
-  const [f, setF] = useState({ link: ib.link ?? '', broker: ib.broker ?? '', note: ib.note ?? '' });
+  const [brokers, setBrokers] = useState(ib.brokers.map((b) => ({ ...b })));
+  const [note, setNote] = useState(ib.note ?? '');
   const save = useMutation({
     mutationFn: () =>
       api('/store/ib', {
         method: 'PUT',
-        body: { link: f.link.trim() || null, broker: f.broker, note: f.note },
+        body: {
+          brokers: brokers.map((b) => ({ broker: b.broker, link: b.link.trim() })),
+          note,
+        },
       }),
     onSuccess: () => {
       notify(t('ibSaved'));
@@ -289,6 +293,9 @@ function IbForm({ ib, canEdit }: { ib: IbSettings; canEdit: boolean }) {
   });
   const errors: Record<string, string> =
     save.error instanceof ApiError ? save.error.fieldErrors() : {};
+  const edit = (i: number, k: 'broker' | 'link', v: string) => {
+    setBrokers((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  };
   return (
     <form
       className="flex flex-col gap-4"
@@ -298,42 +305,80 @@ function IbForm({ ib, canEdit }: { ib: IbSettings; canEdit: boolean }) {
         save.mutate();
       }}
     >
-      <Field label={t('ibLink')} hint={t('ibLinkHint')} error={errors.link}>
-        {(p) => (
-          <Input
-            {...p}
-            type="url"
-            dir="ltr"
-            disabled={!canEdit}
-            value={f.link}
-            placeholder="https://"
-            onChange={(e) => {
-              setF((x) => ({ ...x, link: e.target.value }));
-            }}
-          />
-        )}
-      </Field>
-      <Field label={t('ibBroker')} error={errors.broker}>
-        {(p) => (
-          <Input
-            {...p}
-            disabled={!canEdit}
-            value={f.broker}
-            onChange={(e) => {
-              setF((x) => ({ ...x, broker: e.target.value }));
-            }}
-          />
-        )}
-      </Field>
+      {brokers.length === 0 ? <p className="text-sm text-muted">{t('noBrokers')}</p> : null}
+      {brokers.map((b, i) => (
+        <div
+          key={i}
+          className="flex flex-col gap-3 rounded-lg border border-line p-3 sm:flex-row sm:items-start"
+        >
+          <div className="sm:w-48">
+            <Field label={t('ibBroker')} error={errors[`brokers.${String(i)}.broker`]}>
+              {(p) => (
+                <Input
+                  {...p}
+                  disabled={!canEdit}
+                  value={b.broker}
+                  onChange={(e) => {
+                    edit(i, 'broker', e.target.value);
+                  }}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="min-w-0 flex-1">
+            <Field label={t('ibLink')} error={errors[`brokers.${String(i)}.link`]}>
+              {(p) => (
+                <Input
+                  {...p}
+                  type="url"
+                  dir="ltr"
+                  disabled={!canEdit}
+                  value={b.link}
+                  placeholder="https://"
+                  onChange={(e) => {
+                    edit(i, 'link', e.target.value);
+                  }}
+                />
+              )}
+            </Field>
+          </div>
+          {canEdit ? (
+            <button
+              type="button"
+              className="self-end rounded p-2 text-muted hover:text-danger sm:mt-6 sm:self-start"
+              aria-label={t('removeBroker', { broker: b.broker || '—' })}
+              onClick={() => {
+                setBrokers((xs) => xs.filter((_, j) => j !== i));
+              }}
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {canEdit && brokers.length < 6 ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            setBrokers((xs) => [...xs, { broker: '', link: '' }]);
+          }}
+        >
+          <Plus className="size-4" aria-hidden />
+          {t('addBroker')}
+        </Button>
+      ) : null}
       <Field label={t('ibNote')} hint={t('ibNoteHint')} error={errors.note}>
         {(p) => (
           <textarea
             {...p}
             className={textareaClass}
             disabled={!canEdit}
-            value={f.note}
+            value={note}
             onChange={(e) => {
-              setF((x) => ({ ...x, note: e.target.value }));
+              setNote(e.target.value);
             }}
           />
         )}
