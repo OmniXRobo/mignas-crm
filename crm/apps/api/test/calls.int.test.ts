@@ -245,9 +245,9 @@ beforeAll(async () => {
   await app.init();
   db = createPrismaClient({ connectionString: inject('databaseUrl'), max: 2 });
   founder = await staff('call.founder@demo.test', 'founder');
-  exec1 = await staff('call.exec1@demo.test', 'sales_executive', 'sales');
-  exec2 = await staff('call.exec2@demo.test', 'sales_executive', 'sales');
-  visaExec = await staff('call.visa@demo.test', 'visa_executive', 'visa_ops');
+  exec1 = await staff('call.exec1@demo.test', 'staff', 'sales');
+  exec2 = await staff('call.exec2@demo.test', 'staff', 'sales');
+  visaExec = await staff('call.visa@demo.test', 'staff', 'support');
   await founder
     .put('/api/v1/whatsapp/app')
     .send({ appId: APP_ID, appSecret: APP_SECRET })

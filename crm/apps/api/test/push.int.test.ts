@@ -16,7 +16,7 @@ let ben: SignedInStaff;
 async function staff(email: string): Promise<SignedInStaff> {
   const org = await db.organization.findFirstOrThrow();
   const branch = await db.branch.findFirstOrThrow();
-  const role = await db.role.findFirstOrThrow({ where: { key: 'sales_executive' } });
+  const role = await db.role.findFirstOrThrow({ where: { key: 'staff' } });
   await db.user.create({
     data: {
       organizationId: org.id,

@@ -1,4 +1,4 @@
-import { HR_SEALED_KEYS, type PermissionKey, type Scope, scopeRank } from './catalog.js';
+import { type PermissionKey, type Scope, scopeRank } from './catalog.js';
 import { type Grant } from './roles.js';
 
 /** A staff member as the authorization engine sees them. */
@@ -9,7 +9,6 @@ export interface StaffPrincipal {
   branchId: string;
   departmentIds: readonly string[];
   teamIds: readonly string[];
-  hrDomain: boolean;
   grants: readonly Grant[];
 }
 
@@ -29,14 +28,13 @@ export interface EffectiveGrant {
 
 export type Decision =
   | { allowed: true; scope: Scope; requiresApproval: boolean }
-  | { allowed: false; reason: 'no_grant' | 'hr_domain' | 'out_of_scope' | 'other_organization' };
+  | { allowed: false; reason: 'no_grant' | 'out_of_scope' | 'other_organization' };
 
 /** Union of a principal's grants for one permission: widest scope wins; approval ORs across ties. */
 export function effectiveGrant(
   principal: StaffPrincipal,
   key: PermissionKey,
 ): EffectiveGrant | null {
-  if (HR_SEALED_KEYS.has(key) && !principal.hrDomain) return null;
   let best: EffectiveGrant | null = null;
   for (const grant of principal.grants) {
     if (grant.key !== key) continue;
@@ -86,10 +84,7 @@ export function authorize(
 ): Decision {
   const grant = effectiveGrant(principal, key);
   if (!grant) {
-    return {
-      allowed: false,
-      reason: HR_SEALED_KEYS.has(key) && !principal.hrDomain ? 'hr_domain' : 'no_grant',
-    };
+    return { allowed: false, reason: 'no_grant' };
   }
   if (record) {
     if (record.organizationId !== principal.organizationId)

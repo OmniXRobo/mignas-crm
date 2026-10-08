@@ -98,7 +98,7 @@ beforeAll(async () => {
   // Other test files share this database and may have saved the app already.
   await db.metaApp.deleteMany();
   founder = await staff('wa.founder@demo.test', 'founder');
-  hr = await staff('wa.hr@demo.test', 'hr_manager');
+  hr = await staff('wa.hr@demo.test', 'team_leader');
 });
 
 afterAll(async () => {

@@ -17,70 +17,28 @@ export const RESOURCES = {
   data_export: ['create'],
 
   // Business
-  conversation: ['read', 'reply', 'assign'],
+  conversation: ['read', 'reply', 'assign', 'export'],
   note: ['read', 'create'],
   contact: ['read', 'update', 'merge', 'delete'],
-  passport: ['view_full'],
   lead: ['read', 'update'],
   deal: ['read', 'update'],
-  quote: ['read', 'create'],
-  discount: ['approve'],
-  cost_margin: ['read'],
-  visa_case: ['read', 'update'],
-  case_outcome: ['change'],
-  custody_log: ['read', 'create'],
-  booking: ['read', 'update'],
-  supplier: ['read', 'update'],
-  invoice: ['read', 'issue'],
-  payment: ['read', 'record'],
   refund: ['request', 'approve'],
-  commission: ['read'],
-  commission_rule: ['manage'],
   broadcast: ['send'],
   template: ['submit'],
   automation: ['edit', 'publish'],
   report: ['read'],
 
-  // HR (sealed domain)
-  hr_inbox: ['read'],
-  requisition: ['create', 'approve'],
-  candidate: ['read', 'update'],
-  scorecard: ['submit'],
-  offer: ['issue'],
-  employee: ['read', 'update'],
-  compensation: ['read'],
-  leave: ['request', 'approve'],
+  // EA store (ADR 0031)
+  product: ['read', 'manage'],
+  license: ['read', 'issue', 'revoke'],
+  payment: ['read', 'verify'],
+  trading_account: ['read', 'manage'],
+  ai_agent: ['manage'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;
 export type ActionOf<R extends Resource> = (typeof RESOURCES)[R][number];
 export type PermissionKey = { [R in Resource]: `${R}.${ActionOf<R>}` }[Resource];
-
-/** Resources that belong to the sealed HR security domain. */
-export const HR_RESOURCES: ReadonlySet<Resource> = new Set<Resource>([
-  'hr_inbox',
-  'requisition',
-  'candidate',
-  'scorecard',
-  'offer',
-  'employee',
-  'compensation',
-  'leave',
-]);
-
-/**
- * Permissions that only members of the HR security domain may ever hold, whatever a role says.
- * Line-manager self-service (own/team employee view, leave approval, scorecards) is not sealed.
- */
-export const HR_SEALED_KEYS: ReadonlySet<string> = new Set([
-  'hr_inbox.read',
-  'candidate.read',
-  'candidate.update',
-  'offer.issue',
-  'compensation.read',
-  'employee.update',
-  'requisition.approve',
-]);
 
 export const ALL_PERMISSION_KEYS: readonly PermissionKey[] = (
   Object.entries(RESOURCES) as [Resource, readonly string[]][]

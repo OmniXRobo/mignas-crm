@@ -16,7 +16,6 @@ interface RoleView {
   name: string;
   level: number;
   department: string | null;
-  hrDomain: boolean;
   userCount: number;
   permissions: {
     key: string;
@@ -47,7 +46,6 @@ export function RolesPage() {
                 <summary className="flex cursor-pointer flex-wrap items-center gap-3 p-4">
                   <span className="font-medium">{r.name}</span>
                   <Badge>{t('level', { level: r.level })}</Badge>
-                  {r.hrDomain ? <Badge tone="warning">{t('hr')}</Badge> : null}
                   <span className="ms-auto text-sm text-muted">
                     {t('members', { count: r.userCount })} ·{' '}
                     {t('permissions', { count: r.permissions.length })}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PERMISSION_KEYS, HR_SEALED_KEYS, type PermissionKey } from './catalog.js';
+import { ALL_PERMISSION_KEYS, type PermissionKey } from './catalog.js';
 import {
   authorize,
   effectiveGrant,
@@ -26,7 +26,6 @@ function principal(roleKey: string, over: Partial<StaffPrincipal> = {}): StaffPr
     branchId: 'dubai',
     departmentIds: [`dept-${r.department ?? 'none'}`],
     teamIds: [`team-${r.department ?? 'none'}`],
-    hrDomain: r.hrDomain,
     grants: r.grants,
     ...over,
   };
@@ -60,9 +59,7 @@ describe('founder (L0)', () => {
       if (d.allowed) expect(d.scope).toBe('all');
     }
   });
-  it('reveals passports without re-authentication and needs approval to export', () => {
-    const d = authorize(p, 'passport.view_full');
-    expect(d.allowed).toBe(true);
+  it('needs approval to export', () => {
     const e = authorize(p, 'data_export.create');
     expect(e.allowed && e.requiresApproval).toBe(true);
   });
@@ -81,7 +78,9 @@ describe('owner (L1)', () => {
   });
   it('sees integration health and all business data', () => {
     expect(authorize(p, 'integration.read').allowed).toBe(true);
-    expect(authorize(p, 'invoice.read', rec({ departmentId: 'dept-finance' })).allowed).toBe(true);
+    expect(authorize(p, 'payment.read', rec({ departmentId: 'dept-finance' })).allowed).toBe(true);
+    expect(authorize(p, 'product.manage').allowed).toBe(true);
+    expect(authorize(p, 'license.revoke').allowed).toBe(true);
   });
   it('refunds go through maker-checker', () => {
     const d = authorize(p, 'refund.approve');
@@ -89,113 +88,87 @@ describe('owner (L1)', () => {
   });
 });
 
-describe('department managers (L2)', () => {
+describe('team leaders (L2)', () => {
+  const p = principal('team_leader');
   it('see their own department only', () => {
-    const p = principal('sales_manager');
     expect(authorize(p, 'lead.read', rec({ departmentId: 'dept-sales' })).allowed).toBe(true);
-    expect(authorize(p, 'lead.read', rec({ departmentId: 'dept-visa_ops' }))).toEqual({
+    expect(authorize(p, 'lead.read', rec({ departmentId: 'dept-support' }))).toEqual({
       allowed: false,
       reason: 'out_of_scope',
     });
   });
   it('see and assign every chat, whichever department it came in on', () => {
-    for (const role of ['sales_manager', 'finance_manager', 'hr_manager']) {
-      const p = principal(role);
-      for (const key of ['conversation.read', 'conversation.assign'] as const)
-        expect(authorize(p, key, rec({ departmentId: 'dept-visa_ops' })).allowed).toBe(true);
-    }
+    for (const key of ['conversation.read', 'conversation.assign'] as const)
+      expect(authorize(p, key, rec({ departmentId: 'dept-support' })).allowed).toBe(true);
   });
   it('need approval to merge contacts', () => {
-    const d = authorize(principal('sales_manager'), 'contact.merge');
+    const d = authorize(p, 'contact.merge');
     expect(d.allowed && d.requiresApproval).toBe(true);
   });
-  it('cannot touch system settings or secrets', () => {
+  it('cannot touch system settings, secrets, payments or licences', () => {
     for (const key of [
       'integration.manage',
       'role.manage',
       'settings.manage',
       'feature_flag.manage',
+      'payment.verify',
+      'license.issue',
+      'product.manage',
     ] as const) {
-      expect(authorize(principal('visa_ops_manager'), key).allowed).toBe(false);
+      expect(authorize(p, key).allowed, key).toBe(false);
     }
-  });
-  it('only visa and immigration managers can reveal passports', () => {
-    expect(authorize(principal('sales_manager'), 'passport.view_full').allowed).toBe(false);
-    expect(authorize(principal('visa_ops_manager'), 'passport.view_full').allowed).toBe(true);
   });
 });
 
 describe('company-wide admin (L2)', () => {
   const p = principal('admin');
-  it('works across every department and adds staff', () => {
+  it('works across every department, adds staff and confirms payments', () => {
     for (const key of [
       'contact.read',
       'conversation.assign',
+      'conversation.export',
       'user.invite',
       'user.offboard',
+      'payment.verify',
+      'license.issue',
+      'trading_account.manage',
     ] as const)
-      expect(authorize(p, key, rec({ departmentId: 'dept-visa_ops' })).allowed, key).toBe(true);
+      expect(authorize(p, key, rec({ departmentId: 'dept-support' })).allowed, key).toBe(true);
   });
 
-  it('cannot change roles, touch system settings, or see HR and pay', () => {
+  it('cannot change roles, system settings, the EA catalogue or approve refunds', () => {
     for (const key of [
       'role.manage',
       'integration.manage',
       'feature_flag.manage',
-      'candidate.read',
-      'compensation.read',
+      'product.manage',
+      'license.revoke',
       'refund.approve',
     ] as const)
       expect(authorize(p, key, rec()).allowed, key).toBe(false);
   });
 });
 
-describe('executives (L3)', () => {
-  const p = principal('sales_executive');
+describe('staff (L3)', () => {
+  const p = principal('staff');
   it('see only records they own', () => {
     expect(authorize(p, 'lead.read', rec({ ownerId: p.userId })).allowed).toBe(true);
     expect(authorize(p, 'lead.read', rec()).allowed).toBe(false);
+    expect(authorize(p, 'license.read', rec({ ownerId: p.userId })).allowed).toBe(true);
+    expect(authorize(p, 'license.read', rec()).allowed).toBe(false);
   });
-  it('never see cost price or margin', () => {
-    expect(authorize(p, 'cost_margin.read').allowed).toBe(false);
+  it('read the EA catalogue to answer clients', () => {
+    expect(authorize(p, 'product.read', rec()).allowed).toBe(true);
+    expect(authorize(p, 'product.manage').allowed).toBe(false);
   });
-  it('can request but not approve refunds', () => {
+  it('can request but not approve refunds, and cannot confirm payments', () => {
     expect(authorize(p, 'refund.request', rec({ ownerId: p.userId })).allowed).toBe(true);
     expect(authorize(p, 'refund.approve').allowed).toBe(false);
+    expect(authorize(p, 'payment.verify').allowed).toBe(false);
   });
-  it('booking agents read suppliers branch-wide', () => {
-    const agent = principal('booking_agent');
-    expect(authorize(agent, 'supplier.read', rec({ departmentId: 'dept-finance' })).allowed).toBe(
-      true,
-    );
-    expect(authorize(agent, 'supplier.read', rec({ branchId: 'abu-dhabi' })).allowed).toBe(false);
-  });
-});
-
-describe('HR security domain', () => {
-  const nonHr = roles.filter((r) => !r.hrDomain).map((r) => r.key);
-  it.each(nonHr)('%s holds no sealed HR permission', (key) => {
-    const p = principal(key);
-    for (const k of HR_SEALED_KEYS) expect(authorize(p, k as PermissionKey).allowed, k).toBe(false);
-  });
-  it('a misconfigured role cannot leak HR data to a non-HR user', () => {
-    const p = principal('sales_manager', { grants: [{ key: 'candidate.read', scope: 'all' }] });
-    expect(authorize(p, 'candidate.read')).toEqual({ allowed: false, reason: 'hr_domain' });
-  });
-  it('HR manager sees candidates and compensation', () => {
-    const p = principal('hr_manager');
-    expect(authorize(p, 'candidate.read', rec()).allowed).toBe(true);
-    expect(authorize(p, 'compensation.read').allowed).toBe(true);
-  });
-  it('recruiters see only candidates assigned to them', () => {
-    const p = principal('recruiter');
-    expect(authorize(p, 'candidate.read', rec({ ownerId: p.userId })).allowed).toBe(true);
-    expect(authorize(p, 'candidate.read', rec()).allowed).toBe(false);
-  });
-  it('line managers approve leave for their team but cannot read candidates', () => {
-    const p = principal('bookings_manager');
-    expect(authorize(p, 'leave.approve', rec({ teamId: 'team-bookings' })).allowed).toBe(true);
-    expect(authorize(p, 'candidate.read').allowed).toBe(false);
+  it('export only their own chats', () => {
+    expect(authorize(p, 'conversation.export', rec({ ownerId: p.userId })).allowed).toBe(true);
+    expect(authorize(p, 'conversation.export', rec()).allowed).toBe(false);
   });
 });
 
@@ -212,21 +185,21 @@ describe('tenancy', () => {
 
 describe('grant merging and filters', () => {
   it('takes the widest scope across roles', () => {
-    const p = principal('sales_executive', {
-      grants: [...role('sales_executive').grants, ...role('sales_manager').grants],
+    const p = principal('staff', {
+      grants: [...role('staff').grants, ...role('team_leader').grants],
     });
     expect(effectiveGrant(p, 'lead.read')?.scope).toBe('department');
   });
   it('builds repository filters from scope', () => {
-    expect(scopeFilter(principal('sales_executive'), 'lead.read')).toEqual({
+    expect(scopeFilter(principal('staff'), 'lead.read')).toEqual({
       organizationId: ORG,
       kind: 'own',
-      userId: 'u-sales_executive',
+      userId: 'u-staff',
     });
     expect(scopeFilter(principal('founder'), 'lead.read')).toEqual({
       organizationId: ORG,
       kind: 'all',
     });
-    expect(scopeFilter(principal('accountant'), 'lead.read')).toBeNull();
+    expect(scopeFilter(principal('staff'), 'payment.verify')).toBeNull();
   });
 });

@@ -38,3 +38,12 @@ while the app or a tab is open) moves the session's end to 30 days from now, for
 (it was a fixed 7 days). A phone or browser in use is never asked to sign in again; one unused for
 30 days, or a new device, signs in again. Revocation, offboarding and refresh-token reuse detection
 end a session exactly as before.
+
+## Update 2026-10-08 (OmniX): signed in until Sign out
+
+The owner asked: "If once Founder/Owners/Admins/Staffs can login a device, never ask login again in
+that device. Whenever they clicked logged out button, then only log out." Staff and portal
+sessions, and the trusted-device cookie, now slide over 400 days (the longest a browser keeps a
+cookie) instead of 30 and 365. Every use moves the end out again, so in practice only Sign out,
+an Admin's revoke, offboarding or refresh-token theft detection ends a session. Signing out and
+signing in as someone else on the same device works as before.

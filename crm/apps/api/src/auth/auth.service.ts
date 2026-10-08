@@ -23,7 +23,7 @@ import { generateTotpSecret, otpauthUrl, verifyTotp } from './totp.js';
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MS = 15 * 60_000;
 /** A trusted browser skips the authenticator code for a year; each sign-in renews it. */
-const DEVICE_TTL_MS = 365 * 24 * 60 * 60_000;
+const DEVICE_TTL_MS = 400 * 24 * 60 * 60_000;
 const INVALID_CREDENTIALS = 'Email or password is incorrect.';
 
 const totpContext = (userId: string): string => `mfa_totp.secret:${userId}`;

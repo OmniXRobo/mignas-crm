@@ -15,7 +15,6 @@ import { MailModule } from './mail/mail.module.js';
 import { PortalModule } from './portal/portal.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PushModule } from './push/push.module.js';
-import { RecruitmentModule } from './recruitment/recruitment.module.js';
 import { RolesModule } from './roles/roles.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
@@ -34,7 +33,6 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     }),
     AuthModule,
     UsersModule,
-    RecruitmentModule,
     RolesModule,
     FlagsModule,
     PortalModule,

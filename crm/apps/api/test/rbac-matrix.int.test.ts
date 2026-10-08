@@ -26,8 +26,7 @@ const PROBES: Probe[] = [
   },
   {
     name: 'change roles',
-    call: (a, c) =>
-      a.put(`/api/v1/users/${c.someUserId}/roles`).send({ roleKeys: ['sales_executive'] }),
+    call: (a, c) => a.put(`/api/v1/users/${c.someUserId}/roles`).send({ roleKeys: ['staff'] }),
   },
 ];
 
@@ -40,7 +39,7 @@ const EXPECT: Record<string, Record<string, 'allow' | 'deny'>> = {
     'toggle feature flag': 'deny',
     'change roles': 'deny',
   },
-  sales_manager: {
+  team_leader: {
     'list users': 'allow',
     'list roles': 'deny',
     'read audit log': 'deny',
@@ -48,15 +47,7 @@ const EXPECT: Record<string, Record<string, 'allow' | 'deny'>> = {
     'toggle feature flag': 'deny',
     'change roles': 'deny',
   },
-  hr_manager: {
-    'list users': 'allow',
-    'list roles': 'deny',
-    'read audit log': 'deny',
-    'read feature flags': 'deny',
-    'toggle feature flag': 'deny',
-    'change roles': 'deny',
-  },
-  sales_executive: {
+  staff: {
     'list users': 'deny',
     'list roles': 'deny',
     'read audit log': 'deny',
@@ -64,7 +55,7 @@ const EXPECT: Record<string, Record<string, 'allow' | 'deny'>> = {
     'toggle feature flag': 'deny',
     'change roles': 'deny',
   },
-  recruiter: {
+  support_staff: {
     'list users': 'deny',
     'list roles': 'deny',
     'read audit log': 'deny',
@@ -72,7 +63,7 @@ const EXPECT: Record<string, Record<string, 'allow' | 'deny'>> = {
     'toggle feature flag': 'deny',
     'change roles': 'deny',
   },
-  accountant: {
+  leaver: {
     'list users': 'deny',
     'list roles': 'deny',
     'read audit log': 'deny',
@@ -82,13 +73,13 @@ const EXPECT: Record<string, Record<string, 'allow' | 'deny'>> = {
   },
 };
 
-const DEPARTMENT: Record<string, string> = {
-  owner: 'management',
-  sales_manager: 'sales',
-  hr_manager: 'hr',
-  sales_executive: 'sales',
-  recruiter: 'hr',
-  accountant: 'finance',
+/** Each test account (named after what it is for): its role and department. */
+const ACCOUNT: Record<string, { role: string; department: string }> = {
+  owner: { role: 'owner', department: 'management' },
+  team_leader: { role: 'team_leader', department: 'sales' },
+  staff: { role: 'staff', department: 'sales' },
+  support_staff: { role: 'staff', department: 'support' },
+  leaver: { role: 'staff', department: 'finance' },
 };
 
 let app: INestApplication;
@@ -102,15 +93,15 @@ beforeAll(async () => {
   await app.init();
   // The seeded Founder is already enrolled by auth.int.test.ts, so this file uses its own Founder.
   founder = await founderSession();
-  for (const role of Object.keys(EXPECT)) {
+  for (const [role, account] of Object.entries(ACCOUNT)) {
     const email = `${role}@demo.test`;
     const invite = await founder
       .post('/api/v1/users')
       .send({
         email,
         displayName: role.replace('_', ' '),
-        roleKeys: [role],
-        departmentKey: DEPARTMENT[role],
+        roleKeys: [account.role],
+        departmentKey: account.department,
       })
       .expect(201);
     const body = invite.body as { userId: string; inviteUrl: string; emailSent: boolean };
@@ -163,7 +154,7 @@ describe('permission matrix over HTTP', () => {
       it(`${role} → ${probe.name}: ${expected}`, async () => {
         const agent = agents.get(role);
         if (!agent) throw new Error(`no agent for ${role}`);
-        const res = await probe.call(agent, { someUserId: userIds.get('accountant') ?? '' });
+        const res = await probe.call(agent, { someUserId: userIds.get('leaver') ?? '' });
         if (expected === 'deny') expect(res.status).toBe(403);
         else expect([200, 201, 204]).toContain(res.status);
       });
@@ -173,7 +164,7 @@ describe('permission matrix over HTTP', () => {
 
 describe('scoping', () => {
   it('a manager only lists users in their own department', async () => {
-    const res = await agents.get('sales_manager')?.get('/api/v1/users').expect(200);
+    const res = await agents.get('team_leader')?.get('/api/v1/users').expect(200);
     const users = (res?.body ?? []) as { email: string; department: string | null }[];
     // Other test files share this database and add their own sales staff; only this file's users
     // (named after their role) are checked by name, and nobody outside Sales may appear.
@@ -182,7 +173,7 @@ describe('scoping', () => {
         .map((u) => u.email)
         .filter((e) => /^[a-z_]+@demo\.test$/.test(e))
         .sort(),
-    ).toEqual(['sales_executive@demo.test', 'sales_manager@demo.test']);
+    ).toEqual(['staff@demo.test', 'team_leader@demo.test']);
     expect(users.every((u) => u.department?.toLowerCase() === 'sales')).toBe(true);
   });
 
@@ -196,30 +187,30 @@ describe('scoping', () => {
 
   it('a manager cannot invite someone without a department', async () => {
     const res = await agents
-      .get('sales_manager')
+      .get('team_leader')
       ?.post('/api/v1/users')
-      .send({ email: 'x0@demo.test', displayName: 'X Zero', roleKeys: ['sales_executive'] });
+      .send({ email: 'x0@demo.test', displayName: 'X Zero', roleKeys: ['staff'] });
     expect(res?.status).toBe(403);
   });
 
   it('invite options only offer what the inviter may grant', async () => {
     const res = await agents.get('owner')?.get('/api/v1/users/invite-options').expect(200);
     const body = res?.body as { roles: { level: number }[]; departments: { key: string }[] };
-    expect(body.departments.length).toBe(8);
+    expect(body.departments.length).toBe(5);
     expect(body.roles.length).toBeGreaterThan(0);
     expect(body.roles.every((r) => r.level > 1)).toBe(true);
     // Managers request invites through approvals (later phase); they get no options today.
-    await agents.get('sales_manager')?.get('/api/v1/users/invite-options').expect(403);
+    await agents.get('team_leader')?.get('/api/v1/users/invite-options').expect(403);
   });
 
   it('a manager can only invite into their own department', async () => {
     const res = await agents
-      .get('sales_manager')
+      .get('team_leader')
       ?.post('/api/v1/users')
       .send({
         email: 'x1@demo.test',
         displayName: 'X One',
-        roleKeys: ['sales_executive'],
+        roleKeys: ['staff'],
         departmentKey: 'finance',
       });
     expect(res?.status).toBe(403);
@@ -270,7 +261,7 @@ describe('the Founder is hidden from everyone else', () => {
     }
     expect(audit.items.some((r) => r.actorId === null)).toBe(true);
 
-    const managerView = (await agents.get('sales_manager')?.get('/api/v1/users').expect(200))
+    const managerView = (await agents.get('team_leader')?.get('/api/v1/users').expect(200))
       ?.body as { id: string }[];
     expect(managerView.some((u) => founderIds.includes(u.id))).toBe(false);
 
@@ -311,7 +302,7 @@ describe('temporary passwords (ADR 0023)', () => {
       .send({
         email,
         displayName: 'Temp Staff',
-        roleKeys: ['sales_executive'],
+        roleKeys: ['staff'],
         departmentKey: 'sales',
         method: 'password',
       })
@@ -356,10 +347,7 @@ describe('temporary passwords (ADR 0023)', () => {
   });
 
   it('a manager gives a new temporary password: the old one stops working', async () => {
-    await agents
-      .get('sales_executive')
-      ?.post(`/api/v1/users/${userId}/temporary-password`)
-      .expect(403);
+    await agents.get('staff')?.post(`/api/v1/users/${userId}/temporary-password`).expect(403);
     const res = await agents
       .get('owner')
       ?.post(`/api/v1/users/${userId}/temporary-password`)
@@ -376,8 +364,8 @@ describe('temporary passwords (ADR 0023)', () => {
       .send({
         email: 'month.invite@demo.test',
         displayName: 'Month Invite',
-        roleKeys: ['recruiter'],
-        departmentKey: 'hr',
+        roleKeys: ['staff'],
+        departmentKey: 'support',
       })
       .expect(201);
     const { createPrismaClient } = await import('@flydesk/db');
@@ -392,23 +380,6 @@ describe('temporary passwords (ADR 0023)', () => {
     } finally {
       await db.$disconnect();
     }
-  });
-});
-
-describe('Founder privacy in recruitment (ADR 0015)', () => {
-  it("others see a Founder's name as Management", async () => {
-    const created = await founder
-      .post('/api/v1/recruitment/candidates')
-      .send({ fullName: 'Hidden Owner Candidate', phone: '+971509998877' })
-      .expect(201);
-    const id = (created.body as { id: string }).id;
-    const asOwner = (
-      await agents.get('owner')?.get(`/api/v1/recruitment/candidates/${id}`).expect(200)
-    )?.body as { owner: { name: string } | null };
-    expect(asOwner.owner?.name).toBe('Management');
-    const asFounder = (await founder.get(`/api/v1/recruitment/candidates/${id}`).expect(200))
-      .body as { owner: { name: string } | null };
-    expect(asFounder.owner?.name).not.toBe('Management');
   });
 });
 
@@ -444,7 +415,7 @@ describe('company-wide Admin and staff IDs (ADR 0025)', () => {
     };
     expect(options.roles.length).toBeGreaterThan(0);
     expect(options.roles.every((r) => r.level === 3)).toBe(true);
-    for (const roleKey of ['owner', 'admin', 'sales_manager'])
+    for (const roleKey of ['owner', 'admin', 'team_leader'])
       await admin
         .post('/api/v1/users')
         .send({ loginId: `try.${roleKey}`, displayName: 'Not Allowed', roleKeys: [roleKey] })
@@ -457,8 +428,8 @@ describe('company-wide Admin and staff IDs (ADR 0025)', () => {
       .send({
         loginId: 'Rashid.K',
         displayName: 'Rashid Staff',
-        roleKeys: ['visa_executive'],
-        departmentKey: 'visa_ops',
+        roleKeys: ['staff'],
+        departmentKey: 'support',
       })
       .expect(201);
     const body = res.body as { userId: string; temporaryPassword: string; inviteUrl: null };
@@ -482,7 +453,7 @@ describe('company-wide Admin and staff IDs (ADR 0025)', () => {
   it('a staff ID is unique, needs no email, and cannot get an invite link', async () => {
     const dup = await admin
       .post('/api/v1/users')
-      .send({ loginId: 'rashid.k', displayName: 'Another Rashid', roleKeys: ['visa_executive'] })
+      .send({ loginId: 'rashid.k', displayName: 'Another Rashid', roleKeys: ['staff'] })
       .expect(400);
     expect(JSON.stringify(dup.body)).toContain('taken');
     await admin
@@ -490,13 +461,13 @@ describe('company-wide Admin and staff IDs (ADR 0025)', () => {
       .send({
         loginId: 'no.link',
         displayName: 'No Link',
-        roleKeys: ['visa_executive'],
+        roleKeys: ['staff'],
         method: 'invite',
       })
       .expect(400);
     await admin
       .post('/api/v1/users')
-      .send({ loginId: 'has space', displayName: 'Bad Id', roleKeys: ['visa_executive'] })
+      .send({ loginId: 'has space', displayName: 'Bad Id', roleKeys: ['staff'] })
       .expect(400);
   });
 
@@ -512,34 +483,34 @@ describe('company-wide Admin and staff IDs (ADR 0025)', () => {
 
 describe('lost phone', () => {
   it("a Founder resets someone's authenticator: they are signed out and set it up again", async () => {
-    const recruiter = agents.get('recruiter');
-    await recruiter?.get('/api/v1/auth/me').expect(200);
+    const supportStaff = agents.get('support_staff');
+    await supportStaff?.get('/api/v1/auth/me').expect(200);
     await agents
-      .get('sales_manager')
-      ?.post(`/api/v1/users/${userIds.get('recruiter') ?? ''}/reset-authenticator`)
+      .get('team_leader')
+      ?.post(`/api/v1/users/${userIds.get('support_staff') ?? ''}/reset-authenticator`)
       .expect(403);
     await founder
-      .post(`/api/v1/users/${userIds.get('recruiter') ?? ''}/reset-authenticator`)
+      .post(`/api/v1/users/${userIds.get('support_staff') ?? ''}/reset-authenticator`)
       .expect(204);
-    await recruiter?.get('/api/v1/auth/me').expect(401);
-    const again = await signInAndEnroll(app, 'recruiter@demo.test', PASSWORD);
-    agents.set('recruiter', again.agent);
+    await supportStaff?.get('/api/v1/auth/me').expect(401);
+    const again = await signInAndEnroll(app, 'support_staff@demo.test', PASSWORD);
+    agents.set('support_staff', again.agent);
   });
 });
 
 describe('offboarding', () => {
   it('revokes every session immediately', async () => {
-    const accountant = agents.get('accountant');
-    await accountant?.get('/api/v1/auth/me').expect(200);
+    const leaver = agents.get('leaver');
+    await leaver?.get('/api/v1/auth/me').expect(200);
     const res = await founder
-      .post(`/api/v1/users/${userIds.get('accountant') ?? ''}/offboard`)
+      .post(`/api/v1/users/${userIds.get('leaver') ?? ''}/offboard`)
       .send({ reason: 'Left the company' })
       .expect(200);
     expect((res.body as { sessionsRevoked: number }).sessionsRevoked).toBeGreaterThan(0);
-    await accountant?.get('/api/v1/auth/me').expect(401);
+    await leaver?.get('/api/v1/auth/me').expect(401);
     await browser(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'accountant@demo.test', password: PASSWORD })
+      .send({ email: 'leaver@demo.test', password: PASSWORD })
       .expect(401);
   });
 });

@@ -5,7 +5,7 @@ import { type NextRequest, NextResponse } from 'next/server';
  * - crm.omnixglobalai.com: staff (L0–L3), every route except /portal.
  * - my.omnixglobalai.com: clients (L4), whose paths are rewritten under /portal.
  * The staff host never serves /portal, and the portal host can only reach /portal pages.
- * /careers (public job openings) and /privacy (the privacy policy) are the same on both hosts.
+ * /privacy (the privacy policy) is the same on both hosts.
  */
 const PORTAL_HOST = (process.env.PORTAL_HOST ?? 'my.localhost').toLowerCase();
 
@@ -13,9 +13,8 @@ export function proxy(req: NextRequest): NextResponse {
   const host = (req.headers.get('host') ?? '').split(':')[0]?.toLowerCase() ?? '';
   const { pathname } = req.nextUrl;
   const isPortalPath = pathname === '/portal' || pathname.startsWith('/portal/');
-  // The public careers page (ADR 0024) is served as-is on every host.
-  if (pathname === '/careers' || pathname.startsWith('/careers/') || pathname === '/privacy')
-    return NextResponse.next();
+  // The privacy policy is served as-is on every host.
+  if (pathname === '/privacy') return NextResponse.next();
 
   if (host === PORTAL_HOST) {
     const url = req.nextUrl.clone();

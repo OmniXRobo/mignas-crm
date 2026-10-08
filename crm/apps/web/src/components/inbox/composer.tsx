@@ -9,6 +9,8 @@ import {
   MapPin,
   Mic,
   Paperclip,
+  Pause,
+  Play,
   Send,
   Square,
   Trash2,
@@ -559,16 +561,25 @@ function pickRecorderType(): string {
   return '';
 }
 
-/** Records a voice note with the microphone; the server turns it into a WhatsApp voice message. */
+/**
+ * Records a voice note with the microphone; the server turns it into a WhatsApp voice message.
+ * Like WhatsApp: pause and resume, listen back while paused (drag the bar to any point), delete,
+ * or send. Only the time spent recording counts towards the length.
+ */
 function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File) => void }) {
   const t = useTranslations('inbox');
   const toast = useToast();
   const [seconds, setSeconds] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [phase, setPhase] = useState<'starting' | 'recording' | 'paused'>('starting');
+  const [preview, setPreview] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const keep = useRef(false);
   const stream = useRef<MediaStream | null>(null);
+  const mime = useRef('');
+  const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -578,6 +589,7 @@ function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File
       onCancel();
       return;
     }
+    mime.current = type;
     navigator.mediaDevices
       .getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
       .then((s) => {
@@ -599,7 +611,7 @@ function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File
         };
         r.start(1000);
         rec.current = r;
-        setReady(true);
+        setPhase('recording');
       })
       .catch(() => {
         toast(t('micDenied'), 'danger');
@@ -608,69 +620,182 @@ function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File
     return () => {
       live = false;
       keep.current = false;
-      if (rec.current?.state === 'recording') rec.current.stop();
+      if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
       for (const tr of stream.current?.getTracks() ?? []) tr.stop();
     };
     // Starts once per recording.
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (phase !== 'recording') return;
     const h = setInterval(() => {
       setSeconds((s) => s + 1);
     }, 1000);
     return () => {
       clearInterval(h);
     };
-  }, [ready]);
+  }, [phase]);
+
+  // The listen-back copy is rebuilt at every pause, so it always holds everything so far.
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
 
   const stop = (send: boolean) => {
     keep.current = send;
-    if (rec.current?.state === 'recording') rec.current.stop();
+    audio.current?.pause();
+    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
     if (!send) onCancel();
+  };
+
+  const pause = () => {
+    const r = rec.current;
+    if (r?.state !== 'recording') return;
+    r.pause();
+    setPhase('paused');
+    // Collect what was recorded since the last chunk, then offer it for listening back.
+    const done = () => {
+      setPreview(URL.createObjectURL(new Blob(chunks.current, { type: mime.current })));
+      setPosition(0);
+    };
+    r.addEventListener('dataavailable', done, { once: true });
+    r.requestData();
+  };
+
+  const resume = () => {
+    audio.current?.pause();
+    setPlaying(false);
+    setPreview(null);
+    rec.current?.resume();
+    setPhase('recording');
+  };
+
+  const togglePlay = () => {
+    const a = audio.current;
+    if (!a) return;
+    if (a.paused) void a.play();
+    else a.pause();
   };
 
   useEffect(() => {
     if (seconds >= MAX_RECORDING_S) stop(true);
   }, [seconds]);
 
-  const mm = String(Math.floor(seconds / 60));
-  const ss = String(seconds % 60).padStart(2, '0');
+  const clock = (s: number) =>
+    `${String(Math.floor(s / 60))}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   return (
-    <div className="flex items-center gap-3" role="group" aria-label={t('recording')}>
+    <div className="flex items-center gap-2" role="group" aria-label={t('recording')}>
       <button
         type="button"
         onClick={() => {
           stop(false);
         }}
         aria-label={t('discardRecording')}
-        className="flex size-10 items-center justify-center rounded-full text-danger hover:bg-surface"
+        className="flex size-10 shrink-0 items-center justify-center rounded-full text-danger hover:bg-surface"
       >
         <Trash2 className="size-5" aria-hidden />
       </button>
-      <span className="flex flex-1 items-center gap-2 text-sm">
-        <span
-          className={cn('size-2.5 rounded-full bg-danger', ready && 'animate-pulse')}
-          aria-hidden
-        />
-        <span aria-live="off" className="tabular-nums">
-          {mm}:{ss}
+      {phase === 'paused' && preview ? (
+        <span className="flex min-w-0 flex-1 items-center gap-2 rounded-full bg-surface px-2 py-1 text-sm">
+          <audio
+            ref={audio}
+            src={preview}
+            preload="auto"
+            onPlay={() => {
+              setPlaying(true);
+            }}
+            onPause={() => {
+              setPlaying(false);
+            }}
+            onEnded={() => {
+              setPlaying(false);
+              setPosition(0);
+            }}
+            onTimeUpdate={(e) => {
+              setPosition(e.currentTarget.currentTime);
+            }}
+          />
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={playing ? t('pausePlayback') : t('playRecording')}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-link hover:bg-surface2"
+          >
+            {playing ? (
+              <Pause className="size-4" aria-hidden />
+            ) : (
+              <Play className="size-4 rtl:-scale-x-100" aria-hidden />
+            )}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(seconds, 1)}
+            step={0.1}
+            value={Math.min(position, seconds)}
+            aria-label={t('seekRecording')}
+            className="h-1 min-w-0 flex-1 cursor-pointer accent-primary"
+            onChange={(e) => {
+              const v = Number(e.currentTarget.value);
+              setPosition(v);
+              if (audio.current) audio.current.currentTime = v;
+            }}
+          />
+          <span className="tabular-nums text-muted">
+            {clock(playing || position > 0 ? position : seconds)}
+          </span>
         </span>
-        <span className="text-muted">{ready ? t('recording') : t('micStarting')}</span>
-      </span>
+      ) : (
+        <span className="flex flex-1 items-center gap-2 text-sm">
+          <span
+            className={cn(
+              'size-2.5 rounded-full bg-danger',
+              phase === 'recording' && 'animate-pulse',
+            )}
+            aria-hidden
+          />
+          <span aria-live="off" className="tabular-nums">
+            {clock(seconds)}
+          </span>
+          <span className="text-muted">
+            {phase === 'starting'
+              ? t('micStarting')
+              : phase === 'paused'
+                ? t('recordingPaused')
+                : t('recording')}
+          </span>
+        </span>
+      )}
+      {phase !== 'starting' ? (
+        <button
+          type="button"
+          onClick={phase === 'recording' ? pause : resume}
+          aria-label={phase === 'recording' ? t('pauseRecording') : t('resumeRecording')}
+          className="flex size-10 shrink-0 items-center justify-center rounded-full text-danger hover:bg-surface"
+        >
+          {phase === 'recording' ? (
+            <Pause className="size-5" aria-hidden />
+          ) : (
+            <Mic className="size-5" aria-hidden />
+          )}
+        </button>
+      ) : null}
       <button
         type="button"
-        disabled={!ready}
+        disabled={phase === 'starting'}
         onClick={() => {
           stop(true);
         }}
         aria-label={t('sendRecording')}
-        className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90 disabled:opacity-60"
+        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90 disabled:opacity-60"
       >
-        {ready ? (
-          <Send className="size-5 rtl:-scale-x-100" aria-hidden />
-        ) : (
+        {phase === 'starting' ? (
           <Square className="size-4" aria-hidden />
+        ) : (
+          <Send className="size-5 rtl:-scale-x-100" aria-hidden />
         )}
       </button>
     </div>

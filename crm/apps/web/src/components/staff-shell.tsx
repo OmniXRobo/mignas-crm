@@ -3,8 +3,6 @@
 import type { MeResponse, PermissionKey } from '@flydesk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BriefcaseBusiness,
-  CalendarClock,
   Contact,
   Flag,
   House,
@@ -35,29 +33,13 @@ import { Spinner } from './ui/spinner';
 
 export interface NavItem {
   href: string;
-  label:
-    | 'home'
-    | 'inbox'
-    | 'clients'
-    | 'recruitment'
-    | 'interviews'
-    | 'users'
-    | 'roles'
-    | 'audit'
-    | 'flags'
-    | 'settings';
+  label: 'home' | 'inbox' | 'clients' | 'users' | 'roles' | 'audit' | 'flags' | 'settings';
   icon: LucideIcon;
   /** Shown when the user holds any of these. */
   permission?: PermissionKey | PermissionKey[];
 }
 
-const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
-  'home',
-  'inbox',
-  'recruitment',
-  'interviews',
-  'settings',
-]);
+const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set(['home', 'inbox', 'clients', 'settings']);
 
 export function navAllowed(n: NavItem, permissions: readonly string[]): boolean {
   if (!n.permission) return true;
@@ -70,18 +52,6 @@ export const NAV: NavItem[] = [
   { href: '/', label: 'home', icon: House },
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
-  {
-    href: '/recruitment',
-    label: 'recruitment',
-    icon: BriefcaseBusiness,
-    permission: 'candidate.read',
-  },
-  {
-    href: '/interviews',
-    label: 'interviews',
-    icon: CalendarClock,
-    permission: ['candidate.read', 'scorecard.submit'],
-  },
   { href: '/users', label: 'users', icon: Users, permission: 'user.read' },
   { href: '/roles', label: 'roles', icon: ShieldCheck, permission: 'role.read' },
   { href: '/audit', label: 'audit', icon: ScrollText, permission: 'audit_log.read' },

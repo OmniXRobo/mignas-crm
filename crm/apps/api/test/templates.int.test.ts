@@ -4,12 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
-import type {
-  CandidateDetail,
-  InterviewReminderResult,
-  MessageView,
-  TemplateList,
-} from '@flydesk/shared';
+import type { MessageView, TemplateList } from '@flydesk/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -262,8 +257,8 @@ beforeAll(async () => {
   await app.init();
   db = createPrismaClient({ connectionString: inject('databaseUrl'), max: 2 });
   founder = await staff('tpl.founder@demo.test', 'founder');
-  exec1 = await staff('tpl.exec1@demo.test', 'sales_executive', 'sales');
-  visaExec = await staff('tpl.visa@demo.test', 'visa_executive', 'visa_ops');
+  exec1 = await staff('tpl.exec1@demo.test', 'staff', 'sales');
+  visaExec = await staff('tpl.visa@demo.test', 'staff', 'support');
   await founder
     .put('/api/v1/whatsapp/app')
     .send({ appId: APP_ID, appSecret: APP_SECRET })
@@ -560,127 +555,5 @@ describe('WhatsApp templates', () => {
       'payment_link',
       'visa_ready',
     ]);
-  });
-});
-
-describe('WhatsApp interview reminders', () => {
-  let hr: Agent;
-  let hrId = '';
-  let applicationId = '';
-  let interviewId = '';
-  let candidateId = '';
-  const visaReady = async () =>
-    byName(
-      (await hr.get(`/api/v1/inbox/channels/${accountId}/templates`).expect(200))
-        .body as TemplateList,
-      'visa_ready',
-    );
-  const remind = (a: Agent, id: string, data: Record<string, unknown>) =>
-    a
-      .post(`/api/v1/recruitment/interviews/${id}/whatsapp-reminder`)
-      .field('channelAccountId', accountId)
-      .field('data', JSON.stringify(data));
-
-  beforeAll(async () => {
-    hr = await staff('tpl.hr@demo.test', 'hr_manager', 'hr');
-    hrId = (await db.user.findFirstOrThrow({ where: { email: 'tpl.hr@demo.test' } })).id;
-    const job = (
-      await hr.post('/api/v1/recruitment/jobs').send({ title: 'Ticketing Agent' }).expect(201)
-    ).body as { id: string };
-    const cand = (
-      await hr
-        .post('/api/v1/recruitment/candidates')
-        .send({ fullName: 'Karim Aziz', phone: '+971503330077', jobId: job.id })
-        .expect(201)
-    ).body as { id: string; applicationId: string };
-    candidateId = cand.id;
-    applicationId = cand.applicationId;
-    interviewId = (
-      (
-        await hr
-          .post('/api/v1/recruitment/interviews')
-          .send({
-            applicationId,
-            round: 'Interview 1',
-            startsAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
-            location: 'OmniX Global Ai office, Deira',
-            panel: [hrId],
-          })
-          .expect(201)
-      ).body as { id: string }
-    ).id;
-  });
-
-  it('HR sends the candidate a template; the chat and the interview both show it', async () => {
-    const t = await visaReady();
-    const before = sent.length;
-    const res = await remind(hr, interviewId, {
-      clientId: randomUUID(),
-      templateId: t.id,
-      header: { first_name: 'Karim' },
-      body: { country: 'UAE' },
-    }).expect(200);
-    const r = res.body as InterviewReminderResult;
-    expect(r.status).not.toBe('failed');
-    expect(sent.length).toBe(before + 1);
-    expect(sent.at(-1)).toMatchObject({
-      to: '971503330077',
-      type: 'template',
-      template: { name: 'visa_ready' },
-    });
-    const chat = await db.conversation.findUniqueOrThrow({ where: { id: r.conversationId } });
-    expect(chat.assigneeId).toBe(hrId);
-    const detail = (await hr.get(`/api/v1/recruitment/candidates/${candidateId}`).expect(200))
-      .body as CandidateDetail;
-    const app = detail.applications[0];
-    expect(app?.interviews[0]?.reminderSentAt).toBeTruthy();
-    expect(app?.events.some((e) => e.note === 'WhatsApp reminder sent for Interview 1')).toBe(true);
-    expect(
-      await db.auditLog.count({
-        where: { action: 'hr.interview_reminder_sent', entityId: interviewId },
-      }),
-    ).toBe(1);
-  });
-
-  it('people outside HR cannot send reminders', async () => {
-    const t = await visaReady();
-    await remind(exec1, interviewId, {
-      clientId: randomUUID(),
-      templateId: t.id,
-      header: { first_name: 'Karim' },
-      body: { country: 'UAE' },
-    }).expect(403);
-  });
-
-  it('missing variables, a candidate without a mobile, and a cancelled interview are refused', async () => {
-    const t = await visaReady();
-    await remind(hr, interviewId, {
-      clientId: randomUUID(),
-      templateId: t.id,
-      header: { first_name: 'Karim' },
-      body: {},
-    }).expect(400);
-    await db.hrCandidate.update({ where: { id: candidateId }, data: { phoneE164: null } });
-    const res = await remind(hr, interviewId, {
-      clientId: randomUUID(),
-      templateId: t.id,
-      header: { first_name: 'Karim' },
-      body: { country: 'UAE' },
-    }).expect(400);
-    expect(JSON.stringify(res.body)).toContain('mobile number');
-    await db.hrCandidate.update({
-      where: { id: candidateId },
-      data: { phoneE164: '+971503330077' },
-    });
-    await hr
-      .patch(`/api/v1/recruitment/interviews/${interviewId}`)
-      .send({ status: 'cancelled' })
-      .expect(204);
-    await remind(hr, interviewId, {
-      clientId: randomUUID(),
-      templateId: t.id,
-      header: { first_name: 'Karim' },
-      body: { country: 'UAE' },
-    }).expect(409);
   });
 });

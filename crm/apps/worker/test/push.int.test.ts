@@ -100,7 +100,7 @@ beforeAll(async () => {
   orgId = (await prisma.organization.findFirstOrThrow()).id;
   branchId = (await prisma.branch.findFirstOrThrow()).id;
   salesId = (await prisma.department.findFirstOrThrow({ where: { key: 'sales' } })).id;
-  visaId = (await prisma.department.findFirstOrThrow({ where: { key: 'visa_ops' } })).id;
+  visaId = (await prisma.department.findFirstOrThrow({ where: { key: 'support' } })).id;
   await prisma.channelAccount.create({
     data: {
       organizationId: orgId,
@@ -129,11 +129,11 @@ beforeEach(async () => {
 
 describe('new-chat notifications', () => {
   it('tells everyone who can see an unassigned chat, once, with sound-ready content', async () => {
-    seller = await staff('sales_executive', salesId);
-    otherSeller = await staff('sales_executive', salesId);
+    seller = await staff('staff', salesId);
+    otherSeller = await staff('staff', salesId);
     // Another department's executive: must not hear about a sales chat.
-    await staff('visa_executive', visaId);
-    manager = await staff('sales_manager', salesId);
+    await staff('staff', visaId);
+    manager = await staff('team_leader', salesId);
     // Nobody holds the chat yet: auto-assign is off on this number.
     await inbound('971500000301', { type: 'text', text: { body: 'Hello, UK visa please' } });
     const rec = new Recorder();

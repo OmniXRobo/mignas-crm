@@ -189,15 +189,3 @@ export const sendTemplateFieldsSchema = z.object({
     })
     .pipe(sendTemplateSchema),
 });
-
-/** An interview reminder: the template plus which WhatsApp number sends it (ADR 0022). */
-export const interviewReminderFieldsSchema = sendTemplateFieldsSchema.extend({
-  channelAccountId: z.uuid(),
-});
-
-export interface InterviewReminderResult {
-  conversationId: string;
-  /** "failed" when WhatsApp refused it; the chat shows why. */
-  status: string;
-  error: string | null;
-}

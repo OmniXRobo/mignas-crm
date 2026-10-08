@@ -23,7 +23,7 @@ import { parseCoordinates } from './location-dialog';
 
 /**
  * Where the templates come from and who they go to: a chat, or (for messages started elsewhere,
- * like interview reminders) a WhatsApp number and a person's name.
+ * like a payment reminder) a WhatsApp number and a person's name.
  */
 export interface TemplateSource {
   channelId: string;

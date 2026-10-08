@@ -13,12 +13,9 @@ import { hashPassword } from './password.js';
 const DEPARTMENTS: { key: string; name: string }[] = [
   { key: 'management', name: 'Management' },
   { key: 'sales', name: 'Sales' },
-  { key: 'visa_ops', name: 'Visa Operations' },
-  { key: 'immigration', name: 'Immigration' },
-  { key: 'bookings', name: 'Bookings' },
-  { key: 'finance', name: 'Finance' },
-  { key: 'hr', name: 'HR' },
+  { key: 'support', name: 'Support' },
   { key: 'marketing', name: 'Marketing' },
+  { key: 'finance', name: 'Finance' },
 ];
 
 export const FEATURE_FLAGS: { key: string; description: string }[] = [
@@ -75,7 +72,6 @@ async function main(): Promise<void> {
           name: role.name,
           level: role.level,
           departmentKey: role.department,
-          hrDomain: role.hrDomain,
           system: true,
           permissions: {
             create: dedupe(role.grants).map((g) => ({

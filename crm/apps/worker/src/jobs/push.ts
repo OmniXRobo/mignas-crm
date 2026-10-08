@@ -129,7 +129,6 @@ export async function sweepPush(
       branchId: u.branchId,
       departmentIds: [...departmentIds],
       teamIds: u.teams.map((t) => t.team.id),
-      hrDomain: roles.some((r) => r.hrDomain),
       grants: roles.flatMap((r) =>
         r.permissions.map((p): Grant => ({
           key: p.permissionKey as Grant['key'],

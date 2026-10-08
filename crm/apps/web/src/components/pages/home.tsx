@@ -10,8 +10,6 @@ import { Card } from '../ui/card';
 const CARD_TEXT = {
   inbox: 'inboxCard',
   clients: 'clientsCard',
-  recruitment: 'recruitmentCard',
-  interviews: 'interviewsCard',
   users: 'usersCard',
   roles: 'rolesCard',
   audit: 'auditCard',

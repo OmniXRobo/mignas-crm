@@ -13,11 +13,12 @@ export const ACCESS_TTL_MS = 15 * MINUTE;
 /** A session that has passed the password step but not MFA lives only this long. */
 export const PENDING_TTL_MS = 10 * MINUTE;
 /**
- * Idle lifetimes. Every refresh pushes the end out again (sliding), so a phone or browser that is
- * used at least once in this window stays signed in; a new device still has to sign in.
+ * Idle lifetimes. Every refresh pushes the end out again (sliding), so a device stays signed in
+ * until someone presses Sign out (owner, 2026-10-08: "never ask login again in that device").
+ * 400 days is the longest a browser keeps a cookie; a new device still has to sign in.
  */
-export const STAFF_SESSION_TTL_MS = 30 * 24 * 60 * MINUTE;
-export const PORTAL_SESSION_TTL_MS = 30 * 24 * 60 * MINUTE;
+export const STAFF_SESSION_TTL_MS = 400 * 24 * 60 * MINUTE;
+export const PORTAL_SESSION_TTL_MS = 400 * 24 * 60 * MINUTE;
 /** A second refresh with the just-rotated token inside this window is a tab race, not theft. */
 const REFRESH_RACE_MS = 15_000;
 const LAST_SEEN_WRITE_MS = MINUTE;
@@ -234,7 +235,6 @@ export class SessionService {
       branchId: user.branchId,
       departmentIds: [...departmentIds],
       teamIds: user.teams.map((t) => t.team.id),
-      hrDomain: roles.some((r) => r.hrDomain),
       grants,
       sessionId: session.id,
       stage: session.stage,

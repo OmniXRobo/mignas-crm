@@ -11,7 +11,6 @@ export interface RoleView {
   name: string;
   level: number;
   department: string | null;
-  hrDomain: boolean;
   system: boolean;
   userCount: number;
   permissions: { key: string; scope: string; approval: boolean }[];
@@ -39,7 +38,6 @@ export class RolesController {
       name: r.name,
       level: r.level,
       department: r.departmentKey,
-      hrDomain: r.hrDomain,
       system: r.system,
       userCount: r._count.users,
       permissions: r.permissions
