@@ -4,7 +4,8 @@ import { ENV, type Env } from '../config/env.js';
 
 @Injectable()
 export class FieldCrypto {
-  private readonly keyring: Keyring;
+  /** Also handed to @flydesk/store, which encrypts licence keys inside its own transactions. */
+  readonly keyring: Keyring;
 
   constructor(@Inject(ENV) env: Env) {
     this.keyring = parseKeyring(env.FIELD_ENCRYPTION_KEYS, env.FIELD_ENCRYPTION_ACTIVE_KEY);

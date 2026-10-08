@@ -5,3 +5,6 @@ One file per external system, written **before** implementation from the current
 Planned: `meta-whatsapp.md`, `meta-instagram.md`, `meta-messenger.md`, `meta-lead-ads.md`, `meta-marketing-api.md`, `meta-capi.md`, `respondio.md`, `payment-<gateway>.md`, `email-<provider>.md`, `google-calendar.md`, `microsoft-graph.md`, `anthropic.md`, `google-ads.md`.
 
 Verified so far: `meta-whatsapp.md` (2026-09-26). Partly verified: `respondio.md` (2026-10-07, import only).
+
+EA store (ADR 0031, 2026-10-08): `crypto-payments.md` (TronGrid and EVM JSON-RPC, verified),
+`licence-check.md`, `mt5-agent.md` and `mt5-live-feed.md` (our own contracts).

@@ -92,6 +92,7 @@ CREATE TABLE "orders" (
     "currency" CHAR(3) NOT NULL DEFAULT 'USD',
     "status" "OrderStatus" NOT NULL DEFAULT 'awaiting_payment',
     "paid_at" TIMESTAMPTZ(3),
+    "licence_id" UUID,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
@@ -135,7 +136,6 @@ CREATE TABLE "licences" (
     "organization_id" UUID NOT NULL,
     "portal_account_id" UUID NOT NULL,
     "product_id" UUID NOT NULL,
-    "order_id" UUID,
     "key_enc" BYTEA,
     "key_hash" TEXT NOT NULL,
     "key_prefix" TEXT NOT NULL,
@@ -256,9 +256,6 @@ CREATE INDEX "payments_organization_id_status_created_at_idx" ON "payments"("org
 CREATE UNIQUE INDEX "payments_network_tx_hash_key" ON "payments"("network", "tx_hash");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "licences_order_id_key" ON "licences"("order_id");
-
--- CreateIndex
 CREATE UNIQUE INDEX "licences_key_hash_key" ON "licences"("key_hash");
 
 -- CreateIndex
@@ -289,6 +286,9 @@ ALTER TABLE "orders" ADD CONSTRAINT "orders_portal_account_id_fkey" FOREIGN KEY 
 ALTER TABLE "orders" ADD CONSTRAINT "orders_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "orders" ADD CONSTRAINT "orders_licence_id_fkey" FOREIGN KEY ("licence_id") REFERENCES "licences"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "payments" ADD CONSTRAINT "payments_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -299,9 +299,6 @@ ALTER TABLE "licences" ADD CONSTRAINT "licences_portal_account_id_fkey" FOREIGN 
 
 -- AddForeignKey
 ALTER TABLE "licences" ADD CONSTRAINT "licences_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "licences" ADD CONSTRAINT "licences_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "trading_accounts" ADD CONSTRAINT "trading_accounts_portal_account_id_fkey" FOREIGN KEY ("portal_account_id") REFERENCES "portal_accounts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

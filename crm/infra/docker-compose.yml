@@ -141,6 +141,11 @@ services:
       WEBRTC_ICE_SERVERS: ${WEBRTC_ICE_SERVERS:-}
       # Live updates from the worker to open staff apps (ADR 0020).
       REDIS_URL: *redis-url
+      # Crypto payments read the blockchain (ADR 0031). Defaults are public endpoints.
+      TRON_API_URL: ${TRON_API_URL:-https://api.trongrid.io}
+      TRON_API_KEY: ${TRON_API_KEY:-}
+      BSC_RPC_URL: ${BSC_RPC_URL:-https://bsc-dataseed.bnbchain.org}
+      ETH_RPC_URL: ${ETH_RPC_URL:-https://ethereum-rpc.publicnode.com}
     # Only what apps/api/src/config/env.ts reads.
     networks: [edge, backend]
     depends_on:
@@ -175,6 +180,11 @@ services:
       CLAMAV_HOST: clamav
       # Phone-app notifications (ADR 0029); empty = off.
       FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
+      # Crypto payments read the blockchain (ADR 0031). Defaults are public endpoints.
+      TRON_API_URL: ${TRON_API_URL:-https://api.trongrid.io}
+      TRON_API_KEY: ${TRON_API_KEY:-}
+      BSC_RPC_URL: ${BSC_RPC_URL:-https://bsc-dataseed.bnbchain.org}
+      ETH_RPC_URL: ${ETH_RPC_URL:-https://ethereum-rpc.publicnode.com}
     # Only what apps/worker/src/env.ts reads. SMTP is added in the change that starts using it.
     networks: [backend, egress]
     depends_on:

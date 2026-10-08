@@ -70,6 +70,17 @@ export const envSchema = z.object({
         return z.NEVER;
       }
     }),
+  /**
+   * Blockchain reads for crypto payments (ADR 0031, docs/integrations/crypto-payments.md). Public
+   * endpoints by default; a TronGrid API key (free at trongrid.io) avoids its tight keyless limits.
+   */
+  TRON_API_URL: z.url().default('https://api.trongrid.io'),
+  TRON_API_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
+  BSC_RPC_URL: z.url().default('https://bsc-dataseed.bnbchain.org'),
+  ETH_RPC_URL: z.url().default('https://ethereum-rpc.publicnode.com'),
   /** Test-only switch. */
   RATE_LIMIT_DISABLED: bool.default(false),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'log', 'debug', 'verbose']).default('log'),

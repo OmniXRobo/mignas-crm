@@ -31,6 +31,11 @@ const schema = z.object({
    * (ADR 0029). Without it, notifications are off.
    */
   FCM_SERVICE_ACCOUNT: z.string().min(1).optional(),
+  /** Blockchain reads for crypto payments (ADR 0031); same variables as the API. */
+  TRON_API_URL: z.url().default('https://api.trongrid.io'),
+  TRON_API_KEY: z.string().min(1).optional(),
+  BSC_RPC_URL: z.url().default('https://bsc-dataseed.bnbchain.org'),
+  ETH_RPC_URL: z.url().default('https://ethereum-rpc.publicnode.com'),
   /** Accepts the API's Nest level names too, so one LOG_LEVEL can serve both. */
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'log', 'info', 'debug', 'verbose'])

@@ -1,7 +1,12 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { emailSchema, portalOtpRequestSchema, portalOtpVerifySchema } from '@flydesk/shared';
+import {
+  emailSchema,
+  portalOtpRequestSchema,
+  portalOtpVerifySchema,
+  portalSignupSchema,
+} from '@flydesk/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
@@ -41,6 +46,18 @@ export class PortalController {
     @Body(new ZodPipe(portalOtpRequestSchema)) body: z.infer<typeof portalOtpRequestSchema>,
   ): Promise<{ sent: true }> {
     await this.portal.requestOtp(body.email);
+    return { sent: true };
+  }
+
+  /** New clients register themselves, then sign in with the code emailed to them. */
+  @Public()
+  @Throttle(STRICT)
+  @Post('auth/signup')
+  @HttpCode(202)
+  async signup(
+    @Body(new ZodPipe(portalSignupSchema)) body: z.output<typeof portalSignupSchema>,
+  ): Promise<{ sent: true }> {
+    await this.portal.signup(body);
     return { sent: true };
   }
 

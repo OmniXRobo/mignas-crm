@@ -10,6 +10,7 @@ import {
   ObjectStore,
   processWebhookInbox,
 } from '@flydesk/inbox';
+import { expireLicences, sweepPayments, type SweepDeps } from '@flydesk/store';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
@@ -51,6 +52,23 @@ const media: MediaDeps | null =
     : null;
 if (!media) log.warn('media download off: S3_* or FIELD_ENCRYPTION_* not set');
 else if (!media.clamav) log.warn('media is stored without a virus scan: CLAMAV_HOST not set');
+
+/** Crypto payment checks (ADR 0031); need the field key to write licence keys. */
+const store: SweepDeps | null =
+  env.FIELD_ENCRYPTION_KEYS && env.FIELD_ENCRYPTION_ACTIVE_KEY
+    ? {
+        prisma,
+        keyring: parseKeyring(env.FIELD_ENCRYPTION_KEYS, env.FIELD_ENCRYPTION_ACTIVE_KEY),
+        chain: {
+          tronApiUrl: env.TRON_API_URL,
+          tronApiKey: env.TRON_API_KEY,
+          bscRpcUrl: env.BSC_RPC_URL,
+          ethRpcUrl: env.ETH_RPC_URL,
+        },
+      }
+    : null;
+if (!store) log.warn('payment checks off: FIELD_ENCRYPTION_* not set');
+else if (!env.TRON_API_KEY) log.warn('TRON_API_KEY not set: Tron checks use the keyless limit');
 
 /** Phone-app notifications (ADR 0029); off until a Firebase service account is configured. */
 let push: PushSender | null = null;
@@ -97,6 +115,18 @@ await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name:
 // Media has its own queue so a large download never delays the outbox or webhooks.
 const mediaQueue = new Queue('media', { connection: redis });
 await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'media.sweep' });
+// Payment checks call public blockchain APIs, so they get their own queue as well.
+const storeQueue = new Queue('store', { connection: redis });
+await storeQueue.upsertJobScheduler(
+  'payments-sweep',
+  { every: 15_000 },
+  { name: 'payments.sweep' },
+);
+await storeQueue.upsertJobScheduler(
+  'licences-expire',
+  { pattern: '*/10 * * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'licences.expire' },
+);
 // Notifications too, so a slow Firebase call never delays anything else.
 const pushQueue = new Queue('push', { connection: redis });
 await pushQueue.upsertJobScheduler('push-sweep', { every: 2000 }, { name: 'push.sweep' });
@@ -164,6 +194,24 @@ const pushWorker = new Worker(
   },
   { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
 );
+const storeWorker = new Worker(
+  'store',
+  async (job) => {
+    if (job.name === 'licences.expire') {
+      const expired = await expireLicences(prisma);
+      if (expired) log.info('licences expired', { expired });
+      return { expired };
+    }
+    if (!store) return { off: true };
+    const r = await sweepPayments(store);
+    if (r.confirmed || r.toStaff || r.errors) log.info('payments checked', { ...r });
+    return r;
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+storeWorker.on('failed', (job, err) => {
+  log.error('store job failed', { job: job?.name, id: job?.id, error: err.message });
+});
 pushWorker.on('failed', (job, err) => {
   log.error('push job failed', { id: job?.id, error: err.message });
 });
@@ -219,7 +267,8 @@ const health = createServer((req, res) => {
             worker.isRunning() &&
             events.isRunning() &&
             mediaWorker.isRunning() &&
-            pushWorker.isRunning(),
+            pushWorker.isRunning() &&
+            storeWorker.isRunning(),
         }),
       );
     })
@@ -235,12 +284,19 @@ health.listen(env.WORKER_HEALTH_PORT, () => {
 async function shutdown(signal: string): Promise<void> {
   log.info('shutting down', { signal });
   health.close();
-  await Promise.all([worker.close(), events.close(), mediaWorker.close(), pushWorker.close()]);
+  await Promise.all([
+    worker.close(),
+    events.close(),
+    mediaWorker.close(),
+    pushWorker.close(),
+    storeWorker.close(),
+  ]);
   await Promise.all([
     maintenance.close(),
     domainEvents.close(),
     mediaQueue.close(),
     pushQueue.close(),
+    storeQueue.close(),
   ]);
   redis.disconnect();
   await prisma.$disconnect();

@@ -37,7 +37,14 @@ export async function createApp(options: { logger?: false } = {}): Promise<INest
     }),
   );
   app.use(cookieParser());
-  app.use(originCheck([env.STAFF_ORIGIN, env.PORTAL_ORIGIN]));
+  // Machine endpoints (webhooks, the EAs' licence check, the MT5 agent and live feed) carry their
+  // own credentials, never cookies, so the browser-origin check does not apply to them.
+  app.use(
+    originCheck(
+      [env.STAFF_ORIGIN, env.PORTAL_ORIGIN],
+      ['/api/v1/webhooks/', '/api/v1/licences/check', '/api/v1/agent/', '/api/v1/live-feed/'],
+    ),
+  );
   // Meta signs the exact bytes it sends, so its webhook keeps the raw body (payloads up to 3 MB).
   app.use('/api/v1/webhooks/meta', express.raw({ type: () => true, limit: '5mb' }));
   app.useBodyParser('json', { limit: '1mb' });

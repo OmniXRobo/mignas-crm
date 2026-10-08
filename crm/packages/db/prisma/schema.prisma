@@ -1092,13 +1092,15 @@ model Order {
   currency        String      @default("USD") @db.Char(3)
   status          OrderStatus @default(awaiting_payment)
   paidAt          DateTime?   @map("paid_at") @db.Timestamptz(3)
+  /// The licence this order issued, or extended when the client already had one for this EA.
+  licenceId       String?     @map("licence_id") @db.Uuid
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   portalAccount PortalAccount @relation(fields: [portalAccountId], references: [id])
   product       Product       @relation(fields: [productId], references: [id])
   payments      Payment[]
-  licence       Licence?
+  licence       Licence?      @relation(fields: [licenceId], references: [id])
 
   @@index([organizationId, status, createdAt(sort: Desc)])
   @@index([portalAccountId, createdAt(sort: Desc)])
@@ -1166,7 +1168,6 @@ model Licence {
   organizationId   String        @map("organization_id") @db.Uuid
   portalAccountId  String        @map("portal_account_id") @db.Uuid
   productId        String        @map("product_id") @db.Uuid
-  orderId          String?       @unique @map("order_id") @db.Uuid
   /// AES-256-GCM (context `licence.key`).
   keyEnc           Bytes?        @map("key_enc")
   /// SHA-256 of the key, for the EA's online check.
@@ -1194,7 +1195,7 @@ model Licence {
 
   portalAccount PortalAccount @relation(fields: [portalAccountId], references: [id])
   product       Product       @relation(fields: [productId], references: [id])
-  order         Order?        @relation(fields: [orderId], references: [id])
+  orders        Order[]
 
   @@index([portalAccountId, status])
   @@index([organizationId, status, expiresAt])

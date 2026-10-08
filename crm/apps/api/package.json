@@ -6,6 +6,7 @@
   "dependencies": {
     "@flydesk/db": "workspace:*",
     "@flydesk/inbox": "workspace:*",
+    "@flydesk/store": "workspace:*",
     "@flydesk/shared": "workspace:*",
     "@nestjs/common": "^12.1.0",
     "@nestjs/core": "^12.1.0",
