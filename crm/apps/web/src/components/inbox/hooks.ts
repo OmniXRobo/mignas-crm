@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type AssignmentEventView,
   chatListCursor,
   type ConversationDetail,
   type ConversationSummary,
@@ -102,6 +103,14 @@ export function useLatestMessages(id: string) {
     queryKey: ['inbox', 'm', id],
     queryFn: () => api<MessagePage>(`/inbox/conversations/${id}/messages`),
     refetchInterval: poll,
+  });
+}
+
+/** Who assigned the chat to whom, and when (ADR 0032); refreshed whenever the holder changes. */
+export function useAssignmentLog(id: string, holder: string | null) {
+  return useQuery({
+    queryKey: ['inbox', 'assignments', id, holder],
+    queryFn: () => api<AssignmentEventView[]>(`/inbox/conversations/${id}/assignments`),
   });
 }
 

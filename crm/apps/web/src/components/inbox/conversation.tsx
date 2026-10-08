@@ -1,8 +1,13 @@
 'use client';
 
-import type { ConversationDetail, MessagePage, MessageView } from '@flydesk/shared';
+import type {
+  AssignmentEventView,
+  ConversationDetail,
+  MessagePage,
+  MessageView,
+} from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Info, Phone, RotateCcw, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Info, Phone, RotateCcw, UserCheck, UserPlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -21,7 +26,13 @@ import { useCalls } from './calls';
 import { Composer } from './composer';
 import { ContactPanel } from './contact-panel';
 import { ForwardDialog } from './forward-dialog';
-import { useConversation, useLatestMessages, useRefreshInbox, useTyping } from './hooks';
+import {
+  useAssignmentLog,
+  useConversation,
+  useLatestMessages,
+  useRefreshInbox,
+  useTyping,
+} from './hooks';
 import type { Pending, PendingSink } from './sender';
 
 export function ConversationPane({ id, onBack }: { id: string; onBack: () => void }) {
@@ -348,6 +359,7 @@ function Messages({ c }: { c: ConversationDetail }) {
   const dates = useDates();
   const me = useMe();
   const latest = useLatestMessages(c.id);
+  const assignLog = useAssignmentLog(c.id, c.assignee?.id ?? (c.heldByManagement ? 'm' : null));
   const [older, setOlder] = useState<MessageView[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -392,6 +404,20 @@ function Messages({ c }: { c: ConversationDetail }) {
   );
 
   const cursor = olderCursor === undefined ? (latest.data?.nextBefore ?? null) : olderCursor;
+
+  // Assignment lines sit among the messages by time, from the oldest message loaded onwards.
+  const timeline = useMemo(() => {
+    const oldest = all[0]?.m.createdAt;
+    const events = (assignLog.data ?? []).filter((e) => !oldest || !cursor || e.at >= oldest);
+    const items: (
+      | { kind: 'message'; at: string; m: MessageView; progress: number | undefined }
+      | { kind: 'assignment'; at: string; e: AssignmentEventView }
+    )[] = [
+      ...all.map(({ m, progress }) => ({ kind: 'message' as const, at: m.createdAt, m, progress })),
+      ...events.map((e) => ({ kind: 'assignment' as const, at: e.at, e })),
+    ];
+    return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  }, [all, assignLog.data, cursor]);
 
   const loadOlder = async () => {
     if (!cursor) return;
@@ -476,17 +502,26 @@ function Messages({ c }: { c: ConversationDetail }) {
                 {t('noMessages')}
               </p>
             ) : null}
-            {all.map(({ m, progress }) => {
-              const day = dates.dayKey(m.createdAt);
+            {timeline.map((item) => {
+              const day = dates.dayKey(item.at);
               const divider = day !== lastDay;
               lastDay = day;
+              const dayLine = divider ? (
+                <p className="mx-auto my-1 rounded-lg bg-surface px-3 py-1 text-xs text-muted shadow-sm">
+                  {dates.day(item.at)}
+                </p>
+              ) : null;
+              if (item.kind === 'assignment')
+                return (
+                  <div key={item.e.id} className="flex flex-col gap-1.5">
+                    {dayLine}
+                    <AssignmentLine e={item.e} />
+                  </div>
+                );
+              const { m, progress } = item;
               return (
                 <div key={m.id} className="flex flex-col gap-1.5">
-                  {divider ? (
-                    <p className="mx-auto my-1 rounded-lg bg-surface px-3 py-1 text-xs text-muted shadow-sm">
-                      {dates.day(m.createdAt)}
-                    </p>
-                  ) : null}
+                  {dayLine}
                   <Bubble
                     m={m}
                     quoted={
@@ -525,5 +560,24 @@ function Messages({ c }: { c: ConversationDetail }) {
         />
       ) : null}
     </>
+  );
+}
+
+/** "Assigned to Sara by Ahmed · 8 Oct 2026, 17:40", centred like WhatsApp's system lines. */
+function AssignmentLine({ e }: { e: AssignmentEventView }) {
+  const t = useTranslations('inbox');
+  const dates = useDates();
+  const who = e.to ? e.to.name : e.toManagement ? t('management') : null;
+  const by = e.system ? t('systemAssign') : (e.by?.name ?? t('systemAssign'));
+  const text = who
+    ? e.method === 'claim' || e.method === 'reply' || e.method === 'call' || e.method === 'new_chat'
+      ? t('assignLogTook', { name: who })
+      : t('assignLogTo', { name: who, by })
+    : t('assignLogQueue', { by });
+  return (
+    <p className="mx-auto my-0.5 max-w-[90%] rounded-lg bg-surface/90 px-3 py-1 text-center text-xs text-muted shadow-sm">
+      <UserCheck className="me-1 inline size-3.5 align-[-2px]" aria-hidden />
+      {text} · <time dateTime={e.at}>{dates.dateTime(e.at)}</time>
+    </p>
   );
 }

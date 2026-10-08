@@ -50,6 +50,7 @@ import {
   type MessageView,
   noteSchema,
   type NoteView,
+  type AssignmentEventView,
   sendTextSchema,
 } from '@flydesk/shared';
 import type { Response } from 'express';
@@ -293,6 +294,15 @@ export class InboxController {
     body: z.output<typeof conversationStatusUpdateSchema>,
   ): Promise<void> {
     await this.inbox.setStatus(actor, id, body.status);
+  }
+
+  @Can('conversation.read')
+  @Get('conversations/:id/assignments')
+  assignments(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<AssignmentEventView[]> {
+    return this.inbox.assignments(actor, id);
   }
 
   @Can('note.read')

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { type Prisma, recordAssignment } from '@flydesk/db';
 import {
+  type AssignmentEventView,
   type AttachmentView,
   baseMime,
   type BulkAssignResult,
@@ -924,6 +925,36 @@ export class InboxService {
       author: this.person(names, n.authorId),
       createdAt: n.createdAt.toISOString(),
     }));
+  }
+
+  /**
+   * Who assigned this chat to whom, and when (owner, items 11-12). Automatic assignment and anything
+   * the hidden Founder did read "System Assign"; a chat handed to the Founder reads "Management".
+   */
+  async assignments(actor: StaffActor, id: string): Promise<AssignmentEventView[]> {
+    const row = await this.load(actor, id);
+    const events = await this.prisma.db.conversationAssignment.findMany({
+      where: { conversationId: row.id },
+      orderBy: { createdAt: 'asc' },
+      take: 500,
+    });
+    const names = await this.names(
+      actor,
+      events.flatMap((e) => [e.toUserId, e.byUserId]),
+    );
+    return events.map((e) => {
+      const to = this.person(names, e.toUserId);
+      const by = this.person(names, e.byUserId);
+      return {
+        id: e.id,
+        at: e.createdAt.toISOString(),
+        method: e.method,
+        to,
+        toManagement: e.toUserId !== null && to === null,
+        by,
+        system: by === null,
+      };
+    });
   }
 
   async addNote(actor: StaffActor, id: string, body: string): Promise<{ id: string }> {

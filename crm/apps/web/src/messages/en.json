@@ -557,7 +557,11 @@
     "recordingPaused": "Paused",
     "playRecording": "Listen to the recording",
     "pausePlayback": "Pause",
-    "seekRecording": "Position in the recording"
+    "seekRecording": "Position in the recording",
+    "systemAssign": "System Assign",
+    "assignLogTo": "Assigned to {name} by {by}",
+    "assignLogTook": "{name} took this chat",
+    "assignLogQueue": "Moved to the queue by {by}"
   },
   "calls": {
     "voiceCall": "WhatsApp voice call",

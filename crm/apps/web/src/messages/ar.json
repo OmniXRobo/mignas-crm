@@ -557,7 +557,11 @@
     "recordingPaused": "متوقف مؤقتًا",
     "playRecording": "الاستماع إلى التسجيل",
     "pausePlayback": "إيقاف مؤقت",
-    "seekRecording": "الموضع في التسجيل"
+    "seekRecording": "الموضع في التسجيل",
+    "systemAssign": "تعيين النظام",
+    "assignLogTo": "تم التعيين إلى {name} بواسطة {by}",
+    "assignLogTook": "تولى {name} هذه المحادثة",
+    "assignLogQueue": "أعيدت إلى قائمة الانتظار بواسطة {by}"
   },
   "calls": {
     "voiceCall": "مكالمة واتساب صوتية",

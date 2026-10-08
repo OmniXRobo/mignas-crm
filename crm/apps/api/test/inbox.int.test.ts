@@ -6,6 +6,7 @@ import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
 import {
   chatListCursor,
+  type AssignmentEventView,
   type BulkAssignResult,
   type AdSourceView,
   type AutoAssignView,
@@ -542,6 +543,24 @@ describe('assigning, notes and closing', () => {
     expect(d.can.assign).toBe(true);
   });
 
+  it('the chat says who assigned it to whom and when; the Founder shows as System Assign', async () => {
+    const log = (await exec2.get(`/api/v1/inbox/conversations/${sara}/assignments`).expect(200))
+      .body as AssignmentEventView[];
+    // The Founder's reply took the chat, then the Founder put it back, then the manager handed it on.
+    expect(log.map((e) => e.method).slice(-3)).toEqual(['reply', 'manual', 'manual']);
+    const [took, back, handed] = log.slice(-3);
+    expect(took).toMatchObject({ to: null, toManagement: true, by: null, system: true });
+    expect(back).toMatchObject({ to: null, toManagement: false, by: null, system: true });
+    expect(handed).toMatchObject({ to: { name: 'ib.exec2' }, by: { name: 'ib.manager' } });
+    expect(Date.parse(handed?.at ?? '')).toBeGreaterThan(Date.now() - 60_000);
+    expect(JSON.stringify(log)).not.toContain('ib.founder');
+    // The new holder reads the whole earlier conversation; the previous one cannot open it.
+    const page = (await exec2.get(`/api/v1/inbox/conversations/${sara}/messages`).expect(200))
+      .body as MessagePage;
+    expect(page.messages.length).toBeGreaterThan(1);
+    await exec1.get(`/api/v1/inbox/conversations/${sara}/assignments`).expect(404);
+  });
+
   it('internal notes are kept on the chat', async () => {
     const { id } = (
       await exec2
@@ -887,6 +906,14 @@ describe('sharing new chats automatically', () => {
       where: { contact: { displayName: 'Zainab New' } },
     });
     expect([e1, e2]).toContain(chat.assigneeId);
+    const auto = await db.conversationAssignment.findFirstOrThrow({
+      where: { conversationId: chat.id },
+    });
+    expect(auto).toMatchObject({
+      method: 'auto_number',
+      byUserId: null,
+      toUserId: chat.assigneeId,
+    });
     expect(
       (await list(exec1, { view: 'mine' })).length + (await list(exec2, { view: 'mine' })).length,
     ).toBeGreaterThan(0);

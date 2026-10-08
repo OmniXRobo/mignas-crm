@@ -319,6 +319,21 @@ export interface NoteView {
   createdAt: string;
 }
 
+/**
+ * One change of who holds a chat (ADR 0032). `by` is null and `system` true when it happened
+ * automatically or was done by someone the viewer may not see (the Founder): "System Assign".
+ */
+export interface AssignmentEventView {
+  id: string;
+  at: string;
+  method: string;
+  /** Null: back to the queue, or to someone hidden (then `toManagement`). */
+  to: { id: string; name: string } | null;
+  toManagement: boolean;
+  by: { id: string; name: string } | null;
+  system: boolean;
+}
+
 export interface ConversationDetail extends ConversationSummary {
   contact: ConversationSummary['contact'] & {
     type: string;
