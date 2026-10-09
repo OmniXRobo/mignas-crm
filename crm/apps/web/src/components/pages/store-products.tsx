@@ -30,9 +30,10 @@ export const textareaClass =
   'min-h-24 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-text placeholder:text-muted focus:border-primary focus:outline-none aria-invalid:border-danger';
 
 const STATUS_TONE = { draft: 'neutral', active: 'success', archived: 'warning' } as const;
-const KINDS: ProductFileKind[] = ['performance', 'preset', 'ea', 'image'];
+const KINDS: ProductFileKind[] = ['performance', 'guide', 'preset', 'ea', 'image'];
 const ACCEPT: Record<ProductFileKind, string> = {
   performance: 'application/pdf,.pdf',
+  guide: 'application/pdf,.pdf',
   preset: '.set',
   ea: '.ex5,.zip',
   image: 'image/png,image/jpeg,image/webp',

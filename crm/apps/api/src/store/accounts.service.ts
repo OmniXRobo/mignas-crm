@@ -15,6 +15,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientScope } from './client-scope.js';
 import { clientRef } from './views.js';
 
+/** How long the EA is free on an account opened and funded through our IB link. */
+const IB_FREE_PERIOD = 'monthly';
+
 export const MT5_PASSWORD_CONTEXT = 'trading_account.password';
 
 type Tx = Prisma.TransactionClient;
@@ -114,15 +117,22 @@ export class AccountsService {
     }
     const product = await tx.product.findUnique({ where: { id: a.productId } });
     if (product?.ibFree && a.ibStatus === 'verified') {
+      // One free period per account: once it has run out the client buys a plan, so an expired IB
+      // licence is not granted again. A revoked one (IB link rejected, later confirmed) is.
       const has = await tx.licence.findFirst({
-        where: { tradingAccountId: a.id, productId: a.productId, source: 'ib', status: 'active' },
+        where: {
+          tradingAccountId: a.id,
+          productId: a.productId,
+          source: 'ib',
+          status: { in: ['active', 'expired'] },
+        },
       });
       if (!has)
         await grantLicence(tx, this.crypto.keyring, {
           organizationId: a.organizationId,
           portalAccountId: a.portalAccountId,
           productId: a.productId,
-          period: 'lifetime',
+          period: IB_FREE_PERIOD,
           source: 'ib',
           accountLogin: a.login,
           tradingAccountId: a.id,

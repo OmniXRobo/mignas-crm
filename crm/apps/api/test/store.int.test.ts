@@ -515,7 +515,11 @@ describe('MT5 accounts, IB and the server agent', () => {
     const lic = (await client.get('/api/v1/portal/store/licences').expect(200))
       .body as LicenceView[];
     const ib = lic.find((l) => l.source === 'ib');
-    expect(ib).toMatchObject({ accountLogin: '7001234', expiresAt: null, status: 'active' });
+    // Free for one month on an IB account (IB_FREE_PERIOD).
+    expect(ib).toMatchObject({ accountLogin: '7001234', status: 'active' });
+    const days = (new Date(ib?.expiresAt ?? 0).getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(27);
+    expect(days).toBeLessThan(32);
   });
 
   it('hands the agent the job, with the password, and records its progress', async () => {

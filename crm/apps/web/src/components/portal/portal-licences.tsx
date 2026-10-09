@@ -54,7 +54,9 @@ export function PortalLicences() {
         <div className="grid gap-4 lg:grid-cols-2">
           {licences.data?.map((l) => {
             const p = byId.get(l.product.id);
-            const files = p?.files.filter((f) => f.kind === 'preset' || f.kind === 'ea') ?? [];
+            const files =
+              p?.files.filter((f) => f.kind === 'guide' || f.kind === 'preset' || f.kind === 'ea') ??
+              [];
             return (
               <Card key={l.id} className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -126,7 +128,12 @@ export function PortalLicences() {
                           className="inline-flex items-center gap-1 text-link hover:underline"
                         >
                           <Download className="size-4" aria-hidden />
-                          {f.kind === 'preset' ? t('preset') : t('eaFile')}: {f.fileName}
+                          {f.kind === 'preset'
+                            ? t('preset')
+                            : f.kind === 'guide'
+                              ? t('guidePdf')
+                              : t('eaFile')}
+                          : {f.fileName}
                         </a>
                       ))
                     : null}

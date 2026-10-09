@@ -10,7 +10,7 @@ export const PLAN_PERIODS: readonly PlanPeriod[] = planPeriodSchema.options;
 export const productStatusSchema = z.enum(['draft', 'active', 'archived']);
 export type ProductStatus = z.infer<typeof productStatusSchema>;
 
-export const productFileKindSchema = z.enum(['performance', 'preset', 'ea', 'image']);
+export const productFileKindSchema = z.enum(['performance', 'guide', 'preset', 'ea', 'image']);
 export type ProductFileKind = z.infer<typeof productFileKindSchema>;
 
 export const cryptoNetworkSchema = z.enum(['TRC20', 'BEP20', 'ERC20']);
