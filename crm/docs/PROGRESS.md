@@ -47,9 +47,9 @@ Set-up:
 - ✅ Founder details received (entered only on the server at first seed, never in the repo); public WhatsApp number +44 7456 041344 in brand.json (the same number CRM_2 uses, so its chats continue in the same threads after the move)
 - ✅ Two IB brokers (MultiBank, XM): Store settings > IB links once the server runs; IB accounts are checked by staff in the brokers' IB portals (no IB API key)
 - ⏸ Wallet addresses (typed into Store settings, not chat) and TronGrid key (server `.env`)
-- ⬜ Server installed (docs/DEPLOYMENT.md), DNS and TLS live
+- ✅ Server installed on Contabo in `/opt/omnix3` as compose project `omnix3` (loopback ports web 43000, api 44000, minio 49900). Never use the kit's `flydesk` name or `/srv/flydesk` there: that is Fly Visa's live CRM on the same server. soft. and user.omnixglobalai.com switched to CRM_3 on 2026-10-09; WhatsApp sending and receiving confirmed. CRM_2 kept running without an address as a fallback until the owner says to retire it
 - ⬜ WhatsApp number connected (../guides/connect-whatsapp-number.md)
-- ⬜ CRM_2 data moved (item 21): needs read access to CRM_2's database on its Contabo server
+- ✅ CRM_2 data moved (item 21) with `/opt/omnix3/import/crm2-import.mjs` on the server: 9 staff (passwords carried over), 423+3 clients, 424 chats, 5,371+16 messages, 3,265 assignment events, 9 quick replies, 18 templates, ad routing; counts matched. CRM_2's website products and pipeline stages were not moved
 - ⬜ Phone app with the company's own signing key and a new Firebase project (item 22)
 
 The owner's 24 needs:
@@ -76,7 +76,7 @@ The owner's 24 needs:
 | 18  | Our MT5 trading live on the client dashboard                      | ✅     | `ea-tools/live-feed/OmniXLiveFeed.mq5`                                                    |
 | 19  | Sidebar                                                           | ✅     | Both apps; drawer on phones                                                               |
 | 20  | Light/dark switch                                                 | ✅     | Header of both apps                                                                       |
-| 21  | Move everything from CRM_2                                        | ⬜     | Needs CRM_2 database access                                                               |
+| 21  | Move everything from CRM_2                                        | ✅     | Moved 2026-10-09, counts matched                                                          |
 | 22  | Firebase for notifications and the APK                            | ⬜     | docs/integrations/firebase-fcm.md; steps given when the app is built                      |
 | 23  | Room for an AI customer-care agent                                | ✅     | ADR 0033, flag `ai.customer_care` (off)                                                   |
 | 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection |
