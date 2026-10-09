@@ -31,15 +31,14 @@
   --font-sans: 'Inter Variable', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 }
 
-/* One step larger than the browser default: staff read chats all day on wide screens. */
 html {
-  font-size: 112.5%;
-}
-html[data-scale='small'] {
   font-size: 100%;
 }
+html[data-scale='small'] {
+  font-size: 93.75%;
+}
 html[data-scale='large'] {
-  font-size: 125%;
+  font-size: 112.5%;
 }
 html[lang='ar'] {
   --font-sans: 'IBM Plex Sans Arabic', 'Inter Variable', system-ui, sans-serif;
