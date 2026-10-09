@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Cinematic client portal (user.omnixglobalai.com only; the staff CRM is unchanged): a moving emerald, gold and blue aurora behind glass cards, neon glowing buttons, a welcome banner with the logo in a golden orbit, a big live trading screen with a rainbow frame, a counting equity figure, a ticker of open trades and a glowing equity chart, a new sign-in and sign-up page, and a bottom tab bar on phones. Light and dark, English and Arabic; motion stops for people who ask for reduced motion.
 - Phone-app notifications (ADR 0029, migration 0018): the OmniX CRM app registers for Firebase notifications after sign-in; every new WhatsApp message rings the phones of whoever holds the chat, or of everyone who can take it while nobody does, with the customer's name and the message, and tapping opens the chat. Signing out stops them. Off until the worker has `FCM_SERVICE_ACCOUNT`.
 - New chats by ad (ADR 0028, migration 0017): customers from a Facebook or Instagram ad go to the people chosen for that ad (Chats > Assign chats > New chats by ad); chats show an "Ad" tag and the ad in Contact info.
 - The new transparent OmniX Global Ai logo everywhere (header, login, careers, privacy, favicon and phone home-screen icon).

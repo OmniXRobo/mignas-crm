@@ -225,7 +225,12 @@
     "intro": "Your EA licences, MT5 accounts and our live trading are here.",
     "contact": "Questions? Email support@omnixglobalai.com or call +44 7456 041344.",
     "newClient": "New here?",
-    "createAccount": "Create your account"
+    "createAccount": "Create your account",
+    "heroTitle": "AI trading robots for MT5",
+    "heroSub": "Pick an EA, pay with USDT, and watch our own accounts trade live, second by second.",
+    "feature1": "Our live trading, updated every few seconds",
+    "feature2": "EA licences ready to run on your MT5 account",
+    "feature3": "Sign in safely with a one-time email code"
   },
   "password": {
     "title": "Password",
@@ -699,7 +704,10 @@
     "noExpiry": "Your licences do not expire.",
     "noLicences": "Choose an EA in the store to get started.",
     "accounts": "{count, plural, =0 {No MT5 accounts linked} one {# MT5 account} other {# MT5 accounts}}",
-    "running": "{count, plural, =0 {No EA running yet} one {EA running on # account} other {EA running on # accounts}}"
+    "running": "{count, plural, =0 {No EA running yet} one {EA running on # account} other {EA running on # accounts}}",
+    "heroTag": "Your OmniX client portal",
+    "intro": "Your EA licences, MT5 accounts and our live trading, all in one place.",
+    "explore": "Explore the EA store"
   },
   "live": {
     "title": "Our live trading",

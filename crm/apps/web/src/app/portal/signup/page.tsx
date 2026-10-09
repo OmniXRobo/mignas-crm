@@ -1,10 +1,10 @@
-import { AuthFrame } from '@/components/auth/auth-frame';
+import { PortalAuthFrame } from '@/components/portal/portal-auth-frame';
 import { PortalSignUp } from '@/components/portal/portal-sign-up';
 
 export default function PortalSignUpPage() {
   return (
-    <AuthFrame>
+    <PortalAuthFrame>
       <PortalSignUp />
-    </AuthFrame>
+    </PortalAuthFrame>
   );
 }
