@@ -82,6 +82,12 @@ export function Composer({
   useEffect(() => {
     if (replyTo) input.current?.focus();
   }, [replyTo]);
+  // Ready to type when a chat opens and after a voice note, like WhatsApp Desktop. Only with a
+  // mouse or trackpad: on phones focusing would pop the keyboard over the chat.
+  useEffect(() => {
+    if (!recording && window.matchMedia('(pointer: fine)').matches)
+      input.current?.focus({ preventScroll: true });
+  }, [c.id, recording]);
   useEffect(() => {
     if (dropped.length) {
       setStaged((xs) => [...xs, ...dropped]);
@@ -130,6 +136,9 @@ export function Composer({
     const quoted = replyTo;
     setBody('');
     clearReply();
+    // The send button turns into the mic button once the box is empty, taking the focus with it;
+    // keep the cursor in the box so the next message can be typed straight away.
+    input.current?.focus();
     void sendText(v, quoted).then((ok) => {
       if (!ok) setBody((cur) => cur || v);
     });
@@ -337,6 +346,9 @@ export function Composer({
             <button
               type="submit"
               aria-label={t('send')}
+              onMouseDown={(e) => {
+                e.preventDefault();
+              }}
               className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg hover:brightness-90"
             >
               <Send className="size-5 rtl:-scale-x-100" aria-hidden />
