@@ -1,0 +1,5 @@
+# Keep LF everywhere so a checkout on Windows still builds and deploys on the Linux server.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
