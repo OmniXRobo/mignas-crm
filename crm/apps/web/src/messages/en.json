@@ -689,13 +689,13 @@
     "accounts": "MT5 accounts",
     "orders": "Orders",
     "openIb": "Open an account with {broker}",
-    "ibSide": "Open your trading account through one of our links and get our EA free.",
-    "freeEa": "Free EA"
+    "ibSide": "Open your trading account through one of our links and get our EA free for 1 month.",
+    "freeEa": "1 month free"
   },
   "portalHome": {
     "welcome": "Welcome, {name}",
-    "ibTitle": "Get our EA free with our IB link",
-    "ibNote": "Open and fund an MT5 account through one of our links, and we run the EA on that account for free.",
+    "ibTitle": "Get our EA free for 1 month with our IB link",
+    "ibNote": "Open and fund an MT5 account through one of our links, and we run the EA on that account free for 1 month.",
     "ibStep1": "Open your account with the button.",
     "ibStep2": "Fund it.",
     "ibStep3": "Add it under <link>MT5 accounts</link> and tick “Opened through your IB link”.",
@@ -737,10 +737,11 @@
     "empty": "No EAs are on sale right now.",
     "model": "Model: {model}",
     "owned": "You have this",
-    "ibFree": "Free with IB account",
+    "ibFree": "1 month free with IB account",
     "markets": "Markets",
     "more": "More about this EA",
     "performance": "Performance",
+    "guidePdf": "Install guide (PDF)",
     "choosePlan": "Choose a plan",
     "period": {
       "monthly": "Monthly",
@@ -749,7 +750,7 @@
     },
     "buy": "Buy with crypto",
     "renew": "Renew or extend",
-    "ibOnly": "This EA is free on accounts opened through our IB link."
+    "ibOnly": "This EA is free for 1 month on accounts opened through our IB link."
   },
   "checkout": {
     "title": "Pay with crypto",
@@ -805,6 +806,7 @@
     "installGuide": "How to install (.txt)",
     "preset": "Preset",
     "eaFile": "EA file",
+    "guidePdf": "Install guide (PDF)",
     "renew": "Renew"
   },
   "accounts": {
@@ -824,7 +826,7 @@
     "noEa": "No EA",
     "viaIb": "Opened through your IB link",
     "viaIbHint": "We confirm it with the broker, then the EA runs on this account for free.",
-    "noAccountYet": "No account yet? Open one through our link and get the EA free.",
+    "noAccountYet": "No account yet? Open one through our link and get the EA free for 1 month.",
     "add": "Link account",
     "seen": "Last seen running {when}",
     "start": "Start EA",
@@ -895,8 +897,8 @@
     "description": "Description",
     "prices": "Prices",
     "notOffered": "Not offered",
-    "ibFree": "Free on IB accounts",
-    "ibFreeHint": "Clients who open and fund an account through our IB link get this EA free on that account.",
+    "ibFree": "Free for 1 month on IB accounts",
+    "ibFreeHint": "Clients who open and fund an account through our IB link get this EA free for 1 month on that account.",
     "installGuide": "How to install",
     "installGuideHint": "Plain text. Clients download it as a .txt file with their licence key at the top.",
     "status": "Status",
@@ -909,6 +911,7 @@
     "save": "Save EA",
     "kind": {
       "performance": "Performance PDF",
+      "guide": "Install guide PDF",
       "preset": "Preset (.set)",
       "ea": "EA file",
       "image": "Picture"
@@ -1013,7 +1016,7 @@
       "not_ib": "Own accounts",
       "all": "All"
     },
-    "pendingHelp": "Check in the broker's IB portal that each account was opened through our link and funded, then confirm it. The EA then starts free on that account.",
+    "pendingHelp": "Check in the broker's IB portal that each account was opened through our link and funded, then confirm it. The EA then runs free for 1 month on that account.",
     "ea": "EA",
     "linked": "linked {when}",
     "verify": "Confirm IB account",

@@ -30,6 +30,7 @@ const KIND_RULES: Record<
   { ext: RegExp; mime: (name: string) => string; label: string }
 > = {
   performance: { ext: /\.pdf$/i, mime: () => 'application/pdf', label: 'a PDF' },
+  guide: { ext: /\.pdf$/i, mime: () => 'application/pdf', label: 'a PDF' },
   preset: { ext: /\.set$/i, mime: () => 'application/octet-stream', label: 'a .set preset' },
   ea: {
     ext: /\.(ex5|zip)$/i,
@@ -45,7 +46,7 @@ const KIND_RULES: Record<
 };
 
 /** Files every signed-in client may open; presets and the EA itself need a licence. */
-export const OPEN_KINDS: ReadonlySet<string> = new Set(['performance', 'image']);
+export const OPEN_KINDS: ReadonlySet<string> = new Set(['performance', 'guide', 'image']);
 
 type ProductWithFiles = Product & { files: ProductFile[] };
 

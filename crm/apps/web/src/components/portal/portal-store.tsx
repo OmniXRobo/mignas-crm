@@ -30,7 +30,7 @@ function ProductCard({ p }: { p: ProductView }) {
       router.push(`/checkout/${o.id}`);
     },
   });
-  const sheets = p.files.filter((f) => f.kind === 'performance');
+  const sheets = p.files.filter((f) => f.kind === 'performance' || f.kind === 'guide');
   const image = p.files.find((f) => f.kind === 'image');
 
   return (
@@ -86,7 +86,7 @@ function ProductCard({ p }: { p: ProductView }) {
                 className="inline-flex items-center gap-2 text-sm text-link hover:underline"
               >
                 <FileText className="size-4" aria-hidden />
-                {t('performance')}: {f.fileName}
+                {t(f.kind === 'guide' ? 'guidePdf' : 'performance')}: {f.fileName}
               </a>
             </li>
           ))}
