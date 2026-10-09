@@ -1,0 +1,7 @@
+# Secrets that may be dropped at the repo root on the Windows build computer. Never commit them.
+google-services.json
+GoogleService-Info.plist
+*firebase-adminsdk*.json
+*.jks
+*.keystore
+keystore.properties
