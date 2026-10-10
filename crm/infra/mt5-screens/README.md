@@ -23,3 +23,12 @@ Server layout: `/opt/omnix-mt5/` holds these files and `agent.env` (`CRM_URL`, `
 noVNC of slot N is published on `127.0.0.1:461N0`; the web server exposes it at
 `/mt5-screen/N/` on the staff host only after `GET /api/v1/store/screens/admin-auth` says the
 visitor is the Founder.
+
+**EA and chart look.** MT5 under Wine does not reliably save its charts, so a screen's EA and
+chart settings must not depend on it. Put the EA's `.ex5` in the screen's `MQL5/Experts` and
+write `/data/.omnix-attach` (line 1 EA name without `.ex5`, line 2 symbol, optional line 3 a preset
+in `MQL5/Presets`): every start then opens only that chart with the EA on it. The chart's look
+(grid, periodic separators, ask line, trade history ...) comes from
+`MQL5/Profiles/Templates/default.tpl` in the screen's volume (a chart file without its symbol
+lines). On `docker stop` the screen closes MT5 normally first, so panel changes such as a hidden
+Navigator are kept.

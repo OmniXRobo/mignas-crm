@@ -94,6 +94,8 @@ def start(s):
 
 
 def stop(name, labels, drop_data):
+    # Let MT5 close normally first so it saves its charts (see start.sh).
+    docker("stop", "-t", "30", name, check=False)
     docker("rm", "-f", name, check=False)
     if drop_data and labels.get("omnix.volume"):
         docker("volume", "rm", labels["omnix.volume"], check=False)

@@ -17,9 +17,10 @@ if [ ! -f "$APP/terminal64.exe" ]; then
   # without searching for the company first.
   [ -f /shared/servers.dat ] && mkdir -p "$APP/Config" && cp /shared/servers.dat "$APP/Config/servers.dat"
 fi
-# One-time EA attach: /data/.omnix-attach holds the EA name (as in MQL5/Experts, no .ex5), then
-# optionally the chart symbol and a preset file in MQL5/Presets. The screen starts with only that
-# chart, the EA on it; MT5 then keeps the EA on the chart by itself on later starts.
+# EA on the chart: /data/.omnix-attach holds the EA name (as in MQL5/Experts, no .ex5), then
+# optionally the chart symbol and a preset file in MQL5/Presets. MT5 does not save its charts
+# reliably under Wine, so every start opens just that chart with the EA on it; new charts take
+# their look (grid, separators, ask line ...) from MQL5/Profiles/Templates/default.tpl if present.
 ATTACH=""; ASYM=""; ASET=""
 if [ -f /data/.omnix-attach ]; then
   ATTACH=$(sed -n 1p /data/.omnix-attach | tr -d '\r\n')
@@ -51,7 +52,7 @@ unset MT5_PASSWORD
 cd "$APP"
 wine terminal64.exe /portable "/config:omnix-start.ini" >/dev/null 2>&1 &
 # The password only has to exist until MT5 has read it.
-( sleep 90; [ -f "$INI" ] && sed -i '/^Password=/d' "$INI"; rm -f /data/.omnix-attach ) &
+( sleep 90; [ -f "$INI" ] && sed -i '/^Password=/d' "$INI" ) &
 # Layout once MT5 is up, first start only (MT5 remembers it in /data): hide the Navigator
 # (Ctrl+N); every start, fill the screen with the gold chart (Alt+R). With the master password the
 # chart goes full screen (F11) so the EA dashboard fills it (the EA trades only on a demo account,
@@ -81,8 +82,17 @@ websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &
 # never gets half a file), served read-only on :8081 to the CRM on the private network.
 mkdir -p /streams
 ( cd /streams && exec python3 -m http.server 8081 --bind 0.0.0.0 >/dev/null 2>&1 ) &
-while true; do
+( while true; do
   ffmpeg -y -loglevel error -f x11grab -framerate "${FPS:-2}" -video_size ${W}x${H} -i :99 \
     -vf scale=1280:-2 -q:v 6 -f image2 -update 1 -atomic_writing 1 /streams/frame.jpg
   sleep 3
-done
+done ) &
+# MT5 writes its charts (and the EA on them), panels and chart settings only when it is closed
+# normally. On "docker stop", ask it to close (no /f) and give it time to save before we exit.
+shutdown() {
+  wine taskkill /IM terminal64.exe >/dev/null 2>&1
+  for i in $(seq 1 25); do pgrep -f terminal64.exe >/dev/null || break; sleep 1; done
+  exit 0
+}
+trap shutdown TERM INT
+while true; do wait; done
