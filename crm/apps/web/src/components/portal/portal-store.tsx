@@ -2,7 +2,7 @@
 
 import { type OrderView, PLAN_PERIODS, type PlanPeriod, type ProductView } from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Gift } from 'lucide-react';
+import { Bot, CheckCircle2, Gift } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
@@ -12,6 +12,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
 import { ProblemNote } from '../ui/problem';
+import { Icon3D as Icon3DTile } from './icon-3d';
 import { portalApi, QueryState } from './portal-shell';
 
 export const fileUrl = (id: string, download = false) =>
@@ -65,7 +66,13 @@ export function Icon3D({
           <rect x="20" y="21" width="24" height="12" rx="5" fill="#062b20" />
           <circle cx="27" cy="27" r="3" fill="#3fe3a8" />
           <circle cx="37" cy="27" r="3" fill="#3fe3a8" />
-          <path d="M26 37 Q32 40 38 37" stroke="#10b981" strokeWidth="2" fill="none" strokeLinecap="round" />
+          <path
+            d="M26 37 Q32 40 38 37"
+            stroke="#10b981"
+            strokeWidth="2"
+            fill="none"
+            strokeLinecap="round"
+          />
         </g>
       ) : null}
       {kind === 'gold' ? (
@@ -83,14 +90,26 @@ export function Icon3D({
           <rect x="16" y="30" width="7" height="12" rx="2" fill="#ecfdf5" opacity=".85" />
           <rect x="28" y="24" width="7" height="18" rx="2" fill="#ecfdf5" opacity=".9" />
           <rect x="40" y="16" width="7" height="26" rx="2" fill="#fff" />
-          <path d="M15 26 L27 19 L35 22 L48 11" stroke={`url(#g${id})`} strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M15 26 L27 19 L35 22 L48 11"
+            stroke={`url(#g${id})`}
+            strokeWidth="3"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </g>
       ) : null}
       {kind === 'guide' ? (
         <g>
           <path d="M14 16 Q23 12 32 17 V42 Q23 37 14 41 Z" fill="#f0fdff" />
           <path d="M50 16 Q41 12 32 17 V42 Q41 37 50 41 Z" fill="#dff7fb" />
-          <path d="M18 22 H28 M18 27 H28 M36 22 H46 M36 27 H46 M36 32 H43" stroke="#0b4f6c" strokeWidth="1.8" strokeLinecap="round" />
+          <path
+            d="M18 22 H28 M18 27 H28 M36 22 H46 M36 27 H46 M36 32 H43"
+            stroke="#0b4f6c"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
           <circle cx="23" cy="34" r="3" fill={`url(#g${id})`} />
         </g>
       ) : null}
@@ -245,7 +264,10 @@ export function PortalStore() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-semibold">{t('title')}</h1>
+        <h1 className="flex items-center gap-3 text-2xl font-semibold">
+          <Icon3DTile icon={Bot} tone="blue" size="sm" />
+          <span>{t('title')}</span>
+        </h1>
         <p className="text-sm text-muted">{t('help')}</p>
       </div>
       <QueryState
