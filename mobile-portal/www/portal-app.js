@@ -34,7 +34,14 @@
     'background:linear-gradient(rgba(0,0,0,.78),rgba(0,0,0,0));transition:opacity .35s ease;}' +
     '.omx-full.omx-calm>.px-screen>.relative.flex.flex-wrap{opacity:0;pointer-events:none;}' +
     '.omx-full h3{font-size:1rem!important;}' +
-    'html.omx-lock,html.omx-lock body{overflow:hidden!important;}';
+    'html.omx-lock,html.omx-lock body{overflow:hidden!important;background:#000!important;}' +
+    // Always-there way out, top corner, clear of the notch.
+    '[data-omnix-exit]{position:fixed;z-index:2147483600;top:max(10px,env(safe-area-inset-top));' +
+    'right:max(10px,env(safe-area-inset-right));width:44px;height:44px;border-radius:50%;border:1px solid rgba(245,184,46,.7);' +
+    'background:rgba(5,7,15,.62);color:#F5B82E;font:600 20px/1 system-ui,sans-serif;display:grid;place-items:center;' +
+    'box-shadow:0 0 18px -4px rgba(245,184,46,.8);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);' +
+    'transition:opacity .35s ease;padding:0;margin:0;cursor:pointer;}' +
+    '[data-omnix-exit].omx-dim{opacity:.35;}';
   var style = document.createElement('style');
   style.setAttribute('data-omnix-app', '');
   style.textContent = css;
@@ -71,16 +78,71 @@
   function calmSoon() {
     if (!fullEl) return;
     fullEl.classList.remove('omx-calm');
+    if (exitBtn) exitBtn.classList.remove('omx-dim');
     clearTimeout(calmTimer);
-    calmTimer = setTimeout(function () { if (fullEl) fullEl.classList.add('omx-calm'); }, 3000);
+    calmTimer = setTimeout(function () {
+      if (fullEl) fullEl.classList.add('omx-calm');
+      if (exitBtn) exitBtn.classList.add('omx-dim');
+    }, 3000);
   }
   document.addEventListener('pointerdown', function (e) { if (fullEl && fullEl.contains(e.target)) calmSoon(); }, true);
+  // The portal's pages glide in with an animation that leaves a transform and filter on the
+  // sections, and the header and tab bar float on their own layers. Either would trap the frame
+  // inside its section, so while full screen lasts every ancestor is flattened and everything
+  // beside it hidden; all of it is put back exactly on the way out.
+  var FLAT = ['transform', 'filter', 'backdrop-filter', '-webkit-backdrop-filter', 'perspective', 'contain',
+    'will-change', 'animation', 'container-type', 'content-visibility', 'translate', 'scale', 'rotate'];
+  var FLAT_TO = { 'will-change': 'auto', 'container-type': 'normal', 'content-visibility': 'visible' };
+  var saved = [];
+  function keep(node, prop, value) {
+    saved.push([node, prop, node.style.getPropertyValue(prop), node.style.getPropertyPriority(prop)]);
+    node.style.setProperty(prop, value, 'important');
+  }
+  function clearPath(el) {
+    for (var node = el.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      FLAT.forEach(function (prop) { keep(node, prop, FLAT_TO[prop] || 'none'); });
+    }
+    for (var child = el; child && child.parentElement; child = child.parentElement) {
+      var kids = child.parentElement.children;
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (k !== child && k !== exitBtn && k.tagName !== 'SCRIPT' && k.tagName !== 'STYLE') keep(k, 'visibility', 'hidden');
+      }
+    }
+  }
+  function restorePath() {
+    for (var i = saved.length - 1; i >= 0; i--) {
+      var s = saved[i];
+      if (s[2]) s[0].style.setProperty(s[1], s[2], s[3]);
+      else s[0].style.removeProperty(s[1]);
+    }
+    saved = [];
+  }
+  var exitBtn = null;
+  function showExit(on) {
+    if (on && !exitBtn) {
+      exitBtn = document.createElement('button');
+      exitBtn.type = 'button';
+      exitBtn.setAttribute('data-omnix-exit', '');
+      exitBtn.setAttribute('aria-label', document.documentElement.lang === 'ar' ? 'إغلاق ملء الشاشة' : 'Exit full screen');
+      exitBtn.textContent = '\u2715';
+      exitBtn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); setFull(null); });
+      document.body.appendChild(exitBtn);
+    } else if (!on && exitBtn) {
+      exitBtn.remove();
+      exitBtn = null;
+    }
+  }
   function setFull(el) {
     if (fullEl === el) return Promise.resolve();
+    var was = fullEl;
     if (fullEl) fullEl.classList.remove('omx-full', 'omx-calm');
+    restorePath();
     clearTimeout(calmTimer);
     fullEl = el;
+    showExit(!!el);
     if (el) {
+      clearPath(el);
       el.classList.add('omx-full');
       el.scrollTop = 0;
       calmSoon();
@@ -88,6 +150,10 @@
     document.documentElement.classList.toggle('omx-lock', !!el);
     try { N.fullScreen(!!el); } catch (e) {}
     if (!el) current = ''; // repaint the system bars on the way out
+    // Back upright, land on the live screen again rather than wherever the page was left.
+    if (!el && was && document.contains(was)) {
+      setTimeout(function () { try { was.scrollIntoView({ block: 'start' }); } catch (e) {} }, 450);
+    }
     document.dispatchEvent(new Event('fullscreenchange'));
     return Promise.resolve();
   }
