@@ -32,3 +32,8 @@ in `MQL5/Presets`): every start then opens only that chart with the EA on it. Th
 `MQL5/Profiles/Templates/default.tpl` in the screen's volume (a chart file without its symbol
 lines). On `docker stop` the screen closes MT5 normally first, so panel changes such as a hidden
 Navigator are kept.
+
+To keep an EA with the owner's own inputs, have the owner save a template in MT5 (Templates >
+Save Template), copy it to `default.tpl` with its `<object>...</object>` blocks removed (they are
+the EA's old drawings and stop it from drawing its panel again), and write `-` as the EA name in
+`/data/.omnix-attach`: the chart then opens from that template, EA and inputs included.

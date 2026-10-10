@@ -21,6 +21,8 @@ fi
 # optionally the chart symbol and a preset file in MQL5/Presets. MT5 does not save its charts
 # reliably under Wine, so every start opens just that chart with the EA on it; new charts take
 # their look (grid, separators, ask line ...) from MQL5/Profiles/Templates/default.tpl if present.
+# EA name "-" means: open just the chart and let default.tpl bring the EA with the owner's own
+# inputs (a template saved in MT5 with Templates > Save Template, copied to default.tpl).
 ATTACH=""; ASYM=""; ASET=""
 if [ -f /data/.omnix-attach ]; then
   ATTACH=$(sed -n 1p /data/.omnix-attach | tr -d '\r\n')
@@ -40,7 +42,9 @@ INI="$APP/omnix-start.ini"
   if [ "${PASSWORD_KIND:-investor}" = master ] && printf '%s' "${MT5_SERVER:-}" | grep -qi demo; then algo=1; fi
   printf '[Experts]\r\nAllowLiveTrading=%s\r\nEnabled=%s\r\nAllowDllImport=0\r\n' "$algo" "$algo"
   # Open the gold M1 chart on the first start only; MT5 keeps its charts in /data after that.
-  if [ -n "$ATTACH" ]; then
+  if [ "$ATTACH" = - ]; then
+    printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${ASYM:-${SYMBOL:-XAUUSD}}"
+  elif [ -n "$ATTACH" ]; then
     printf '[StartUp]\r\nExpert=%s\r\nSymbol=%s\r\nPeriod=M1\r\n' "$ATTACH" "${ASYM:-${SYMBOL:-XAUUSD}}"
     [ -n "$ASET" ] && printf 'ExpertParameters=%s\r\n' "$ASET"
   elif [ ! -f /data/.omnix-layout ]; then
