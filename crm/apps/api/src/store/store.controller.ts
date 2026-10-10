@@ -43,13 +43,14 @@ import { Problem } from '../common/problem.js';
 import { sendStoredFile, sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { seesFounders } from '../users/founder-privacy.js';
 import { AccountsService } from './accounts.service.js';
 import { type AgentView, AgentService } from './agent.service.js';
 import { CatalogService, MAX_STORE_FILE_BYTES, type UploadedStoreFile } from './catalog.service.js';
 import { CheckoutService } from './checkout.service.js';
 import { ClientScope } from './client-scope.js';
 import { LicencesService } from './licences.service.js';
-import { LiveFeedService, type StaffLiveFeedView } from './live-feed.service.js';
+import { LiveFeedService, mt5AccountSchema, type StaffLiveFeedView } from './live-feed.service.js';
 import { AppSettingsService } from './settings.service.js';
 import { clientRef } from './views.js';
 
@@ -421,5 +422,40 @@ export class StoreController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<void> {
     await this.feeds.remove(actor, id);
+  }
+
+  /** Sets or replaces the MT5 account behind a feed's live screen (Founder only). */
+  @Can('integration.manage')
+  @Put('live-feeds/:id/mt5')
+  @HttpCode(204)
+  @ApiZodBody(mt5AccountSchema)
+  async setFeedMt5(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(mt5AccountSchema) body: z.output<typeof mt5AccountSchema>,
+  ): Promise<void> {
+    await this.feeds.setMt5(actor, id, body);
+  }
+
+  /** Removes the MT5 account from a feed; its screen stops (Founder only). */
+  @Can('integration.manage')
+  @Delete('live-feeds/:id/mt5')
+  @HttpCode(204)
+  async clearFeedMt5(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.feeds.clearMt5(actor, id);
+  }
+
+  /**
+   * Gate for the web server in front of the MT5 screens' remote view (/mt5-screen/...): 204 for
+   * a signed-in Founder, 401/403 otherwise.
+   */
+  @Can('integration.manage')
+  @Get('screens/admin-auth')
+  @HttpCode(204)
+  screenAdminAuth(@Staff() actor: StaffActor): void {
+    if (!seesFounders(actor)) throw Problem.forbidden();
   }
 }

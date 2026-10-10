@@ -35,6 +35,7 @@ import type { Response } from 'express';
 import type { z } from 'zod';
 import { Client, PortalAuth, Public } from '../auth/decorators.js';
 import type { PortalActor } from '../auth/principal.js';
+import { Problem } from '../common/problem.js';
 import { sendStoredFile, sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -48,7 +49,16 @@ import {
 import { CatalogService, type UploadedStoreFile } from './catalog.service.js';
 import { CheckoutService, MAX_RECEIPT_BYTES } from './checkout.service.js';
 import { LicencesService } from './licences.service.js';
-import { type LiveFeedView, LiveFeedService, liveSnapshotSchema } from './live-feed.service.js';
+import {
+  type AgentScreen,
+  type LiveFeedView,
+  LiveFeedService,
+  liveSnapshotSchema,
+  screenStatusSchema,
+} from './live-feed.service.js';
+
+/** Screen containers on the private network are named omnix-screen-<slot> (MT5 server agent). */
+const SCREEN_HOST_PREFIX = 'omnix-screen-';
 import { AppSettingsService } from './settings.service.js';
 
 /** The client portal's store: EAs, checkout, licences, MT5 accounts and the live dashboard. */
@@ -212,6 +222,35 @@ export class PortalStoreController {
   live(@Client() c: PortalActor): Promise<LiveFeedView[]> {
     return this.feeds.forClients(c.organizationId);
   }
+
+  /**
+   * The latest picture of one live MT5 screen (a JPEG, refreshed about twice a second on the MT5
+   * server). Fetched from that screen's container on the private network, so only signed-in
+   * clients ever see it.
+   */
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  @Get('live/:id/frame')
+  async liveFrame(
+    @Client() c: PortalActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const slot = await this.feeds.clientScreenSlot(c.organizationId, id);
+    let r: globalThis.Response;
+    try {
+      r = await fetch(`http://${SCREEN_HOST_PREFIX}${String(slot)}:8081/frame.jpg`, {
+        signal: AbortSignal.timeout(4000),
+      });
+    } catch {
+      throw new Problem('internal', 503, 'The live screen is not reachable right now.');
+    }
+    if (!r.ok) throw new Problem('internal', 503, 'The live screen is not reachable right now.');
+    const bytes = Buffer.from(await r.arrayBuffer());
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(bytes);
+  }
 }
 
 /**
@@ -288,6 +327,25 @@ export class EaMachineController {
       },
       { download: true },
     );
+  }
+
+  /** The live MT5 screens the agent must run (with their accounts). */
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get('agent/screens')
+  async screens(@Headers('authorization') auth: string | undefined): Promise<AgentScreen[]> {
+    return this.feeds.agentScreens(await this.agents.authenticate(auth));
+  }
+
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @Post('agent/screens/:id/status')
+  @HttpCode(204)
+  @ApiZodBody(screenStatusSchema)
+  async screenStatus(
+    @Headers('authorization') auth: string | undefined,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(screenStatusSchema) body: z.output<typeof screenStatusSchema>,
+  ): Promise<void> {
+    await this.feeds.agentScreenStatus(await this.agents.authenticate(auth), id, body.status);
   }
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })

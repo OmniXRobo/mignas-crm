@@ -621,4 +621,94 @@ describe('live dashboard', () => {
       }),
     ]);
   });
+
+  it('lets only the Founder give a feed an MT5 account, which the agent runs as a live screen', async () => {
+    const owner = await staff('st.owner@demo.test', 'owner');
+    const feeds = (await founder.get('/api/v1/store/live-feeds').expect(200)).body as {
+      id: string;
+      mt5: unknown;
+    }[];
+    const feed = feeds[0];
+    if (!feed) throw new Error('no feed');
+    expect(feed.mt5).toBeNull();
+    const account = {
+      login: '5551234',
+      server: 'MEXAtlantic-Real',
+      password: 'Investor#2026',
+      passwordKind: 'investor',
+      symbol: 'XAUUSD',
+    };
+    await owner.put(`/api/v1/store/live-feeds/${feed.id}/mt5`).send(account).expect(403);
+    await founder
+      .put(`/api/v1/store/live-feeds/${feed.id}/mt5`)
+      .send({ ...account, password: undefined })
+      .expect(400);
+    await founder.put(`/api/v1/store/live-feeds/${feed.id}/mt5`).send(account).expect(204);
+
+    // Nobody but the Founder sees the account; the password never comes back to anyone.
+    const seenByOwner = (await owner.get('/api/v1/store/live-feeds').expect(200)).body as {
+      mt5: unknown;
+    }[];
+    expect(seenByOwner[0]?.mt5).toBeNull();
+    const seen = (await founder.get('/api/v1/store/live-feeds').expect(200)).body as {
+      mt5: Record<string, unknown> | null;
+    }[];
+    expect(seen[0]?.mt5).toMatchObject({ login: '5551234', slot: 1, status: 'starting' });
+    expect(JSON.stringify(seen)).not.toContain('Investor#2026');
+
+    const agent = await founder.post('/api/v1/store/agents').send({ name: 'Screens' }).expect(201);
+    const auth = `Bearer ${(agent.body as { token: string }).token}`;
+    await http().get('/api/v1/agent/screens').expect(401);
+    const screens = await http().get('/api/v1/agent/screens').set('Authorization', auth).expect(200);
+    expect(screens.body).toEqual([
+      expect.objectContaining({
+        id: feed.id,
+        slot: 1,
+        login: '5551234',
+        password: 'Investor#2026',
+        passwordKind: 'investor',
+      }),
+    ]);
+    const version = (screens.body as { version: number }[])[0]?.version ?? 0;
+
+    // Not on the dashboard until the agent says the screen is running.
+    let live = (await client.get('/api/v1/portal/store/live').expect(200)).body as {
+      screen: boolean;
+    }[];
+    expect(live[0]?.screen).toBe(false);
+    await http()
+      .post(`/api/v1/agent/screens/${feed.id}/status`)
+      .set('Authorization', auth)
+      .send({ status: 'running' })
+      .expect(204);
+    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as { screen: boolean }[];
+    expect(live[0]?.screen).toBe(true);
+
+    // Replacing the account (password kept) restarts the screen with a new version.
+    await founder
+      .put(`/api/v1/store/live-feeds/${feed.id}/mt5`)
+      .send({ ...account, login: '5559999', password: undefined, passwordKind: 'master' })
+      .expect(204);
+    const replaced = await http().get('/api/v1/agent/screens').set('Authorization', auth).expect(200);
+    expect(replaced.body).toEqual([
+      expect.objectContaining({
+        login: '5559999',
+        password: 'Investor#2026',
+        passwordKind: 'master',
+        version: version + 1,
+      }),
+    ]);
+
+    // Deleting the account is the Founder's alone, and the agent then stops the screen.
+    await owner.delete(`/api/v1/store/live-feeds/${feed.id}/mt5`).expect(403);
+    await owner.delete(`/api/v1/store/live-feeds/${feed.id}`).expect(403);
+    await founder.delete(`/api/v1/store/live-feeds/${feed.id}/mt5`).expect(204);
+    await http()
+      .get('/api/v1/agent/screens')
+      .set('Authorization', auth)
+      .expect(200)
+      .expect([]);
+    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as { screen: boolean }[];
+    expect(live[0]?.screen).toBe(false);
+  });
 });

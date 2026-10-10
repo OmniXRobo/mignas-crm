@@ -1265,6 +1265,22 @@ model LiveFeed {
   snapshot       Json?
   /// Equity points for the chart, newest last (kept short).
   history        Json      @default("[]")
+  /// Our MT5 account behind this feed, run and filmed on the MT5 server (Founder only).
+  mt5Login        String?   @map("mt5_login")
+  mt5Server       String?   @map("mt5_server")
+  /// AES-256-GCM (context `live_feed.mt5_password`).
+  mt5PasswordEnc  Bytes?    @map("mt5_password_enc")
+  /// "master" (can trade) or "investor" (view only).
+  mt5PasswordKind String?   @map("mt5_password_kind")
+  /// Chart the screen opens on, always M1.
+  screenSymbol    String    @default("XAUUSD") @map("screen_symbol")
+  /// Which of the server's screen slots runs it (1-4); null when no MT5 account is set.
+  screenSlot      Int?      @map("screen_slot")
+  /// Bumped on every account change so the agent restarts that screen.
+  screenVersion   Int       @default(0) @map("screen_version")
+  /// Last state the agent reported: starting, running or error.
+  screenStatus    String?   @map("screen_status")
+  screenSeenAt    DateTime? @map("screen_seen_at") @db.Timestamptz(3)
   updatedAt      DateTime? @map("updated_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid

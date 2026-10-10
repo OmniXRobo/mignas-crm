@@ -35,6 +35,16 @@ interface AgentView {
   createdAt: string;
   revoked: boolean;
 }
+interface ScreenView {
+  login: string;
+  server: string;
+  passwordKind: 'master' | 'investor';
+  symbol: string;
+  slot: number | null;
+  status: string | null;
+  seenAt: string | null;
+  online: boolean;
+}
 interface FeedView {
   id: string;
   name: string;
@@ -42,6 +52,145 @@ interface FeedView {
   sortOrder: number;
   updatedAt: string | null;
   online: boolean;
+  /** The MT5 account behind the live screen; only sent to the Founder. */
+  mt5: ScreenView | null;
+}
+
+/** The Founder's remote view of one MT5 screen (noVNC behind the web server's Founder check). */
+const screenAdminUrl = (slot: number) =>
+  `/mt5-screen/${String(slot)}/vnc.html?path=mt5-screen/${String(slot)}/websockify&autoconnect=1&resize=scale&reconnect=1`;
+
+/** Sets or replaces the MT5 account a live screen runs (Founder only). */
+function Mt5Dialog({
+  feed,
+  onClose,
+}: {
+  feed: FeedView | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations('storeSettings');
+  const qc = useQueryClient();
+  const [login, setLogin] = useState('');
+  const [server, setServer] = useState('');
+  const [password, setPassword] = useState('');
+  const [kind, setKind] = useState<'master' | 'investor'>('investor');
+  const [symbol, setSymbol] = useState('XAUUSD');
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  if (feed && openFor !== feed.id) {
+    setOpenFor(feed.id);
+    setLogin(feed.mt5?.login ?? '');
+    setServer(feed.mt5?.server ?? '');
+    setPassword('');
+    setKind(feed.mt5?.passwordKind ?? 'investor');
+    setSymbol(feed.mt5?.symbol ?? 'XAUUSD');
+  }
+  const save = useMutation({
+    mutationFn: () =>
+      api(`/store/live-feeds/${feed?.id ?? ''}/mt5`, {
+        method: 'PUT',
+        body: {
+          login: login.trim(),
+          server: server.trim(),
+          passwordKind: kind,
+          symbol: symbol.trim() || 'XAUUSD',
+          ...(password ? { password } : {}),
+        },
+      }),
+    onSuccess: () => {
+      setPassword('');
+      setOpenFor(null);
+      void qc.invalidateQueries({ queryKey: ['store', 'feeds'] });
+      onClose();
+    },
+  });
+  const submit = (e: SyntheticEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog
+      open={feed !== null}
+      onOpenChange={(o) => {
+        if (!o) {
+          setOpenFor(null);
+          onClose();
+        }
+      }}
+      title={t('mt5Title', { name: feed?.name ?? '' })}
+      description={t('mt5Help')}
+    >
+      <form className="flex flex-col gap-3" onSubmit={submit} autoComplete="off">
+        <Field label={t('mt5Login')}>
+          {(p) => (
+            <Input
+              {...p}
+              inputMode="numeric"
+              value={login}
+              onChange={(e) => {
+                setLogin(e.target.value);
+              }}
+              required
+            />
+          )}
+        </Field>
+        <Field label={t('mt5Server')} hint={t('mt5ServerHint')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={server}
+              onChange={(e) => {
+                setServer(e.target.value);
+              }}
+              required
+            />
+          )}
+        </Field>
+        <Field label={t('mt5Kind')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value === 'master' ? 'master' : 'investor');
+              }}
+            >
+              <option value="investor">{t('mt5Investor')}</option>
+              <option value="master">{t('mt5Master')}</option>
+            </Select>
+          )}
+        </Field>
+        <Field label={t('mt5Password')} hint={feed?.mt5 ? t('mt5PasswordKeep') : undefined}>
+          {(p) => (
+            <Input
+              {...p}
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+              }}
+              required={!feed?.mt5}
+            />
+          )}
+        </Field>
+        <Field label={t('mt5Symbol')} hint={t('mt5SymbolHint')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={symbol}
+              onChange={(e) => {
+                setSymbol(e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <ProblemNote error={save.error} />
+        <Button type="submit" busy={save.isPending}>
+          {feed?.mt5 ? t('mt5Replace') : t('mt5Save')}
+        </Button>
+      </form>
+    </Dialog>
+  );
 }
 
 function Section({
@@ -450,8 +599,14 @@ function Feeds() {
   const tl = useTranslations('live');
   const { relative } = useDates();
   const qc = useQueryClient();
+  const founder = useMe().level === 0;
   const [adding, setAdding] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [mt5For, setMt5For] = useState<FeedView | null>(null);
+  const clearMt5 = useMutation({
+    mutationFn: (id: string) => api(`/store/live-feeds/${id}/mt5`, { method: 'DELETE' }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['store', 'feeds'] }),
+  });
   const feeds = useQuery({
     queryKey: ['store', 'feeds'],
     queryFn: () => api<FeedView[]>('/store/live-feeds'),
@@ -531,11 +686,81 @@ function Feeds() {
                   <Trash2 className="size-4" aria-hidden />
                 </button>
               </span>
+              {founder ? (
+                <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-line bg-surface2 px-3 py-2 text-sm">
+                  <span className="font-medium">{t('mt5Screen')}</span>
+                  {f.mt5 ? (
+                    <>
+                      <Badge tone={f.mt5.online ? 'success' : f.mt5.status === 'error' ? 'danger' : 'neutral'}>
+                        {f.mt5.online
+                          ? tl('live')
+                          : f.mt5.status === 'error'
+                            ? t('mt5Error')
+                            : t('mt5Starting')}
+                      </Badge>
+                      <span className="text-muted" dir="ltr">
+                        {f.mt5.login} · {f.mt5.server} · {f.mt5.symbol} M1
+                      </span>
+                      <span className="text-xs text-muted">
+                        {f.mt5.passwordKind === 'master' ? t('mt5Master') : t('mt5Investor')}
+                      </span>
+                      <span className="ms-auto flex flex-wrap gap-2">
+                        {f.mt5.slot ? (
+                          <a
+                            href={screenAdminUrl(f.mt5.slot)}
+                            target="_blank"
+                            rel="noopener"
+                            className="text-link hover:underline"
+                          >
+                            {t('mt5Open')}
+                          </a>
+                        ) : null}
+                        <button
+                          className="text-link hover:underline"
+                          onClick={() => {
+                            setMt5For(f);
+                          }}
+                        >
+                          {t('mt5Change')}
+                        </button>
+                        <button
+                          className="text-danger hover:underline"
+                          disabled={clearMt5.isPending}
+                          onClick={() => {
+                            if (window.confirm(t('mt5RemoveConfirm', { name: f.name })))
+                              clearMt5.mutate(f.id);
+                          }}
+                        >
+                          {t('mt5Remove')}
+                        </button>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-muted">{t('mt5None')}</span>
+                      <button
+                        className="ms-auto text-link hover:underline"
+                        onClick={() => {
+                          setMt5For(f);
+                        }}
+                      >
+                        {t('mt5Add')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
       </QueryState>
-      <ProblemNote error={patch.error ?? remove.error} />
+      <ProblemNote error={patch.error ?? remove.error ?? clearMt5.error} />
+      <Mt5Dialog
+        feed={mt5For}
+        onClose={() => {
+          setMt5For(null);
+        }}
+      />
       <Dialog
         open={adding}
         onOpenChange={setAdding}

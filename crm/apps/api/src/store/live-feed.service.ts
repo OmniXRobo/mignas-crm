@@ -6,7 +6,58 @@ import { AuditService } from '../audit/audit.service.js';
 import { sha256 } from '../auth/tokens.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
+import { FieldCrypto } from '../prisma/field-crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { seesFounders } from '../users/founder-privacy.js';
+import type { AgentActor } from './agent.service.js';
+
+const MT5_PASSWORD_CONTEXT = 'live_feed.mt5_password';
+/** Screens the MT5 server runs side by side (each is one MetaTrader under Wine). */
+export const MAX_SCREEN_SLOTS = 4;
+/** The agent reports every few seconds; a screen silent for longer is shown as offline. */
+const SCREEN_ONLINE_MS = 2 * 60_000;
+
+/** The Founder's MT5 account for one feed. Leaving the password out keeps the saved one. */
+export const mt5AccountSchema = z.object({
+  login: z.string().trim().regex(/^\d{3,15}$/, 'The MT5 account number has only digits.'),
+  server: z.string().trim().min(2).max(120),
+  password: z.string().min(4).max(64).optional(),
+  passwordKind: z.enum(['master', 'investor']),
+  symbol: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._#+-]{2,30}$/)
+    .default('XAUUSD'),
+});
+export type Mt5AccountInput = z.output<typeof mt5AccountSchema>;
+
+export const screenStatusSchema = z.object({
+  status: z.enum(['starting', 'running', 'error']),
+});
+
+/** What the MT5 server agent needs to run one screen. */
+export interface AgentScreen {
+  id: string;
+  name: string;
+  slot: number;
+  version: number;
+  login: string;
+  server: string;
+  password: string;
+  passwordKind: 'master' | 'investor';
+  symbol: string;
+}
+
+export interface StaffScreenView {
+  login: string;
+  server: string;
+  passwordKind: 'master' | 'investor';
+  symbol: string;
+  slot: number | null;
+  status: string | null;
+  seenAt: string | null;
+  online: boolean;
+}
 
 const num = z.number();
 const text = (max: number) => z.string().max(max);
@@ -71,6 +122,8 @@ export interface LiveFeedView {
   online: boolean;
   snapshot: LiveSnapshot | null;
   history: LivePoint[];
+  /** True when the live MT5 screen of this account is being filmed right now. */
+  screen: boolean;
 }
 
 export interface StaffLiveFeedView {
@@ -80,6 +133,8 @@ export interface StaffLiveFeedView {
   sortOrder: number;
   updatedAt: string | null;
   online: boolean;
+  /** The MT5 account behind the screen; only the Founder sees it (null for everyone else). */
+  mt5: StaffScreenView | null;
 }
 
 /** One chart point every five minutes, a week of them. */
@@ -93,10 +148,28 @@ export class LiveFeedService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly crypto: FieldCrypto,
   ) {}
 
   private online(updatedAt: Date | null): boolean {
     return Boolean(updatedAt && Date.now() - updatedAt.getTime() < ONLINE_MS);
+  }
+
+  private screenLive(f: {
+    screenSlot: number | null;
+    screenStatus: string | null;
+    screenSeenAt: Date | null;
+  }): boolean {
+    return Boolean(
+      f.screenSlot &&
+        f.screenStatus === 'running' &&
+        f.screenSeenAt &&
+        Date.now() - f.screenSeenAt.getTime() < SCREEN_ONLINE_MS,
+    );
+  }
+
+  private assertFounder(actor: StaffActor): void {
+    if (!seesFounders(actor)) throw Problem.forbidden();
   }
 
   /** For the portal: enabled feeds with their latest picture and chart. */
@@ -114,6 +187,7 @@ export class LiveFeedService {
         online: this.online(f.updatedAt),
         snapshot: snap.success ? snap.data : null,
         history: Array.isArray(f.history) ? (f.history as unknown as LivePoint[]) : [],
+        screen: this.screenLive(f),
       };
     });
   }
@@ -123,6 +197,7 @@ export class LiveFeedService {
       where: { organizationId: actor.organizationId, deletedAt: null },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
+    const founder = seesFounders(actor);
     return rows.map((f) => ({
       id: f.id,
       name: f.name,
@@ -130,7 +205,156 @@ export class LiveFeedService {
       sortOrder: f.sortOrder,
       updatedAt: f.updatedAt?.toISOString() ?? null,
       online: this.online(f.updatedAt),
+      mt5:
+        founder && f.mt5Login && f.mt5Server
+          ? {
+              login: f.mt5Login,
+              server: f.mt5Server,
+              passwordKind: f.mt5PasswordKind === 'master' ? 'master' : 'investor',
+              symbol: f.screenSymbol,
+              slot: f.screenSlot,
+              status: f.screenStatus,
+              seenAt: f.screenSeenAt?.toISOString() ?? null,
+              online: this.screenLive(f),
+            }
+          : null,
     }));
+  }
+
+  /**
+   * Sets or replaces the MT5 account a feed's screen runs (Founder only). The MT5 server agent
+   * picks the change up within seconds and restarts that screen with the new account.
+   */
+  async setMt5(actor: StaffActor, id: string, input: Mt5AccountInput): Promise<void> {
+    this.assertFounder(actor);
+    await this.prisma.db.$transaction(async (tx) => {
+      const feed = await tx.liveFeed.findFirst({
+        where: { id, organizationId: actor.organizationId, deletedAt: null },
+      });
+      if (!feed) throw Problem.notFound();
+      if (!input.password && !feed.mt5PasswordEnc)
+        throw Problem.validation([{ path: 'password', message: 'Enter the MT5 password.' }]);
+      let slot = feed.screenSlot;
+      if (!slot) {
+        const taken = new Set(
+          (
+            await tx.liveFeed.findMany({
+              where: { organizationId: actor.organizationId, deletedAt: null, NOT: { screenSlot: null } },
+              select: { screenSlot: true },
+            })
+          ).map((r) => r.screenSlot),
+        );
+        slot = Array.from({ length: MAX_SCREEN_SLOTS }, (_, i) => i + 1).find((s) => !taken.has(s)) ?? null;
+        if (!slot)
+          throw Problem.conflict(
+            `The MT5 server runs ${MAX_SCREEN_SLOTS} screens at most. Remove an account first.`,
+          );
+      }
+      await tx.liveFeed.update({
+        where: { id },
+        data: {
+          mt5Login: input.login,
+          mt5Server: input.server,
+          mt5PasswordKind: input.passwordKind,
+          ...(input.password
+            ? { mt5PasswordEnc: this.crypto.encrypt(input.password, MT5_PASSWORD_CONTEXT) }
+            : {}),
+          screenSymbol: input.symbol,
+          screenSlot: slot,
+          screenVersion: { increment: 1 },
+          screenStatus: 'starting',
+        },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'store.live_screen_set',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'live_feed',
+        entityId: id,
+        // Never the password.
+        diff: {
+          login: input.login,
+          server: input.server,
+          passwordKind: input.passwordKind,
+          symbol: input.symbol,
+          passwordChanged: Boolean(input.password),
+        },
+      });
+    });
+  }
+
+  /** Takes the MT5 account off a feed (Founder only); the agent stops and deletes that screen. */
+  async clearMt5(actor: StaffActor, id: string): Promise<void> {
+    this.assertFounder(actor);
+    await this.prisma.db.$transaction(async (tx) => {
+      const r = await tx.liveFeed.updateMany({
+        where: { id, organizationId: actor.organizationId, deletedAt: null },
+        data: {
+          mt5Login: null,
+          mt5Server: null,
+          mt5PasswordEnc: null,
+          mt5PasswordKind: null,
+          screenSlot: null,
+          screenStatus: null,
+          screenSeenAt: null,
+          screenVersion: { increment: 1 },
+        },
+      });
+      if (!r.count) throw Problem.notFound();
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'store.live_screen_removed',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'live_feed',
+        entityId: id,
+      });
+    });
+  }
+
+  /** The screens the MT5 server agent must run, with the decrypted password. */
+  async agentScreens(agent: AgentActor): Promise<AgentScreen[]> {
+    const rows = await this.prisma.db.liveFeed.findMany({
+      where: {
+        organizationId: agent.organizationId,
+        deletedAt: null,
+        NOT: [{ screenSlot: null }, { mt5Login: null }, { mt5Server: null }, { mt5PasswordEnc: null }],
+      },
+      orderBy: { screenSlot: 'asc' },
+    });
+    return rows.map((f) => ({
+      id: f.id,
+      name: f.name,
+      slot: f.screenSlot ?? 0,
+      version: f.screenVersion,
+      login: f.mt5Login ?? '',
+      server: f.mt5Server ?? '',
+      password: f.mt5PasswordEnc ? this.crypto.decrypt(f.mt5PasswordEnc, MT5_PASSWORD_CONTEXT) : '',
+      passwordKind: f.mt5PasswordKind === 'master' ? 'master' : 'investor',
+      symbol: f.screenSymbol,
+    }));
+  }
+
+  async agentScreenStatus(
+    agent: AgentActor,
+    id: string,
+    status: z.output<typeof screenStatusSchema>['status'],
+  ): Promise<void> {
+    const r = await this.prisma.db.liveFeed.updateMany({
+      where: { id, organizationId: agent.organizationId, deletedAt: null, NOT: { screenSlot: null } },
+      data: { screenStatus: status, screenSeenAt: new Date() },
+    });
+    if (!r.count) throw Problem.notFound();
+  }
+
+  /** The screen slot a client may watch, or not found when that screen is not live. */
+  async clientScreenSlot(organizationId: string, id: string): Promise<number> {
+    const f = await this.prisma.db.liveFeed.findFirst({
+      where: { id, organizationId, enabled: true, deletedAt: null },
+    });
+    if (!f || !this.screenLive(f) || !f.screenSlot) throw Problem.notFound();
+    return f.screenSlot;
   }
 
   async create(actor: StaffActor, name: string): Promise<{ id: string; token: string }> {
@@ -186,9 +410,22 @@ export class LiveFeedService {
 
   async remove(actor: StaffActor, id: string): Promise<void> {
     await this.prisma.db.$transaction(async (tx) => {
+      const feed = await tx.liveFeed.findFirst({
+        where: { id, organizationId: actor.organizationId, deletedAt: null },
+        select: { mt5Login: true },
+      });
+      // A feed with an MT5 account behind it is the Founder's to delete.
+      if (feed?.mt5Login) this.assertFounder(actor);
       const r = await tx.liveFeed.updateMany({
         where: { id, organizationId: actor.organizationId, deletedAt: null },
-        data: { deletedAt: new Date(), enabled: false },
+        data: {
+          deletedAt: new Date(),
+          enabled: false,
+          mt5PasswordEnc: null,
+          screenSlot: null,
+          screenStatus: null,
+          screenVersion: { increment: 1 },
+        },
       });
       if (!r.count) throw Problem.notFound();
       await this.audit.recordIn(tx, {

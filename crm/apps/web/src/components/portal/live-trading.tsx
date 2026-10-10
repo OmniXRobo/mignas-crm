@@ -52,6 +52,8 @@ interface Feed {
   online: boolean;
   snapshot: Snapshot | null;
   history: { t: string; equity: number; balance: number }[];
+  /** True while the live MT5 screen of this account is being filmed on our server. */
+  screen: boolean;
 }
 
 /**
@@ -186,6 +188,70 @@ function EquityChart({
   );
 }
 
+/** How often the live MT5 picture is refreshed while the page is visible. */
+const PICTURE_EVERY_MS = 700;
+
+/**
+ * The live MT5 screen of one of our accounts, as filmed on our server: a JPEG fetched about
+ * every 0.7 s. The next picture is loaded off-screen and swapped in only once complete, so it
+ * never flickers; nothing is fetched while the tab is hidden.
+ */
+function ScreenPicture({ id, name, full }: { id: string; name: string; full: boolean }) {
+  const t = useTranslations('live');
+  const [src, setSrc] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+    const next = () => {
+      if (!alive) return;
+      if (document.hidden) {
+        timer = window.setTimeout(next, PICTURE_EVERY_MS);
+        return;
+      }
+      const url = `/api/v1/portal/store/live/${id}/frame?t=${String(Date.now())}`;
+      const img = new Image();
+      img.onload = () => {
+        if (!alive) return;
+        setSrc(url);
+        setStale(false);
+        timer = window.setTimeout(next, PICTURE_EVERY_MS);
+      };
+      img.onerror = () => {
+        if (!alive) return;
+        setStale(true);
+        timer = window.setTimeout(next, PICTURE_EVERY_MS * 4);
+      };
+      img.src = url;
+    };
+    next();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [id]);
+
+  return (
+    <div
+      className={cn(
+        'relative overflow-hidden rounded-xl border border-cyan-300/30 bg-black shadow-[0_0_30px_-12px_#22d3ee]',
+        full ? 'flex-1' : 'aspect-video',
+      )}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={t('screenAlt', { name })}
+          className={cn('size-full object-contain transition-opacity', stale && 'opacity-60')}
+          draggable={false}
+        />
+      ) : (
+        <div className="grid size-full place-items-center text-sm text-muted">{t('screenLoading')}</div>
+      )}
+    </div>
+  );
+}
+
 /** One trading account on the big screen. */
 function LiveScreen({ feed }: { feed: Feed }) {
   const t = useTranslations('live');
@@ -241,11 +307,11 @@ function LiveScreen({ feed }: { feed: Feed }) {
             <span
               className={cn(
                 'px-live-chip inline-flex items-center gap-2 rounded-full px-3 py-1 font-bold tracking-[0.2em] uppercase',
-                !feed.online && 'off',
+                !(feed.online || feed.screen) && 'off',
               )}
             >
-              <span className={cn('px-beacon', !feed.online && 'off')} aria-hidden />
-              {feed.online ? t('live') : t('offline')}
+              <span className={cn('px-beacon', !(feed.online || feed.screen) && 'off')} aria-hidden />
+              {feed.online || feed.screen ? t('live') : t('offline')}
             </span>
             {feed.updatedAt ? (
               <span aria-live="polite">{t('updated', { when: relative(feed.updatedAt) })}</span>
@@ -264,6 +330,8 @@ function LiveScreen({ feed }: { feed: Feed }) {
             </button>
           </div>
         </div>
+
+        {feed.screen ? <ScreenPicture id={feed.id} name={feed.name} full={full} /> : null}
 
         {s ? (
           <>
@@ -470,7 +538,7 @@ function LiveScreen({ feed }: { feed: Feed }) {
               </details>
             ) : null}
           </>
-        ) : (
+        ) : feed.screen ? null : (
           <p className="relative text-sm text-muted">{t('waiting')}</p>
         )}
       </div>
