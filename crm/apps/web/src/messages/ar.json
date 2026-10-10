@@ -742,6 +742,9 @@
     "more": "المزيد عن هذا الروبوت",
     "performance": "الأداء",
     "guidePdf": "دليل التثبيت (PDF)",
+    "docPerformance": "تقرير الأداء",
+    "docGuide": "دليل التثبيت",
+    "docPdf": "PDF · يفتح في نافذة جديدة",
     "choosePlan": "اختر خطة",
     "period": {
       "monthly": "شهري",

@@ -742,6 +742,9 @@
     "more": "More about this EA",
     "performance": "Performance",
     "guidePdf": "Install guide (PDF)",
+    "docPerformance": "Performance report",
+    "docGuide": "Install guide",
+    "docPdf": "PDF · opens in a new tab",
     "choosePlan": "Choose a plan",
     "period": {
       "monthly": "Monthly",
