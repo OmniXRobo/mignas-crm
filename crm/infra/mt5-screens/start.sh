@@ -18,7 +18,9 @@ INI="$APP/omnix-start.ini"
 {
   printf '[Common]\r\nLogin=%s\r\nServer=%s\r\n' "${MT5_LOGIN:-}" "${MT5_SERVER:-}"
   [ -n "${MT5_PASSWORD:-}" ] && printf 'Password=%s\r\n' "$MT5_PASSWORD"
-  printf 'NewsEnable=0\r\n[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
+  printf 'NewsEnable=0\r\n'
+  # Open the gold M1 chart on the first start only; MT5 keeps its charts in /data after that.
+  [ -f /data/.omnix-layout ] || printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
 } > "$INI"
 chmod 600 "$INI"
 unset MT5_PASSWORD
@@ -32,8 +34,9 @@ wine terminal64.exe /portable "/config:omnix-start.ini" >/dev/null 2>&1 &
 # Toolbox stay visible.
 ( for i in $(seq 1 120); do wid=$(xdotool search --onlyvisible --class terminal64 2>/dev/null | head -1); [ -n "$wid" ] && break; sleep 2; done
   sleep 40
-  # No window manager here: size the terminal to the whole screen ourselves.
-  xdotool windowmove "$wid" 0 0 windowsize "$wid" $W $H 2>/dev/null
+  # No window manager here: size the terminal to the whole screen ourselves (again a little later,
+  # because MT5 moves itself once it has logged in).
+  for n in 1 2 3; do xdotool windowmove "$wid" 0 0 windowsize "$wid" $W $H 2>/dev/null; sleep 10; done
   if [ ! -f /data/.omnix-layout ]; then
     xdotool key --window "$wid" ctrl+n 2>/dev/null
     touch /data/.omnix-layout
@@ -55,7 +58,7 @@ websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &
 mkdir -p /streams
 ( cd /streams && exec python3 -m http.server 8081 --bind 0.0.0.0 >/dev/null 2>&1 ) &
 while true; do
-  ffmpeg -loglevel error -f x11grab -framerate "${FPS:-2}" -video_size ${W}x${H} -i :99 \
+  ffmpeg -y -loglevel error -f x11grab -framerate "${FPS:-2}" -video_size ${W}x${H} -i :99 \
     -vf scale=1280:-2 -q:v 6 -f image2 -update 1 -atomic_writing 1 /streams/frame.jpg
   sleep 3
 done
