@@ -571,6 +571,8 @@
     "playRecording": "الاستماع إلى التسجيل",
     "pausePlayback": "إيقاف مؤقت",
     "seekRecording": "الموضع في التسجيل",
+    "playAudio": "تشغيل",
+    "audioPosition": "الموضع في المقطع الصوتي",
     "systemAssign": "تعيين النظام",
     "assignLogTo": "تم التعيين إلى {name} بواسطة {by}",
     "assignLogTook": "تولى {name} هذه المحادثة",

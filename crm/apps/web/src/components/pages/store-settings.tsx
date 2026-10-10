@@ -141,13 +141,7 @@ function FeedEditDialog({ feed, onClose }: { feed: FeedView | null; onClose: () 
 }
 
 /** Sets or replaces the MT5 account a live screen runs (Founder only). */
-function Mt5Dialog({
-  feed,
-  onClose,
-}: {
-  feed: FeedView | null;
-  onClose: () => void;
-}) {
+function Mt5Dialog({ feed, onClose }: { feed: FeedView | null; onClose: () => void }) {
   const t = useTranslations('storeSettings');
   const qc = useQueryClient();
   const [login, setLogin] = useState('');
@@ -783,7 +777,11 @@ function Feeds() {
                   <span className="font-medium">{t('mt5Screen')}</span>
                   {f.mt5 ? (
                     <>
-                      <Badge tone={f.mt5.online ? 'success' : f.mt5.status === 'error' ? 'danger' : 'neutral'}>
+                      <Badge
+                        tone={
+                          f.mt5.online ? 'success' : f.mt5.status === 'error' ? 'danger' : 'neutral'
+                        }
+                      >
                         {f.mt5.online
                           ? tl('live')
                           : f.mt5.status === 'error'

@@ -571,6 +571,8 @@
     "playRecording": "Listen to the recording",
     "pausePlayback": "Pause",
     "seekRecording": "Position in the recording",
+    "playAudio": "Play",
+    "audioPosition": "Position in the audio",
     "systemAssign": "System Assign",
     "assignLogTo": "Assigned to {name} by {by}",
     "assignLogTook": "{name} took this chat",

@@ -3,6 +3,7 @@ import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { ObjectStore, scanWithClamd } from '@flydesk/inbox';
 import { ENV, type Env } from '../config/env.js';
 import { Problem } from '../common/problem.js';
+import { setOpusVendor } from './ogg-vendor.js';
 
 /**
  * Chat files: private storage (MinIO), the virus scanner, and voice-note conversion. Without
@@ -55,7 +56,9 @@ export class MediaService implements OnModuleDestroy {
 
   /**
    * Browser recordings (WebM or Ogg) → mono Ogg Opus, which WhatsApp shows as a voice message
-   * (Meta: "Voice messages require .ogg files encoded with the OPUS codec", mono only).
+   * (Meta: "Voice messages require .ogg files encoded with the OPUS codec", mono only). Encoded
+   * like WhatsApp's own voice notes (16 kHz speech Opus, vendor "WhatsApp", no tags): iPhones
+   * showed "This audio is no longer available" for the 48 kHz files ffmpeg makes by default.
    */
   toVoiceNote(input: Uint8Array): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
@@ -68,12 +71,18 @@ export class MediaService implements OnModuleDestroy {
           '-i',
           'pipe:0',
           '-vn',
+          '-map_metadata',
+          '-1',
           '-ac',
           '1',
+          '-ar',
+          '16000',
           '-c:a',
           'libopus',
+          '-application',
+          'voip',
           '-b:a',
-          '32k',
+          '24k',
           '-f',
           'ogg',
           'pipe:1',
@@ -92,7 +101,7 @@ export class MediaService implements OnModuleDestroy {
       ff.on('close', (code) => {
         clearTimeout(timer);
         const bytes = Buffer.concat(out);
-        if (code === 0 && bytes.byteLength > 0) resolve(new Uint8Array(bytes));
+        if (code === 0 && bytes.byteLength > 0) resolve(setOpusVendor(new Uint8Array(bytes)));
         else
           reject(
             Problem.validation([

@@ -19,7 +19,10 @@ const SCREEN_ONLINE_MS = 2 * 60_000;
 
 /** The Founder's MT5 account for one feed. Leaving the password out keeps the saved one. */
 export const mt5AccountSchema = z.object({
-  login: z.string().trim().regex(/^\d{3,15}$/, 'The MT5 account number has only digits.'),
+  login: z
+    .string()
+    .trim()
+    .regex(/^\d{3,15}$/, 'The MT5 account number has only digits.'),
   server: z.string().trim().min(2).max(120),
   password: z.string().min(4).max(64).optional(),
   passwordKind: z.enum(['master', 'investor']),
@@ -165,9 +168,9 @@ export class LiveFeedService {
   }): boolean {
     return Boolean(
       f.screenSlot &&
-        f.screenStatus === 'running' &&
-        f.screenSeenAt &&
-        Date.now() - f.screenSeenAt.getTime() < SCREEN_ONLINE_MS,
+      f.screenStatus === 'running' &&
+      f.screenSeenAt &&
+      Date.now() - f.screenSeenAt.getTime() < SCREEN_ONLINE_MS,
     );
   }
 
@@ -244,12 +247,18 @@ export class LiveFeedService {
         const taken = new Set(
           (
             await tx.liveFeed.findMany({
-              where: { organizationId: actor.organizationId, deletedAt: null, NOT: { screenSlot: null } },
+              where: {
+                organizationId: actor.organizationId,
+                deletedAt: null,
+                NOT: { screenSlot: null },
+              },
               select: { screenSlot: true },
             })
           ).map((r) => r.screenSlot),
         );
-        slot = Array.from({ length: MAX_SCREEN_SLOTS }, (_, i) => i + 1).find((s) => !taken.has(s)) ?? null;
+        slot =
+          Array.from({ length: MAX_SCREEN_SLOTS }, (_, i) => i + 1).find((s) => !taken.has(s)) ??
+          null;
         if (!slot)
           throw Problem.conflict(
             `The MT5 server runs ${MAX_SCREEN_SLOTS} screens at most. Remove an account first.`,
@@ -324,7 +333,12 @@ export class LiveFeedService {
       where: {
         organizationId: agent.organizationId,
         deletedAt: null,
-        NOT: [{ screenSlot: null }, { mt5Login: null }, { mt5Server: null }, { mt5PasswordEnc: null }],
+        NOT: [
+          { screenSlot: null },
+          { mt5Login: null },
+          { mt5Server: null },
+          { mt5PasswordEnc: null },
+        ],
       },
       orderBy: { screenSlot: 'asc' },
     });
@@ -347,7 +361,12 @@ export class LiveFeedService {
     status: z.output<typeof screenStatusSchema>['status'],
   ): Promise<void> {
     const r = await this.prisma.db.liveFeed.updateMany({
-      where: { id, organizationId: agent.organizationId, deletedAt: null, NOT: { screenSlot: null } },
+      where: {
+        id,
+        organizationId: agent.organizationId,
+        deletedAt: null,
+        NOT: { screenSlot: null },
+      },
       data: { screenStatus: status, screenSeenAt: new Date() },
     });
     if (!r.count) throw Problem.notFound();

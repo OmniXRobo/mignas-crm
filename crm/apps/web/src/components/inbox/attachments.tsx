@@ -2,9 +2,19 @@
 
 import type { AttachmentView, MessageContent } from '@flydesk/shared';
 import { Dialog as D } from 'radix-ui';
-import { Download, FileText, Image as ImageIcon, Loader2, Mic, Video, X } from 'lucide-react';
+import {
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Mic,
+  Pause,
+  Play,
+  Video,
+  X,
+} from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { cn } from '../ui/cn';
 import { fileUrl, formatSize } from './files';
 
@@ -73,24 +83,12 @@ export function MediaView({ c, att }: { c: MediaContent; att: AttachmentView | u
       );
     case 'audio':
       return (
-        <div className="flex min-w-60 items-center gap-2">
-          <span
-            className={cn(
-              'flex size-9 shrink-0 items-center justify-center rounded-full',
-              c.voice ? 'bg-primary text-primary-fg' : 'bg-surface2 text-muted',
-            )}
-            aria-hidden
-          >
-            <Mic className="size-4" />
-          </span>
-          <audio
-            controls
-            preload="metadata"
-            src={src}
-            className="h-10 w-full min-w-0"
-            aria-label={label}
-          />
-        </div>
+        <AudioPlayer
+          src={src}
+          download={fileUrl(att.id, true)}
+          label={label}
+          voice={c.voice === true}
+        />
       );
     case 'document':
       return (
@@ -117,6 +115,146 @@ export function MediaView({ c, att }: { c: MediaContent; att: AttachmentView | u
         </a>
       );
   }
+}
+
+const clock = (s: number) =>
+  `${String(Math.floor(s / 60))}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/**
+ * Voice notes and audio clips, played like WhatsApp: play/pause and a bar that can be dragged
+ * with the mouse or a finger to rewind or skip ahead.
+ */
+function AudioPlayer({
+  src,
+  download,
+  label,
+  voice,
+}: {
+  src: string;
+  download: string;
+  label: string;
+  voice: boolean;
+}) {
+  const t = useTranslations('inbox');
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [failed, setFailed] = useState(false);
+  // While a finger or the mouse holds the bar, the bar follows it rather than the playback.
+  const dragging = useRef(false);
+
+  const learnDuration = (a: HTMLAudioElement) => {
+    if (Number.isFinite(a.duration) && a.duration > 0) setDuration(a.duration);
+  };
+
+  const toggle = () => {
+    const a = audio.current;
+    if (!a) return;
+    // A file the browser cannot play reports through onError and turns into a download.
+    if (a.paused) a.play().catch(() => undefined);
+    else a.pause();
+  };
+
+  const seek = (v: number) => {
+    setPosition(v);
+    if (audio.current) audio.current.currentTime = v;
+  };
+
+  if (failed)
+    return (
+      <a
+        href={download}
+        className="flex min-w-60 items-center gap-2 rounded-md bg-surface2/70 p-2 hover:bg-surface2"
+      >
+        <Mic className="size-5 shrink-0 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+        <Download className="size-5 shrink-0 text-muted" aria-label={t('download')} />
+      </a>
+    );
+
+  return (
+    <div className="flex min-w-60 items-center gap-2" role="group" aria-label={label}>
+      <span
+        className={cn(
+          'flex size-9 shrink-0 items-center justify-center rounded-full',
+          voice ? 'bg-primary text-primary-fg' : 'bg-surface2 text-muted',
+        )}
+        aria-hidden
+      >
+        <Mic className="size-4" />
+      </span>
+      <audio
+        ref={audio}
+        src={src}
+        preload="metadata"
+        aria-label={label}
+        onLoadedMetadata={(e) => {
+          learnDuration(e.currentTarget);
+        }}
+        onDurationChange={(e) => {
+          learnDuration(e.currentTarget);
+        }}
+        onPlay={() => {
+          setPlaying(true);
+        }}
+        onPause={() => {
+          setPlaying(false);
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setPosition(0);
+        }}
+        onTimeUpdate={(e) => {
+          if (!dragging.current) setPosition(e.currentTarget.currentTime);
+          learnDuration(e.currentTarget);
+        }}
+        onError={() => {
+          setFailed(true);
+        }}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? t('pausePlayback') : t('playAudio')}
+        className="flex size-9 shrink-0 items-center justify-center rounded-full text-link hover:bg-surface2"
+      >
+        {playing ? (
+          <Pause className="size-5" aria-hidden />
+        ) : (
+          <Play className="size-5 rtl:-scale-x-100" aria-hidden />
+        )}
+      </button>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <input
+          type="range"
+          min={0}
+          max={Math.max(duration, 0.1)}
+          step={0.05}
+          value={Math.min(position, duration || position)}
+          disabled={duration === 0}
+          aria-label={t('audioPosition')}
+          aria-valuetext={`${clock(position)} / ${clock(duration)}`}
+          className="h-5 w-full min-w-0 cursor-pointer touch-none accent-primary disabled:cursor-default"
+          onPointerDown={() => {
+            dragging.current = true;
+          }}
+          onPointerUp={() => {
+            dragging.current = false;
+          }}
+          onPointerCancel={() => {
+            dragging.current = false;
+          }}
+          onChange={(e) => {
+            seek(Number(e.currentTarget.value));
+          }}
+        />
+        <span className="text-xs tabular-nums text-muted">
+          {clock(playing || position > 0 ? position : duration)}
+        </span>
+      </span>
+    </div>
+  );
 }
 
 function Photo({

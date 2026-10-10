@@ -248,7 +248,9 @@ function ScreenPicture({ id, name, full }: { id: string; name: string; full: boo
           draggable={false}
         />
       ) : (
-        <div className="grid size-full place-items-center text-sm text-muted">{t('screenLoading')}</div>
+        <div className="grid size-full place-items-center text-sm text-muted">
+          {t('screenLoading')}
+        </div>
       )}
     </div>
   );
@@ -318,7 +320,10 @@ function LiveScreen({ feed }: { feed: Feed }) {
                 !(feed.online || feed.screen) && 'off',
               )}
             >
-              <span className={cn('px-beacon', !(feed.online || feed.screen) && 'off')} aria-hidden />
+              <span
+                className={cn('px-beacon', !(feed.online || feed.screen) && 'off')}
+                aria-hidden
+              />
               {feed.online || feed.screen ? t('live') : t('offline')}
             </span>
             {feed.updatedAt ? (

@@ -682,7 +682,10 @@ describe('live dashboard', () => {
     const agent = await founder.post('/api/v1/store/agents').send({ name: 'Screens' }).expect(201);
     const auth = `Bearer ${(agent.body as { token: string }).token}`;
     await http().get('/api/v1/agent/screens').expect(401);
-    const screens = await http().get('/api/v1/agent/screens').set('Authorization', auth).expect(200);
+    const screens = await http()
+      .get('/api/v1/agent/screens')
+      .set('Authorization', auth)
+      .expect(200);
     expect(screens.body).toEqual([
       expect.objectContaining({
         id: feed.id,
@@ -704,7 +707,9 @@ describe('live dashboard', () => {
       .set('Authorization', auth)
       .send({ status: 'running' })
       .expect(204);
-    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as { screen: boolean }[];
+    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as {
+      screen: boolean;
+    }[];
     expect(live[0]?.screen).toBe(true);
 
     // Replacing the account (password kept) restarts the screen with a new version.
@@ -712,7 +717,10 @@ describe('live dashboard', () => {
       .put(`/api/v1/store/live-feeds/${feed.id}/mt5`)
       .send({ ...account, login: '5559999', password: undefined, passwordKind: 'master' })
       .expect(204);
-    const replaced = await http().get('/api/v1/agent/screens').set('Authorization', auth).expect(200);
+    const replaced = await http()
+      .get('/api/v1/agent/screens')
+      .set('Authorization', auth)
+      .expect(200);
     expect(replaced.body).toEqual([
       expect.objectContaining({
         login: '5559999',
@@ -726,12 +734,10 @@ describe('live dashboard', () => {
     await owner.delete(`/api/v1/store/live-feeds/${feed.id}/mt5`).expect(403);
     await owner.delete(`/api/v1/store/live-feeds/${feed.id}`).expect(403);
     await founder.delete(`/api/v1/store/live-feeds/${feed.id}/mt5`).expect(204);
-    await http()
-      .get('/api/v1/agent/screens')
-      .set('Authorization', auth)
-      .expect(200)
-      .expect([]);
-    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as { screen: boolean }[];
+    await http().get('/api/v1/agent/screens').set('Authorization', auth).expect(200).expect([]);
+    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as {
+      screen: boolean;
+    }[];
     expect(live[0]?.screen).toBe(false);
   });
 });
