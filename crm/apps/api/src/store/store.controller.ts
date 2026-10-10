@@ -62,6 +62,8 @@ const fileFieldsSchema = z.object({ kind: productFileKindSchema });
 const nameSchema = z.object({ name: z.string().trim().min(2).max(60) });
 const feedUpdateSchema = z.object({
   name: z.string().trim().min(2).max(60).optional(),
+  /** The EA running on that account, shown to clients; empty clears it. */
+  eaName: z.string().trim().max(80).nullable().optional(),
   enabled: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(1000).optional(),
 });

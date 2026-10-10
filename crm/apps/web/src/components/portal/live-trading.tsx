@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Maximize2, Minimize2, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, Bot, Maximize2, Minimize2, TrendingDown, TrendingUp } from 'lucide-react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDates } from '@/lib/format';
@@ -48,6 +48,8 @@ interface Snapshot {
 interface Feed {
   id: string;
   name: string;
+  /** The EA running on this account, when set. */
+  eaName: string | null;
   updatedAt: string | null;
   online: boolean;
   snapshot: Snapshot | null;
@@ -296,6 +298,12 @@ function LiveScreen({ feed }: { feed: Feed }) {
         <div className="relative flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-lg font-bold tracking-wide sm:text-xl">{feed.name}</h3>
+            {feed.eaName ? (
+              <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-0.5 text-xs font-semibold text-amber-100">
+                <Bot className="size-3.5" aria-hidden />
+                {t('eaRunning', { ea: feed.eaName })}
+              </p>
+            ) : null}
             {s ? (
               <p className="text-xs text-muted" dir="ltr">
                 {s.account.company ? `${s.account.company} · ` : ''}
@@ -630,8 +638,16 @@ export function LiveTrading() {
                     feed.id === shown?.id ? 'is-on' : 'border-line text-muted',
                   )}
                 >
-                  <span className={cn('px-beacon', !feed.online && 'off')} aria-hidden />
-                  {feed.name}
+                  <span
+                    className={cn('px-beacon', !(feed.online || feed.screen) && 'off')}
+                    aria-hidden
+                  />
+                  <span className="flex flex-col items-start leading-tight">
+                    {feed.name}
+                    {feed.eaName ? (
+                      <span className="text-[11px] font-medium opacity-75">{feed.eaName}</span>
+                    ) : null}
+                  </span>
                 </button>
               ))}
             </div>

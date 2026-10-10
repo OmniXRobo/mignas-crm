@@ -48,6 +48,8 @@ interface ScreenView {
 interface FeedView {
   id: string;
   name: string;
+  /** The EA running on this account, shown to clients. */
+  eaName: string | null;
   enabled: boolean;
   sortOrder: number;
   updatedAt: string | null;
@@ -59,6 +61,84 @@ interface FeedView {
 /** The Founder's remote view of one MT5 screen (noVNC behind the web server's Founder check). */
 const screenAdminUrl = (slot: number) =>
   `/mt5-screen/${String(slot)}/vnc.html?path=mt5-screen/${String(slot)}/websockify&autoconnect=1&resize=scale&reconnect=1`;
+
+/** Renames a feed and sets which EA runs on its account (both shown to clients). */
+function FeedEditDialog({ feed, onClose }: { feed: FeedView | null; onClose: () => void }) {
+  const t = useTranslations('storeSettings');
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [eaName, setEaName] = useState('');
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  if (feed && openFor !== feed.id) {
+    setOpenFor(feed.id);
+    setName(feed.name);
+    setEaName(feed.eaName ?? '');
+  }
+  const save = useMutation({
+    mutationFn: () =>
+      api(`/store/live-feeds/${feed?.id ?? ''}`, {
+        method: 'PATCH',
+        body: { name: name.trim(), eaName: eaName.trim() || null },
+      }),
+    onSuccess: () => {
+      setOpenFor(null);
+      void qc.invalidateQueries({ queryKey: ['store', 'feeds'] });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open={feed !== null}
+      onOpenChange={(o) => {
+        if (!o) {
+          setOpenFor(null);
+          onClose();
+        }
+      }}
+      title={t('editFeed')}
+      description={t('editFeedHelp')}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field label={t('feedName')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+              minLength={2}
+              maxLength={60}
+              required
+            />
+          )}
+        </Field>
+        <Field label={t('eaName')} hint={t('eaNameHint')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={eaName}
+              onChange={(e) => {
+                setEaName(e.target.value);
+              }}
+              maxLength={80}
+            />
+          )}
+        </Field>
+        <ProblemNote error={save.error} />
+        <Button type="submit" busy={save.isPending} disabled={name.trim().length < 2}>
+          {t('saveFeed')}
+        </Button>
+      </form>
+    </Dialog>
+  );
+}
 
 /** Sets or replaces the MT5 account a live screen runs (Founder only). */
 function Mt5Dialog({
@@ -603,6 +683,7 @@ function Feeds() {
   const [adding, setAdding] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [mt5For, setMt5For] = useState<FeedView | null>(null);
+  const [editFor, setEditFor] = useState<FeedView | null>(null);
   const clearMt5 = useMutation({
     mutationFn: (id: string) => api(`/store/live-feeds/${id}/mt5`, { method: 'DELETE' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['store', 'feeds'] }),
@@ -658,6 +739,17 @@ function Feeds() {
           {feeds.data?.map((f) => (
             <li key={f.id} className="flex flex-wrap items-center gap-3 py-2">
               <span className="font-medium">{f.name}</span>
+              <span className="text-sm text-muted">
+                {f.eaName ? t('eaRunning', { ea: f.eaName }) : t('eaNone')}
+              </span>
+              <button
+                className="text-sm text-link hover:underline"
+                onClick={() => {
+                  setEditFor(f);
+                }}
+              >
+                {t('editFeed')}
+              </button>
               <Badge tone={f.online ? 'success' : 'neutral'}>
                 {f.online ? tl('live') : tl('offline')}
               </Badge>
@@ -755,6 +847,12 @@ function Feeds() {
         </ul>
       </QueryState>
       <ProblemNote error={patch.error ?? remove.error ?? clearMt5.error} />
+      <FeedEditDialog
+        feed={editFor}
+        onClose={() => {
+          setEditFor(null);
+        }}
+      />
       <Mt5Dialog
         feed={mt5For}
         onClose={() => {

@@ -1265,6 +1265,8 @@ model LiveFeed {
   snapshot       Json?
   /// Equity points for the chart, newest last (kept short).
   history        Json      @default("[]")
+  /// The EA running on this account, shown to clients (changed when the EA is swapped).
+  eaName          String?   @map("ea_name")
   /// Our MT5 account behind this feed, run and filmed on the MT5 server (Founder only).
   mt5Login        String?   @map("mt5_login")
   mt5Server       String?   @map("mt5_server")

@@ -622,6 +622,29 @@ describe('live dashboard', () => {
     ]);
   });
 
+  it('shows clients which EA runs on each live account, and clears it when emptied', async () => {
+    const feeds = (await founder.get('/api/v1/store/live-feeds').expect(200)).body as {
+      id: string;
+      eaName: string | null;
+    }[];
+    const feed = feeds[0];
+    if (!feed) throw new Error('no feed');
+    expect(feed.eaName).toBeNull();
+    await founder
+      .patch(`/api/v1/store/live-feeds/${feed.id}`)
+      .send({ eaName: '  XAUUSD AI Analyzing Bot v2.1.1 ' })
+      .expect(204);
+    let live = (await client.get('/api/v1/portal/store/live').expect(200)).body as {
+      eaName: string | null;
+    }[];
+    expect(live[0]?.eaName).toBe('XAUUSD AI Analyzing Bot v2.1.1');
+    await founder.patch(`/api/v1/store/live-feeds/${feed.id}`).send({ eaName: '' }).expect(204);
+    live = (await client.get('/api/v1/portal/store/live').expect(200)).body as {
+      eaName: string | null;
+    }[];
+    expect(live[0]?.eaName).toBeNull();
+  });
+
   it('lets only the Founder give a feed an MT5 account, which the agent runs as a live screen', async () => {
     const owner = await staff('st.owner@demo.test', 'owner');
     const feeds = (await founder.get('/api/v1/store/live-feeds').expect(200)).body as {

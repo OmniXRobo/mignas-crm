@@ -117,6 +117,8 @@ export interface LivePoint {
 export interface LiveFeedView {
   id: string;
   name: string;
+  /** The EA running on this account, when set. */
+  eaName: string | null;
   updatedAt: string | null;
   /** True when the EA has posted within the last two minutes. */
   online: boolean;
@@ -129,6 +131,7 @@ export interface LiveFeedView {
 export interface StaffLiveFeedView {
   id: string;
   name: string;
+  eaName: string | null;
   enabled: boolean;
   sortOrder: number;
   updatedAt: string | null;
@@ -183,6 +186,7 @@ export class LiveFeedService {
       return {
         id: f.id,
         name: f.name,
+        eaName: f.eaName,
         updatedAt: f.updatedAt?.toISOString() ?? null,
         online: this.online(f.updatedAt),
         snapshot: snap.success ? snap.data : null,
@@ -201,6 +205,7 @@ export class LiveFeedService {
     return rows.map((f) => ({
       id: f.id,
       name: f.name,
+      eaName: f.eaName,
       enabled: f.enabled,
       sortOrder: f.sortOrder,
       updatedAt: f.updatedAt?.toISOString() ?? null,
@@ -386,6 +391,7 @@ export class LiveFeedService {
     id: string,
     input: {
       name?: string | undefined;
+      eaName?: string | null | undefined;
       enabled?: boolean | undefined;
       sortOrder?: number | undefined;
     },
@@ -393,7 +399,11 @@ export class LiveFeedService {
     await this.prisma.db.$transaction(async (tx) => {
       const r = await tx.liveFeed.updateMany({
         where: { id, organizationId: actor.organizationId, deletedAt: null },
-        data: input,
+        data: {
+          ...input,
+          // An empty EA name clears it.
+          ...(input.eaName !== undefined ? { eaName: input.eaName?.trim() || null } : {}),
+        },
       });
       if (!r.count) throw Problem.notFound();
       await this.audit.recordIn(tx, {
