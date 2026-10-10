@@ -13,20 +13,22 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 adb logcat -c
 adb install -r "$APK"
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null
-sleep 1; shot 01-intro
-sleep 2; shot 02-intro-late
-sleep 9; shot 03-portal
-sleep 6; shot 04-portal-settled
+# The CI emulator draws in software, so everything is several times slower than on a phone.
+adb shell am start -n "$PKG/.MainActivity" > /dev/null
+sleep 2; shot 01-launch
+sleep 3; shot 02-intro
+sleep 25; shot 03-portal
+sleep 30; shot 04-portal-settled
 
 # Offline: the branded screen that reconnects by itself.
 adb shell am force-stop "$PKG"
 adb shell svc wifi disable; adb shell svc data disable
 sleep 3
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null
-sleep 12; shot 05-offline
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
+adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
+sleep 20; shot 05-offline
 adb shell svc wifi enable; adb shell svc data enable
-sleep 15; shot 06-back-online
+sleep 40; shot 06-back-online
 
 adb shell dumpsys notification | grep -A3 "$PKG" | grep -i "channel\|importance" | head -40 > "$OUT/channels.txt" || true
 adb shell dumpsys jobscheduler | grep -i "$PKG" | head -20 > "$OUT/jobs.txt" || true
