@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="intro_tagline">تداول حي بالذكاء الاصطناعي</string>
+    <string name="downloading">جارٍ تنزيل %1$s</string>
+    <string name="download_unsupported">لا يمكن تنزيل هذا الملف على الهاتف. افتحه على جهاز كمبيوتر.</string>
+
+    <string name="channel_trades">الصفقات الحية</string>
+    <string name="channel_trades_description">الصفقات التي تفتحها وتغلقها روبوتاتنا على حساباتنا الحية</string>
+    <string name="channel_account">الطلبات والتراخيص</string>
+    <string name="channel_account_description">المدفوعات والتراخيص الجديدة والتراخيص التي تقترب من نهايتها</string>
+
+    <string name="trade_opened_buy">🟢 شراء %1$s %2$s</string>
+    <string name="trade_opened_sell">🔴 بيع %1$s %2$s</string>
+    <string name="trade_opened_body">فتح %1$s صفقة عند %2$s</string>
+    <string name="trade_profit">💰 ربح +%1$s على %2$s</string>
+    <string name="trade_loss">📉 أُغلقت %2$s بخسارة %1$s</string>
+    <string name="trade_closed_body">أغلق %1$s صفقة</string>
+    <string name="trades_many">⚡ %1$d صفقات جديدة على %2$s</string>
+    <string name="trades_many_body">اضغط لمشاهدتها مباشرة</string>
+
+    <string name="order_paid">✅ تم تأكيد الدفع</string>
+    <string name="order_verifying">🔎 نتحقق من دفعتك</string>
+    <string name="order_rejected">⚠️ لم يتم قبول الدفع</string>
+    <string name="order_cancelled">تم إلغاء الطلب</string>
+    <string name="licence_new">🔑 ترخيصك جاهز</string>
+    <string name="licence_new_body">%1$s مفعّل. اضغط لعرض المفتاح.</string>
+    <string name="licence_ending">⏳ ترخيصك ينتهي قريبًا</string>
+    <string name="licence_ending_body">ينتهي %1$s خلال %2$d أيام. جدّده ليستمر في العمل.</string>
+    <string name="licence_expired">انتهى ترخيصك</string>
+    <string name="licence_expired_body">انتهى %1$s. جدّده لإعادة تشغيله.</string>
+</resources>

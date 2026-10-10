@@ -1,0 +1,38 @@
+{
+  "appId": "com.omnixglobalai.portal",
+  "appName": "OmniX Global Ai",
+  "webDir": "www",
+  "appendUserAgent": "OmniXPortalApp/1.0",
+  "backgroundColor": "#05070F",
+  "server": {
+    "url": "https://user.omnixglobalai.com",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "user.omnixglobalai.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 0,
+      "backgroundColor": "#05070F",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_INSIDE"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#05070F"
+    },
+    "Keyboard": {
+      "resize": "native"
+    }
+  }
+}

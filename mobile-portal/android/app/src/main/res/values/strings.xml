@@ -1,0 +1,36 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OmniX Global Ai</string>
+    <string name="title_activity_main">OmniX Global Ai</string>
+    <string name="package_name">com.omnixglobalai.portal</string>
+    <string name="custom_url_scheme">com.omnixglobalai.portal</string>
+    <string name="intro_tagline">LIVE AI TRADING</string>
+    <string name="downloading">Downloading %1$s</string>
+    <string name="download_unsupported">This file can\'t be downloaded on the phone. Open it on a computer.</string>
+
+    <string name="channel_trades">Live trades</string>
+    <string name="channel_trades_description">Trades our EAs open and close on our live accounts</string>
+    <string name="channel_account">Orders and licences</string>
+    <string name="channel_account_description">Payments, new licences and licences about to end</string>
+
+    <string name="trade_opened_buy">🟢 BUY %1$s %2$s</string>
+    <string name="trade_opened_sell">🔴 SELL %1$s %2$s</string>
+    <string name="trade_opened_body">%1$s opened a trade at %2$s</string>
+    <string name="trade_profit">💰 +%1$s profit on %2$s</string>
+    <string name="trade_loss">📉 %2$s closed −%1$s</string>
+    <string name="trade_closed_body">%1$s closed a trade</string>
+    <string name="trades_many">⚡ %1$d new trades on %2$s</string>
+    <string name="trades_many_body">Tap to watch them live</string>
+
+    <string name="order_paid">✅ Payment confirmed</string>
+    <string name="order_verifying">🔎 We\'re checking your payment</string>
+    <string name="order_rejected">⚠️ Payment not accepted</string>
+    <string name="order_cancelled">Order cancelled</string>
+    <string name="order_body">%1$s</string>
+    <string name="licence_new">🔑 Your licence is ready</string>
+    <string name="licence_new_body">%1$s is active. Tap to see your key.</string>
+    <string name="licence_ending">⏳ Your licence ends soon</string>
+    <string name="licence_ending_body">%1$s ends in %2$d days. Renew to keep it running.</string>
+    <string name="licence_expired">Your licence has ended</string>
+    <string name="licence_expired_body">%1$s has ended. Renew to switch it back on.</string>
+</resources>

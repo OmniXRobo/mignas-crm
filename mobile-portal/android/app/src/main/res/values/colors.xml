@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notify">#F5B82E</color>
+    <color name="night">#05070F</color>
+    <color name="colorPrimary">#05070F</color>
+    <color name="colorPrimaryDark">#05070F</color>
+    <color name="colorAccent">#F5B82E</color>
+</resources>
