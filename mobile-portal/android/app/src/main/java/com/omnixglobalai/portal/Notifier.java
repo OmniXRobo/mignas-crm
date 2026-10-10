@@ -72,7 +72,10 @@ final class Notifier {
      * portal pages {@link Portal#isKnownPage} accepts.
      */
     static void post(Context c, String channel, String tag, String title, String body, String path) {
-        if (!allowed(c)) return;
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        if (!NotificationManagerCompat.from(c).areNotificationsEnabled()) return;
         Intent open = new Intent(c, MainActivity.class)
             .setAction(Intent.ACTION_VIEW)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)

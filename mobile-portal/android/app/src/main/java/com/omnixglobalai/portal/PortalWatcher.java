@@ -2,6 +2,7 @@ package com.omnixglobalai.portal;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import android.webkit.CookieManager;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -113,8 +114,8 @@ final class PortalWatcher {
                 // Deals that open a trade carry no profit; the ones that close it do.
                 if (!first && !knownDeals.contains(t) && d.optDouble("profit", 0) != 0) closed.add(d);
             }
-            e.putString(posKey, String.join(",", posNow));
-            e.putString(dealKey, String.join(",", dealsNow));
+            e.putString(posKey, TextUtils.join(",", posNow));
+            e.putString(dealKey, TextUtils.join(",", dealsNow));
 
             int fresh = opened.size() + closed.size();
             if (fresh == 0) continue;
@@ -214,7 +215,7 @@ final class PortalWatcher {
                 }
             }
         }
-        p.edit().putString("licences", now.toString()).putString("warned", String.join(",", warnedNow)).apply();
+        p.edit().putString("licences", now.toString()).putString("warned", TextUtils.join(",", warnedNow)).apply();
     }
 
     // ── HTTP with the portal's own sign-in cookies ──
