@@ -729,7 +729,10 @@
     "buy": "Buy",
     "sell": "Sell",
     "recent": "{count, plural, one {# recent closed trade} other {# recent closed trades}}",
-    "waiting": "Waiting for the first update from the trading account."
+    "waiting": "Waiting for the first update from the trading account.",
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen",
+    "pick": "Choose an account to watch"
   },
   "store": {
     "title": "EA store",

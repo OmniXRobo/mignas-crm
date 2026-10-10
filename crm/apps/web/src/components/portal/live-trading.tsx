@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Activity, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, Maximize2, Minimize2, TrendingDown, TrendingUp } from 'lucide-react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDates } from '@/lib/format';
@@ -202,9 +202,24 @@ function LiveScreen({ feed }: { feed: Feed }) {
     );
   const tone = (v: number) => (v > 0 ? 'text-success' : v < 0 ? 'text-danger' : 'text-muted');
   const pill = (v: number) => (v > 0 ? 'px-pill-up' : v < 0 ? 'px-pill-down' : 'text-muted');
+  const frame = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      setFull(document.fullscreenElement === frame.current);
+    };
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+    };
+  }, []);
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void frame.current?.requestFullscreen().catch(() => undefined);
+  };
 
   return (
-    <div className="px-live">
+    <div className="px-live" ref={frame}>
       <div className="px-screen flex flex-col gap-5 p-4 sm:p-6">
         <div className="px-screen-grid" aria-hidden />
         <span className="px-corner tl" aria-hidden />
@@ -235,6 +250,18 @@ function LiveScreen({ feed }: { feed: Feed }) {
             {feed.updatedAt ? (
               <span aria-live="polite">{t('updated', { when: relative(feed.updatedAt) })}</span>
             ) : null}
+            <button
+              type="button"
+              onClick={toggleFull}
+              className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/40 bg-cyan-300/10 px-3 py-1 font-semibold text-cyan-100 shadow-[0_0_14px_-6px_#22d3ee] hover:bg-cyan-300/20"
+            >
+              {full ? (
+                <Minimize2 className="size-3.5" aria-hidden />
+              ) : (
+                <Maximize2 className="size-3.5" aria-hidden />
+              )}
+              {full ? t('exitFullScreen') : t('fullScreen')}
+            </button>
           </div>
         </div>
 
@@ -496,6 +523,9 @@ export function LiveTrading() {
     queryFn: () => portalApi<Feed[]>('/portal/store/live'),
     refetchInterval: 5000,
   });
+  const [picked, setPicked] = useState<string | null>(null);
+  const list = feeds.data ?? [];
+  const shown = list.find((f) => f.id === picked) ?? list[0];
 
   return (
     <section aria-labelledby="live-title" className="flex flex-col gap-4">
@@ -516,10 +546,29 @@ export function LiveTrading() {
           ) : undefined
         }
       >
-        <div className="flex flex-col gap-6">
-          {feeds.data?.map((feed) => (
-            <LiveScreen key={feed.id} feed={feed} />
-          ))}
+        <div className="flex flex-col gap-4">
+          {list.length > 1 ? (
+            <div role="group" aria-label={t('pick')} className="flex flex-wrap gap-2">
+              {list.map((feed) => (
+                <button
+                  key={feed.id}
+                  type="button"
+                  aria-pressed={feed.id === shown?.id}
+                  onClick={() => {
+                    setPicked(feed.id);
+                  }}
+                  className={cn(
+                    'px-feed-tab inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold',
+                    feed.id === shown?.id ? 'is-on' : 'border-line text-muted',
+                  )}
+                >
+                  <span className={cn('px-beacon', !feed.online && 'off')} aria-hidden />
+                  {feed.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {shown ? <LiveScreen key={shown.id} feed={shown} /> : null}
         </div>
       </QueryState>
     </section>

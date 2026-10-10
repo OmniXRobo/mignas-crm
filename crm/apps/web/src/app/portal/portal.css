@@ -1057,3 +1057,38 @@
   backdrop-filter: blur(24px) saturate(150%);
   -webkit-backdrop-filter: blur(24px) saturate(150%);
 }
+
+/* Account switcher above the live screen, and the live screen in full-screen mode. */
+.px-feed-tab {
+  background: var(--px-glass);
+  transition:
+    box-shadow 0.25s,
+    border-color 0.25s,
+    color 0.25s,
+    transform 0.2s;
+}
+.px-feed-tab:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--px-cyan) 60%, transparent);
+}
+.px-feed-tab.is-on {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(110deg, #047857, #0e7490 45%, #1d4ed8);
+  box-shadow:
+    0 0 0 1px rgb(52 211 153 / 0.5),
+    0 0 22px -4px rgb(34 211 238 / 0.7);
+}
+.px-feed-tab .px-beacon {
+  width: 8px;
+  height: 8px;
+}
+.px-live:fullscreen {
+  border-radius: 0;
+  padding: 3px;
+  overflow: auto;
+}
+.px-live:fullscreen > .px-screen {
+  min-height: 100%;
+  border-radius: 0;
+}
