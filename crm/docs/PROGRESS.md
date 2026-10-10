@@ -28,6 +28,7 @@ This is **kit baseline 1.0**: a rebrandable copy of a CRM that runs in productio
 - Respond.io import (ADR 0026): API export or Data export CSVs, idempotent, with a reconciliation report and dry run.
 - Recruitment ATS (ADR 0017, 0022, 0024): jobs with stage boards, candidates (pay hidden by permission), interviews with panels and scorecards, CVs, WhatsApp interview reminders by template, public careers page with apply form.
 - Phone app (../mobile, ADR 0029): Android APK and iOS project wrapping the staff app, with push notifications for new chats through Firebase.
+- Client app for Android (../mobile-portal): wraps the client portal with a full-screen live MT5 view and trade, order and licence notifications; clients download it from the "App download for Android" card on the portal home page, with plain install steps in English and Arabic.
 
 ## Not built yet (Phases 2–8 of the spec)
 

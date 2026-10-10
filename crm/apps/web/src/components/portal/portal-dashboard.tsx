@@ -9,6 +9,7 @@ import { useDates } from '@/lib/format';
 import { Logo } from '../logo';
 import { Card } from '../ui/card';
 import { LiveTrading } from './live-trading';
+import { PortalAppDownload } from './portal-app-download';
 import { IbButton, portalApi, useIb, usePortalMe } from './portal-shell';
 
 /** Heights of the neon candles that rise behind the welcome banner. */
@@ -82,6 +83,8 @@ export function PortalDashboard() {
           <Logo />
         </div>
       </section>
+
+      <PortalAppDownload />
 
       {ib.data?.brokers.length ? (
         <Card

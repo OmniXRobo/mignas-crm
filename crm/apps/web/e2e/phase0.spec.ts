@@ -276,6 +276,15 @@ test('client portal is only on the my. host', async ({ page }) => {
   await shot(page, 'portal-login-light-en');
 });
 
+test('the Android app downloads from the portal host', async ({ page }) => {
+  const res = await page.request.get('http://my.localhost:3000/downloads/android-app.apk');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toBe('application/vnd.android.package-archive');
+  expect(res.headers()['content-disposition']).toBe('attachment');
+  const body = await res.body();
+  expect(body.subarray(0, 2).toString()).toBe('PK');
+});
+
 test('the privacy policy is public on both hosts, in English and Arabic', async ({ page }) => {
   await page.goto('/privacy');
   await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();

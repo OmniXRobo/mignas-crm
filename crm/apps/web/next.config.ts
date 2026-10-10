@@ -34,6 +34,16 @@ const config: NextConfig = {
           },
         ],
       },
+      {
+        // The Android client app (see src/components/portal/portal-app-download.tsx). Saved as a
+        // file, and re-checked often so a new version reaches clients the same day.
+        source: '/downloads/:path*',
+        headers: [
+          { key: 'Content-Type', value: 'application/vnd.android.package-archive' },
+          { key: 'Content-Disposition', value: 'attachment' },
+          { key: 'Cache-Control', value: 'public, max-age=300, must-revalidate' },
+        ],
+      },
     ];
   },
 };
