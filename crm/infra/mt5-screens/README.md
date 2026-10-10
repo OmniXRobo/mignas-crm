@@ -1,0 +1,23 @@
+# Live MT5 screens (MT5 server)
+
+Clients watch our own MT5 accounts live on the portal dashboard. Each account runs in its own
+MetaTrader 5 under Wine on the MT5 server, on a virtual display; the screen is captured about
+twice a second and the CRM API serves the latest picture to signed-in clients
+(`GET /api/v1/portal/store/live/:id/frame`).
+
+The Founder manages the accounts in CRM > EAs > Settings > Live trading feeds (add, change,
+delete; investor password = view only, master password = the EA trades and the chart goes full
+screen). Nothing else is configured by hand.
+
+| File | Role |
+| ---- | ---- |
+| `Dockerfile` | `omnix-mt5` image: Ubuntu, WineHQ stable, MetaTrader 5 from MetaQuotes, Xvfb, x11vnc, noVNC, ffmpeg |
+| `start.sh` | One screen: logs MT5 in from env, lays out Market Watch + Toolbox + the M1 chart, serves `frame.jpg` on :8081 and noVNC on :6080 |
+| `agent.py` | Polls `GET /api/v1/agent/screens` every 15 s, starts/replaces/deletes `omnix-screen-<slot>` containers on the `omnix3_edge` network, reports `POST /api/v1/agent/screens/:id/status` |
+| `omnix-screen-agent.service` | systemd unit for the agent (`/opt/omnix-mt5/agent.py`) |
+
+Server layout: `/opt/omnix-mt5/` holds these files and `agent.env` (`CRM_URL`, `AGENT_TOKEN`
+= an `omxa_` agent token, mode 0600). Build with `docker build -t omnix-mt5:latest .`.
+noVNC of slot N is published on `127.0.0.1:461N0`; the web server exposes it at
+`/mt5-screen/N/` on the staff host only after `GET /api/v1/store/screens/admin-auth` says the
+visitor is the Founder.
