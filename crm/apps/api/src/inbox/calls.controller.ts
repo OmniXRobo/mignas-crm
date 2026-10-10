@@ -8,7 +8,14 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { type CallConfig, callSdpSchema, type CallView, startCallSchema } from '@flydesk/shared';
+import {
+  type CallConfig,
+  callPermissionRequestSchema,
+  callSdpSchema,
+  type CallView,
+  type MessageView,
+  startCallSchema,
+} from '@flydesk/shared';
 import type { z } from 'zod';
 import { Can, Staff } from '../auth/decorators.js';
 import { LiveInterceptor } from '../live/live.interceptor.js';
@@ -84,5 +91,17 @@ export class CallsController {
     @ZodBody(startCallSchema) body: z.output<typeof startCallSchema>,
   ): Promise<CallView> {
     return this.calls.start(actor, id, body.clientId, body.sdp);
+  }
+
+  @Can('conversation.reply')
+  @Post('conversations/:id/call-permission')
+  @HttpCode(200)
+  @ApiZodBody(callPermissionRequestSchema)
+  requestPermission(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(callPermissionRequestSchema) body: z.output<typeof callPermissionRequestSchema>,
+  ): Promise<MessageView> {
+    return this.calls.requestPermission(actor, id, body.clientId);
   }
 }

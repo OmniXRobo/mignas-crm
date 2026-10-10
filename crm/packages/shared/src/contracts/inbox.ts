@@ -386,6 +386,9 @@ export const callSdpSchema = z.object({ sdp: z.string().min(10).max(20_000) });
 
 export const startCallSchema = callSdpSchema.extend({ clientId: z.uuid() });
 
+/** Asks the customer to allow WhatsApp calls from this number. */
+export const callPermissionRequestSchema = z.object({ clientId: z.uuid() });
+
 export const callingSettingSchema = z.object({ enabled: z.boolean() });
 
 // ───────────── Live updates ─────────────

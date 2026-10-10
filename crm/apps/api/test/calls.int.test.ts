@@ -38,6 +38,7 @@ let visaExec: Agent;
 let accountId = '';
 const actions: Record<string, unknown>[] = [];
 const settings: Record<string, unknown>[] = [];
+const sent: Record<string, unknown>[] = [];
 let callSeq = 0;
 
 function startGraph(): Promise<string> {
@@ -73,6 +74,15 @@ function startGraph(): Promise<string> {
       if (req.method === 'POST' && url === `/v25.0/${PHONE_ID}/settings`) {
         settings.push(JSON.parse(raw) as Record<string, unknown>);
         send(200, { success: true });
+        return;
+      }
+      if (req.method === 'POST' && url === `/v25.0/${PHONE_ID}/messages`) {
+        const body = JSON.parse(raw) as Record<string, unknown>;
+        sent.push(body);
+        send(200, {
+          messaging_product: 'whatsapp',
+          messages: [{ id: `wamid.SENT${String(sent.length)}` }],
+        });
         return;
       }
       if (req.method === 'POST' && url === `/v25.0/${PHONE_ID}/calls`) {
@@ -462,6 +472,53 @@ describe('WhatsApp calls', () => {
     expect(placed.error).toContain('call permission');
     const m = await lastMessage(exec1, chat);
     expect(m?.content).toMatchObject({ kind: 'call', direction: 'outbound', outcome: 'failed' });
+  });
+
+  it('asks the customer to allow calls, and files their answer in the chat', async () => {
+    const chat = await chatOf(NO_PERMISSION);
+    const asked = (
+      await exec1
+        .post(`/api/v1/inbox/conversations/${chat}/call-permission`)
+        .send({ clientId: randomUUID() })
+        .expect(200)
+    ).body as { status: string; content: unknown };
+    expect(asked.status).toBe('sent');
+    expect(sent.at(-1)).toMatchObject({
+      messaging_product: 'whatsapp',
+      to: NO_PERMISSION,
+      type: 'interactive',
+      interactive: {
+        type: 'call_permission_request',
+        action: { name: 'call_permission_request' },
+        body: { text: expect.any(String) as string },
+      },
+    });
+    await visaExec
+      .post(`/api/v1/inbox/conversations/${chat}/call-permission`)
+      .send({ clientId: randomUUID() })
+      .expect(404);
+
+    await webhook('messages', {
+      ...contact(NO_PERMISSION, 'No Permission'),
+      messages: [
+        {
+          from: NO_PERMISSION,
+          id: 'wamid.CALL-PERM',
+          timestamp: now(),
+          type: 'interactive',
+          interactive: {
+            type: 'call_permission_reply',
+            call_permission_reply: { response: 'accept', is_permanent: false },
+          },
+        },
+      ],
+    });
+    const m = await lastMessage(exec1, chat);
+    expect(m?.content).toEqual({
+      kind: 'reply',
+      title: 'Allowed calls',
+      id: 'call_permission:accept',
+    });
   });
 
   it('with calling switched off, no call can be placed', async () => {

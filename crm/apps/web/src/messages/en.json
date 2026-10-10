@@ -594,7 +594,12 @@
     "micDenied": "Allow the microphone for this site to take calls (the lock icon next to the address).",
     "noMic": "No microphone found. Plug in a headset and try again.",
     "failed": "The call did not connect.",
-    "notConnected": "The call did not connect: {reason}"
+    "notConnected": "The call did not connect: {reason}",
+    "noPermissionTitle": "{name} has not allowed calls yet",
+    "noPermissionHelp": "WhatsApp only lets you call a customer after they agree. Send them a message with an \"Allow calls\" button. When they tap it, call again.",
+    "askPermission": "Ask to allow calls",
+    "notNow": "Not now",
+    "permissionSent": "Request sent. You can call once they tap Allow."
   },
   "alerts": {
     "card": "Chat alerts",

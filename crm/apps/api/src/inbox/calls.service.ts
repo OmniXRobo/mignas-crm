@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type Prisma, recordAssignment } from '@flydesk/db';
 import { recordCallMessage, RING_WINDOW_MS } from '@flydesk/inbox';
-import type { CallConfig, CallView } from '@flydesk/shared';
+import type { CallConfig, CallView, MessageView } from '@flydesk/shared';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
@@ -12,6 +12,7 @@ import { GraphClient } from '../whatsapp/graph.client.js';
 import { InboxService } from './inbox.service.js';
 
 const TOKEN_CONTEXT = 'channel_account.access_token';
+const CALL_PERMISSION_TEXT = 'We would like to call you on WhatsApp. Tap below to allow our calls.';
 
 type CallRow = Prisma.CallGetPayload<{
   include: { conversation: { include: { contact: { include: { identities: true } } } } };
@@ -195,6 +196,29 @@ export class CallsService {
         where: { id: row.id },
         data: { error: res.error.message },
       });
+  }
+
+  /**
+   * Sends the customer WhatsApp's "allow calls" request. Once they tap Allow, `start` can ring them.
+   * Only inside the 24-hour window, and WhatsApp limits how often one customer can be asked.
+   */
+  async requestPermission(
+    actor: StaffActor,
+    conversationId: string,
+    clientId: string,
+  ): Promise<MessageView> {
+    const conversation = await this.inbox.load(actor, conversationId);
+    if (!conversation.channelAccount.callingEnabled)
+      throw Problem.conflict('Calling is switched off for this WhatsApp number.');
+    return this.inbox.send(actor, conversationId, clientId, undefined, {
+      type: 'interactive',
+      content: { kind: 'text', body: CALL_PERMISSION_TEXT },
+      payload: () => ({
+        type: 'call_permission_request',
+        action: { name: 'call_permission_request' },
+        body: { text: CALL_PERMISSION_TEXT },
+      }),
+    });
   }
 
   /**

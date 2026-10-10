@@ -95,6 +95,18 @@ export function normalizeWaMessage(m: WaMessage): NormalizedMessage {
   if (m.type === 'interactive' && m.interactive) {
     const r = m.interactive.button_reply ?? m.interactive.list_reply;
     if (r) return { ...base, content: { kind: 'reply', title: r.title, id: r.id } };
+    const call = m.interactive.call_permission_reply;
+    if (call) {
+      const allowed = call.response === 'accept';
+      return {
+        ...base,
+        content: {
+          kind: 'reply',
+          title: allowed ? 'Allowed calls' : 'Did not allow calls',
+          id: allowed ? 'call_permission:accept' : 'call_permission:reject',
+        },
+      };
+    }
   }
 
   if (m.type === 'button' && m.button) {

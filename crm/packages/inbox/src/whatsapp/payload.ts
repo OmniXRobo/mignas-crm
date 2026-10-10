@@ -49,6 +49,8 @@ export const waMessageSchema = z.looseObject({
       type: z.string(),
       button_reply: z.looseObject({ id: z.string(), title: z.string() }).optional(),
       list_reply: z.looseObject({ id: z.string(), title: z.string() }).optional(),
+      /** The customer's answer to our request to call them. */
+      call_permission_reply: z.looseObject({ response: z.string() }).optional(),
     })
     .optional(),
   button: z.looseObject({ payload: z.string().optional(), text: z.string() }).optional(),

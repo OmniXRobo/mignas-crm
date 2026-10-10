@@ -18,6 +18,8 @@ import { usePoll } from '@/lib/live';
 import { api } from '@/lib/api';
 import { useMe } from '@/lib/me';
 import { useToast } from '../toast';
+import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
 import { cn } from '../ui/cn';
 import { formatDuration } from './bubble';
 import { Avatar } from './chat-list';
@@ -26,6 +28,8 @@ import { Avatar } from './chat-list';
 const RING_POLL_MS = 2500;
 const LIVE_POLL_MS = 2000;
 const ENDED = new Set(['completed', 'missed', 'rejected', 'failed']);
+/** Meta refuses our call until the customer allows calls from this number (error 138006). */
+const NO_PERMISSION = /call permission/i;
 
 interface Session {
   call: CallView;
@@ -57,6 +61,7 @@ export function CallCenter({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [placing, setPlacing] = useState(false);
   const [answering, setAnswering] = useState<string | null>(null);
+  const [askFor, setAskFor] = useState<ConversationDetail | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
 
   // A ring must show at once; live updates do that, polling is the safety net.
@@ -164,7 +169,8 @@ export function CallCenter({ children }: { children: ReactNode }) {
         });
         if (call.status === 'failed') {
           cleanup({ call, ...parts, muted: false });
-          toast(t('notConnected', { reason: call.error ?? '' }), 'danger');
+          if (NO_PERMISSION.test(call.error ?? '')) setAskFor(c);
+          else toast(t('notConnected', { reason: call.error ?? '' }), 'danger');
           void qc.invalidateQueries({ queryKey: ['inbox'] });
           return;
         }
@@ -244,6 +250,14 @@ export function CallCenter({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ start, busy: Boolean(session) || placing }}>
       {children}
       <audio ref={audio} autoPlay className="hidden" />
+      {askFor ? (
+        <AskPermission
+          c={askFor}
+          onClose={() => {
+            setAskFor(null);
+          }}
+        />
+      ) : null}
       {ringing ? (
         <CallCard call={ringing} title={t('incoming')}>
           <RoundButton label={t('decline')} tone="danger" onClick={() => void decline(ringing)}>
@@ -421,4 +435,46 @@ function useRingtone(on: boolean) {
       void ctx.close();
     };
   }, [on]);
+}
+
+/** Offers to send the customer WhatsApp's "allow calls" request after Meta refused our call. */
+function AskPermission({ c, onClose }: { c: ConversationDetail; onClose: () => void }) {
+  const t = useTranslations('calls');
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      await api(`/inbox/conversations/${c.id}/call-permission`, {
+        body: { clientId: crypto.randomUUID() },
+      });
+      toast(t('permissionSent'));
+      void qc.invalidateQueries({ queryKey: ['inbox'] });
+      onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : t('failed'), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={t('noPermissionTitle', { name: c.contact.displayName })}
+      description={t('noPermissionHelp')}
+    >
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>
+          {t('notNow')}
+        </Button>
+        <Button busy={busy} onClick={() => void send()}>
+          {t('askPermission')}
+        </Button>
+      </div>
+    </Dialog>
+  );
 }

@@ -91,6 +91,17 @@ describe('normalizing WhatsApp messages', () => {
         }),
       ).content,
     ).toEqual({ kind: 'reply', title: 'UK visa', id: 'uk' });
+    expect(
+      normalizeWaMessage(
+        msg({
+          type: 'interactive',
+          interactive: {
+            type: 'call_permission_reply',
+            call_permission_reply: { response: 'accept', is_permanent: false },
+          },
+        }),
+      ).content,
+    ).toEqual({ kind: 'reply', title: 'Allowed calls', id: 'call_permission:accept' });
   });
 
   it('unknown and unsupported types stay visible instead of being dropped', () => {
