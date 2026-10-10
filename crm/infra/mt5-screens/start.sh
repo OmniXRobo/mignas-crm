@@ -22,9 +22,12 @@ INI="$APP/omnix-start.ini"
   printf '[Common]\r\nLogin=%s\r\nServer=%s\r\n' "${MT5_LOGIN:-}" "${MT5_SERVER:-}"
   [ -n "${MT5_PASSWORD:-}" ] && printf 'Password=%s\r\n' "$MT5_PASSWORD"
   printf 'NewsEnable=0\r\n'
-  # Owner's rule (2026-10-10): screens on our server only SHOW. Algo Trading starts switched off,
-  # so an EA attached here can draw its dashboard but can never send an order, whatever password.
-  printf '[Experts]\r\nAllowLiveTrading=0\r\nEnabled=0\r\nAllowDllImport=0\r\n'
+  # Owner's rule (2026-10-10): on a REAL account the screen only shows: Algo Trading starts off, so
+  # an attached EA draws its dashboard but never sends an order. Only a DEMO account (server name
+  # contains "demo") with the master password may let the EA trade. Anything else counts as real.
+  algo=0
+  if [ "${PASSWORD_KIND:-investor}" = master ] && printf '%s' "${MT5_SERVER:-}" | grep -qi demo; then algo=1; fi
+  printf '[Experts]\r\nAllowLiveTrading=%s\r\nEnabled=%s\r\nAllowDllImport=0\r\n' "$algo" "$algo"
   # Open the gold M1 chart on the first start only; MT5 keeps its charts in /data after that.
   [ -f /data/.omnix-layout ] || printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
 } > "$INI"
@@ -35,9 +38,9 @@ wine terminal64.exe /portable "/config:omnix-start.ini" >/dev/null 2>&1 &
 # The password only has to exist until MT5 has read it.
 ( sleep 90; [ -f "$INI" ] && sed -i '/^Password=/d' "$INI" ) &
 # Layout once MT5 is up, first start only (MT5 remembers it in /data): hide the Navigator
-# (Ctrl+N); every start, fill the screen with the gold chart (Alt+R). With the master password the EA runs here and
-# the chart goes full screen (F11) on every start; with the investor password Market Watch and the
-# Toolbox stay visible.
+# (Ctrl+N); every start, fill the screen with the gold chart (Alt+R). With the master password the
+# chart goes full screen (F11) so the EA dashboard fills it (the EA trades only on a demo account,
+# see [Experts] above); with the investor password Market Watch and the Toolbox stay visible.
 ( for i in $(seq 1 120); do wid=$(xdotool search --onlyvisible --class terminal64 2>/dev/null | head -1); [ -n "$wid" ] && break; sleep 2; done
   sleep 40
   # No window manager here: size the terminal to the whole screen ourselves (again a little later,

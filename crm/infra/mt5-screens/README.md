@@ -7,8 +7,9 @@ twice a second and the CRM API serves the latest picture to signed-in clients
 
 The Founder manages the accounts in CRM > EAs > Settings > Live trading feeds (add, change,
 delete; investor password = view only, master password = the EA can show its dashboard on the
-full-screen chart). Screens never trade: every start switches Algo Trading off (owner's rule,
-2026-10-10). Nothing else is configured by hand.
+full-screen chart). Real accounts never trade: every start switches Algo Trading off. Only a demo
+account (server name contains "demo") with the master password starts with Algo Trading on, so
+its EA may trade (owner's rule, 2026-10-10). Nothing else is configured by hand.
 
 | File                         | Role                                                                                                                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
