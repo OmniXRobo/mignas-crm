@@ -18,15 +18,21 @@
     '{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;}' +
     'input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;}' +
     'body{overscroll-behavior-y:none;}' +
-    // Full screen: the live frame covers the whole phone, the MT5 picture fills the height, and
-    // the figures under it scroll.
+    // Full screen: the live frame covers the whole phone like a cinema player. The MT5 picture
+    // fills the screen, the title row floats over it and fades away (a tap brings it back), and
+    // the figures under the picture scroll.
     '.omx-full{position:fixed!important;inset:0!important;z-index:2147483000!important;margin:0!important;' +
-    'border-radius:0!important;padding:2px!important;overflow-y:auto!important;overscroll-behavior:contain;' +
-    '-webkit-overflow-scrolling:touch;background-color:#000!important;}' +
+    'border-radius:0!important;padding:0!important;overflow-y:auto!important;overscroll-behavior:contain;' +
+    'animation:none!important;background:#000!important;box-shadow:none!important;}' +
     '.omx-full::before{display:none!important;}' +
-    '.omx-full>.px-screen{min-height:100%;border-radius:0!important;gap:.5rem!important;padding:.5rem .75rem!important;}' +
-    '.omx-full>.px-screen>.bg-black{flex:none!important;aspect-ratio:auto!important;height:calc(100dvh - 3.75rem)!important;' +
-    'border-radius:.5rem!important;}' +
+    '.omx-full>.px-screen{min-height:100%;border-radius:0!important;gap:.75rem!important;padding:0 0 1rem!important;}' +
+    '.omx-full>.px-screen>*:not(.bg-black):not(.px-tape){margin-inline:.75rem;}' +
+    '.omx-full>.px-screen>.bg-black{flex:none!important;aspect-ratio:auto!important;height:100dvh!important;' +
+    'border:0!important;border-radius:0!important;box-shadow:none!important;}' +
+    '.omx-full>.px-screen>.relative.flex.flex-wrap{position:absolute!important;top:0;left:0;right:0;z-index:5;margin:0!important;' +
+    'padding:.6rem max(.9rem,env(safe-area-inset-right)) 1.6rem max(.9rem,env(safe-area-inset-left));' +
+    'background:linear-gradient(rgba(0,0,0,.78),rgba(0,0,0,0));transition:opacity .35s ease;}' +
+    '.omx-full.omx-calm>.px-screen>.relative.flex.flex-wrap{opacity:0;pointer-events:none;}' +
     '.omx-full h3{font-size:1rem!important;}' +
     'html.omx-lock,html.omx-lock body{overflow:hidden!important;}';
   var style = document.createElement('style');
@@ -61,11 +67,24 @@
   // bars hide, the phone turns sideways and the screen stays on. The portal sees the usual
   // document.fullscreenElement and fullscreenchange, so its own button label follows.
   var fullEl = null;
+  var calmTimer = 0;
+  function calmSoon() {
+    if (!fullEl) return;
+    fullEl.classList.remove('omx-calm');
+    clearTimeout(calmTimer);
+    calmTimer = setTimeout(function () { if (fullEl) fullEl.classList.add('omx-calm'); }, 3000);
+  }
+  document.addEventListener('pointerdown', function (e) { if (fullEl && fullEl.contains(e.target)) calmSoon(); }, true);
   function setFull(el) {
     if (fullEl === el) return Promise.resolve();
-    if (fullEl) fullEl.classList.remove('omx-full');
+    if (fullEl) fullEl.classList.remove('omx-full', 'omx-calm');
+    clearTimeout(calmTimer);
     fullEl = el;
-    if (el) el.classList.add('omx-full');
+    if (el) {
+      el.classList.add('omx-full');
+      el.scrollTop = 0;
+      calmSoon();
+    }
     document.documentElement.classList.toggle('omx-lock', !!el);
     try { N.fullScreen(!!el); } catch (e) {}
     if (!el) current = ''; // repaint the system bars on the way out
