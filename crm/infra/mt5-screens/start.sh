@@ -13,6 +13,9 @@ if [ ! -f "$APP/terminal64.exe" ]; then
   mkdir -p /data && cp -a "/wine/drive_c/Program Files/MetaTrader 5" /data/
   # Start with no demo charts: only the chart for SYMBOL (opened below) is shown.
   rm -f "$APP"/Profiles/Charts/Default/chart*.chr "$APP"/MQL5/Profiles/Charts/Default/chart*.chr 2>/dev/null
+  # Broker servers already found on this MT5 server (shared by all screens), so the login works
+  # without searching for the company first.
+  [ -f /shared/servers.dat ] && mkdir -p "$APP/Config" && cp /shared/servers.dat "$APP/Config/servers.dat"
 fi
 INI="$APP/omnix-start.ini"
 {

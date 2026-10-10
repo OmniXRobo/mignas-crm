@@ -83,7 +83,7 @@ def start(s):
             "--memory", "1500m", "--cpus", "1.5",
             "--label", "omnix.screen=1", "--label", f"omnix.feed={s['id']}",
             "--label", f"omnix.version={s['version']}", "--label", f"omnix.volume={volume_for(s)}",
-            "-v", f"{volume_for(s)}:/data",
+            "-v", f"{volume_for(s)}:/data", "-v", "/opt/omnix-mt5/shared:/shared:ro",
             "-p", f"127.0.0.1:461{s['slot']}0:6080",
             "--env-file", path,
             IMAGE,
