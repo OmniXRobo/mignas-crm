@@ -22,6 +22,9 @@ INI="$APP/omnix-start.ini"
   printf '[Common]\r\nLogin=%s\r\nServer=%s\r\n' "${MT5_LOGIN:-}" "${MT5_SERVER:-}"
   [ -n "${MT5_PASSWORD:-}" ] && printf 'Password=%s\r\n' "$MT5_PASSWORD"
   printf 'NewsEnable=0\r\n'
+  # Owner's rule (2026-10-10): screens on our server only SHOW. Algo Trading starts switched off,
+  # so an EA attached here can draw its dashboard but can never send an order, whatever password.
+  printf '[Experts]\r\nAllowLiveTrading=0\r\nEnabled=0\r\nAllowDllImport=0\r\n'
   # Open the gold M1 chart on the first start only; MT5 keeps its charts in /data after that.
   [ -f /data/.omnix-layout ] || printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
 } > "$INI"
