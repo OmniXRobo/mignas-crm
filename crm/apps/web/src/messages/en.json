@@ -716,6 +716,20 @@
     "intro": "Your EA licences, MT5 accounts and our live trading, all in one place.",
     "explore": "Explore the EA store"
   },
+  "portalApp": {
+    "title": "App download for Android",
+    "intro": "Your portal, live trading and alerts on your phone.",
+    "download": "Download for Android",
+    "fileInfo": "Version {version} · {size} MB · free",
+    "howTitle": "How to install (2 minutes)",
+    "step1": "On your Android phone, tap the “Download for Android” button above.",
+    "step2": "If the phone asks “Download anyway?”, tap “Download”.",
+    "step3": "When it finishes, tap “Open” (or open the file from your phone’s “Downloads”).",
+    "step4": "If the phone says it can’t install apps from this source, tap “Settings”, switch on “Allow from this source”, then go back.",
+    "step5": "Tap “Install”. If Google Play Protect shows a warning, tap “More details”, then “Install anyway”.",
+    "step6": "Open the app and sign in with the same email and password you use here.",
+    "computer": "On a computer? Open this page on your Android phone to download the app."
+  },
   "live": {
     "title": "Our live trading",
     "none": "Live trading will appear here soon.",

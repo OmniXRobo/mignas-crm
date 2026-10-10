@@ -59,6 +59,14 @@ java -jar apksigner.jar verify --verbose OmniX-Global-Ai-<version>.apk
 
 Raise `versionCode` and `versionName` in `android/app/build.gradle` for each new APK.
 
+## Offering it to clients
+
+Clients download the app from the "App download for Android" card on the portal home page (hidden
+inside the app and on iPhones). To publish a new signed version, copy it over
+`crm/apps/web/public/downloads/android-app.apk` and update `version` and `sizeMb` in
+`crm/apps/web/src/components/portal/portal-app-download.tsx`; it reaches clients with the next
+server deploy.
+
 ## Icons
 
 `npm run assets` rebuilds the icon, intro logo, notification picture and offline logo from

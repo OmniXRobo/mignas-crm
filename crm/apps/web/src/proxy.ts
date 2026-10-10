@@ -5,7 +5,7 @@ import { type NextRequest, NextResponse } from 'next/server';
  * - soft.omnixglobalai.com: staff (L0–L3), every route except /portal.
  * - user.omnixglobalai.com: clients (L4), whose paths are rewritten under /portal.
  * The staff host never serves /portal, and the portal host can only reach /portal pages.
- * /privacy (the privacy policy) is the same on both hosts.
+ * /privacy (the privacy policy) and /downloads (the Android app) are the same on both hosts.
  */
 const PORTAL_HOST = (process.env.PORTAL_HOST ?? 'my.localhost').toLowerCase();
 
@@ -27,6 +27,6 @@ export function proxy(req: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    '/((?!api/|_next/|brand/|icons/|icon.png|apple-icon.png|manifest.webmanifest|favicon.ico).*)',
+    '/((?!api/|_next/|brand/|icons/|downloads/|icon.png|apple-icon.png|manifest.webmanifest|favicon.ico).*)',
   ],
 };
