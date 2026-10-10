@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
   ExternalLink,
+  Gift,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -25,6 +26,7 @@ import { ThemeToggle } from '../theme-toggle';
 import { cn } from '../ui/cn';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
+import { Icon3D, type Tone3D } from './icon-3d';
 
 export interface PortalMe {
   id: string;
@@ -44,14 +46,15 @@ interface Item {
   href: string;
   label: 'dashboard' | 'store' | 'licences' | 'accounts' | 'orders';
   icon: LucideIcon;
+  tone: Tone3D;
 }
 
 const ITEMS: Item[] = [
-  { href: '/', label: 'dashboard', icon: LayoutDashboard },
-  { href: '/store', label: 'store', icon: Bot },
-  { href: '/licences', label: 'licences', icon: KeyRound },
-  { href: '/accounts', label: 'accounts', icon: ServerCog },
-  { href: '/orders', label: 'orders', icon: Receipt },
+  { href: '/', label: 'dashboard', icon: LayoutDashboard, tone: 'emerald' },
+  { href: '/store', label: 'store', icon: Bot, tone: 'blue' },
+  { href: '/licences', label: 'licences', icon: KeyRound, tone: 'gold' },
+  { href: '/accounts', label: 'accounts', icon: ServerCog, tone: 'violet' },
+  { href: '/orders', label: 'orders', icon: Receipt, tone: 'pink' },
 ];
 
 /** One broker's IB sign-up link, prominent everywhere in the portal (item 5). */
@@ -63,12 +66,13 @@ export function IbButton({ ib, compact = false }: { ib: IbBroker; compact?: bool
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        'flex items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-accent-fg shadow-sm',
-        compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2.5 text-sm',
+        'flex items-center gap-3 rounded-xl bg-accent text-start leading-snug font-semibold text-accent-fg shadow-sm',
+        compact ? 'px-3 py-1.5 text-xs' : 'px-3 py-2.5 text-sm',
       )}
     >
-      {t('openIb', { broker: ib.broker })}
-      <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden />
+      {compact ? null : <Icon3D icon={Gift} tone="pink" size="sm" />}
+      <span className="min-w-0 flex-1">{t('openIb', { broker: ib.broker })}</span>
+      <ExternalLink className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
     </a>
   );
 }
@@ -159,7 +163,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             !active(n.href) && 'text-rail-fg',
           )}
         >
-          <n.icon className="size-5 shrink-0" aria-hidden />
+          <Icon3D icon={n.icon} tone={n.tone} size="sm" />
           {t(n.label)}
         </Link>
       ))}
@@ -175,7 +179,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
         onClick={() => void signOut()}
         className="px-nav-link mt-auto flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-rail-fg"
       >
-        <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+        <span className="grid size-8 place-items-center">
+          <LogOut className="size-5 rtl:-scale-x-100" aria-hidden />
+        </span>
         {tc('signOut')}
       </button>
     </nav>
@@ -190,7 +196,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         {tc('skipToContent')}
       </a>
       <div className="flex min-h-dvh">
-        <aside className="px-side sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-5 border-e p-4 md:flex">
+        <aside className="px-side sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-5 overflow-y-auto border-e p-4 md:flex">
           <Link
             href="/"
             className="px-orbit mx-auto grid w-28 place-items-center transition-transform hover:scale-105"
@@ -286,9 +292,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             aria-current={active(n.href) ? 'page' : undefined}
             className="px-tab flex min-w-0 flex-col items-center gap-1 px-1 pt-2 pb-2 text-[0.65rem] font-medium text-muted"
           >
-            <span className="px-tab-icon grid h-8 w-11 place-items-center rounded-full">
-              <n.icon className="size-5" aria-hidden />
-            </span>
+            <Icon3D icon={n.icon} tone={n.tone} size="sm" />
             <span className="w-full truncate text-center">{t(n.label)}</span>
           </Link>
         ))}

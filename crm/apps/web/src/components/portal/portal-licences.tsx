@@ -2,13 +2,14 @@
 
 import type { LicenceView, ProductView } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileText } from 'lucide-react';
+import { Download, FileText, KeyRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useDates } from '@/lib/format';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { CopyButton } from './portal-checkout';
+import { Icon3D } from './icon-3d';
 import { portalApi, QueryState } from './portal-shell';
 import { fileUrl } from './portal-store';
 
@@ -32,7 +33,10 @@ export function PortalLicences() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-2xl font-semibold">{t('title')}</h1>
+        <h1 className="flex items-center gap-3 text-2xl font-semibold">
+          <Icon3D icon={KeyRound} tone="gold" size="sm" />
+          <span>{t('title')}</span>
+        </h1>
         <p className="text-sm text-muted">{t('help')}</p>
       </div>
       <QueryState
@@ -55,8 +59,9 @@ export function PortalLicences() {
           {licences.data?.map((l) => {
             const p = byId.get(l.product.id);
             const files =
-              p?.files.filter((f) => f.kind === 'guide' || f.kind === 'preset' || f.kind === 'ea') ??
-              [];
+              p?.files.filter(
+                (f) => f.kind === 'guide' || f.kind === 'preset' || f.kind === 'ea',
+              ) ?? [];
             return (
               <Card key={l.id} className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">

@@ -2,7 +2,7 @@
 
 import { NETWORK_LABELS, type OrderView, type PaymentView, type WalletView } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Loader2, Wallet } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,6 +18,7 @@ import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
 import { Field, Input } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
+import { Icon3D } from './icon-3d';
 import { portalApi, QueryState } from './portal-shell';
 
 export function CopyButton({ value, label }: { value: string; label: string }) {
@@ -178,7 +179,10 @@ export function PortalCheckout({ orderId }: { orderId: string }) {
         {o ? (
           <>
             <div>
-              <h1 className="text-2xl font-semibold">{t('title')}</h1>
+              <h1 className="flex items-center gap-3 text-2xl font-semibold">
+                <Icon3D icon={Wallet} tone="emerald" size="sm" />
+                <span>{t('title')}</span>
+              </h1>
               <p className="text-sm text-muted">
                 {o.product.name} ({o.product.model}) · {ts(`period.${o.period}`)} ·{' '}
                 <strong className="text-text">{money(o.amountMinor, o.currency)}</strong>

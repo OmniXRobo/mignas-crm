@@ -502,10 +502,12 @@
 .px-tab[aria-current='page'] {
   color: var(--fd-text);
 }
-.px-tab[aria-current='page'] .px-tab-icon {
-  color: #fff;
-  background: linear-gradient(135deg, #059669, #0ea5e9);
-  box-shadow: 0 0 18px -2px rgb(16 185 129 / 0.8);
+.px-tab:not([aria-current='page']) .px-orb {
+  filter: saturate(0.55) brightness(0.95);
+  opacity: 0.85;
+}
+.px-tab[aria-current='page'] .px-orb {
+  transform: perspective(240px) translateY(-3px) scale(1.08);
 }
 
 .px-drawer {
@@ -692,13 +694,53 @@
 }
 
 /* Floating icon orbs on the stat tiles. */
+/*
+ * Small 3D icons: a glossy tile lit from the top left, with a thick bottom edge,
+ * a gloss highlight and a soft coloured shadow. The icon inside casts its own shadow.
+ */
 .px-orb {
+  position: relative;
   display: grid;
   place-items: center;
-  border-radius: 1rem;
+  border-radius: 30%;
   color: #fff;
-  background: linear-gradient(135deg, var(--c1, #059669), var(--c2, #0ea5e9));
-  box-shadow: 0 8px 24px -8px var(--c1, #059669);
+  background:
+    radial-gradient(110% 80% at 28% 12%, rgb(255 255 255 / 0.55), transparent 48%),
+    linear-gradient(150deg, var(--c1, #059669), var(--c2, #0ea5e9));
+  box-shadow:
+    inset 0 2px 2px rgb(255 255 255 / 0.55),
+    inset 0 -5px 8px rgb(0 0 0 / 0.28),
+    0 3px 0 color-mix(in srgb, var(--c2, #0ea5e9) 55%, #000),
+    0 10px 20px -6px var(--c1, #059669);
+  transform: perspective(240px) rotateX(12deg) rotateY(-8deg);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.px-orb::after {
+  /* The gloss on top. */
+  content: '';
+  position: absolute;
+  inset: 6% 14% 52%;
+  border-radius: 9999px;
+  background: linear-gradient(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0));
+  pointer-events: none;
+}
+.px-orb svg {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 2px 1px rgb(0 0 0 / 0.35));
+}
+:is(a, button, li, .px-lift):hover > .px-orb,
+:is(a, button):hover .px-orb,
+.px-orb:hover {
+  transform: perspective(240px) rotateX(0deg) rotateY(0deg) translateY(-2px) scale(1.06);
+}
+.px-orb-sm {
+  border-radius: 28%;
+  box-shadow:
+    inset 0 1.5px 1.5px rgb(255 255 255 / 0.55),
+    inset 0 -3px 5px rgb(0 0 0 / 0.25),
+    0 2px 0 color-mix(in srgb, var(--c2, #0ea5e9) 55%, #000),
+    0 6px 12px -4px var(--c1, #059669);
 }
 .px-bob {
   animation: px-float 4.5s ease-in-out infinite;

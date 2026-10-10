@@ -2,7 +2,7 @@
 
 import type { ProductView, TradingAccountView } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Server } from 'lucide-react';
+import { Plus, Server, ServerCog } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type SyntheticEvent, useState } from 'react';
 import { ApiError } from '@/lib/api';
@@ -14,6 +14,7 @@ import { Dialog } from '../ui/dialog';
 import { Field, Input, Select } from '../ui/field';
 import { PasswordInput } from '../ui/password-input';
 import { ProblemNote } from '../ui/problem';
+import { Icon3D } from './icon-3d';
 import { IbButton, portalApi, QueryState, useIb } from './portal-shell';
 
 const SETUP_TONE = {
@@ -296,7 +297,10 @@ export function PortalAccounts() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{t('title')}</h1>
+          <h1 className="flex items-center gap-3 text-2xl font-semibold">
+            <Icon3D icon={ServerCog} tone="violet" size="sm" />
+            <span>{t('title')}</span>
+          </h1>
           <p className="max-w-2xl text-sm text-muted">{t('help')}</p>
         </div>
         <Button

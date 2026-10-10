@@ -2,12 +2,14 @@
 
 import type { OrderView } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
+import { Receipt } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useDates } from '@/lib/format';
 import { useMoney } from '@/lib/money';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
+import { Icon3D } from './icon-3d';
 import { portalApi, QueryState } from './portal-shell';
 
 const TONE = {
@@ -30,7 +32,10 @@ export function PortalOrders() {
   });
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-semibold">{t('title')}</h1>
+      <h1 className="flex items-center gap-3 text-2xl font-semibold">
+        <Icon3D icon={Receipt} tone="pink" size="sm" />
+        <span>{t('title')}</span>
+      </h1>
       <QueryState
         query={orders}
         empty={orders.data?.length === 0 ? <p className="text-muted">{t('empty')}</p> : undefined}

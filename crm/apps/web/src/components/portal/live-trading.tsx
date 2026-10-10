@@ -6,6 +6,7 @@ import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDates } from '@/lib/format';
 import { cn } from '../ui/cn';
+import { Icon3D } from './icon-3d';
 import { portalApi, QueryState } from './portal-shell';
 
 interface Snapshot {
@@ -450,6 +451,43 @@ function LiveScreen({ feed }: { feed: Feed }) {
   );
 }
 
+/** The big screen before any account reports: same frame, waiting for the first signal. */
+function StandbyScreen({ text, label }: { text: string; label: string }) {
+  return (
+    <div className="px-live">
+      <div className="px-screen flex min-h-56 flex-col items-center justify-center gap-4 p-6 text-center sm:min-h-72">
+        <div className="px-screen-grid" aria-hidden />
+        <span className="px-corner tl" aria-hidden />
+        <span className="px-corner tr" aria-hidden />
+        <span className="px-corner bl" aria-hidden />
+        <span className="px-corner br" aria-hidden />
+        <svg
+          viewBox="0 0 600 80"
+          preserveAspectRatio="none"
+          className="absolute inset-x-0 bottom-6 h-16 w-full opacity-40"
+          aria-hidden
+        >
+          <path
+            d="M0,60 C60,60 80,20 140,30 S240,70 300,40 S420,10 480,30 S560,50 600,20"
+            pathLength={1}
+            className="px-chart-line"
+            stroke="#22d3ee"
+            strokeWidth="2"
+            fill="none"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <Icon3D icon={Activity} tone="red" size="lg" bob />
+        <span className="px-live-chip off relative inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold tracking-[0.2em] uppercase">
+          <span className="px-beacon off" aria-hidden />
+          {label}
+        </span>
+        <p className="relative max-w-sm text-sm text-muted">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** Our own MT5 accounts, live (item 18). Refreshes every 5 seconds while the page is open. */
 export function LiveTrading() {
   const t = useTranslations('live');
@@ -473,7 +511,9 @@ export function LiveTrading() {
       <QueryState
         query={feeds}
         empty={
-          feeds.data?.length === 0 ? <p className="text-sm text-muted">{t('none')}</p> : undefined
+          feeds.data?.length === 0 ? (
+            <StandbyScreen text={t('none')} label={t('offline')} />
+          ) : undefined
         }
       >
         <div className="flex flex-col gap-6">
