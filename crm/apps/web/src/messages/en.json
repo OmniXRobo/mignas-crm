@@ -1084,7 +1084,7 @@
     "mt5ServerHint": "Exactly as shown in MT5, e.g. MEXAtlantic-Real.",
     "mt5Kind": "Password type",
     "mt5Investor": "Investor password (view only, cannot trade)",
-    "mt5Master": "Master password (the EA trades on this screen)",
+    "mt5Master": "Master password (the EA's dashboard shows; trading stays off)",
     "mt5Password": "Password",
     "mt5PasswordKeep": "Leave empty to keep the saved password.",
     "mt5Symbol": "Chart symbol",

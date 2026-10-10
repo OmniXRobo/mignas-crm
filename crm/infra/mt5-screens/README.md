@@ -6,15 +6,16 @@ twice a second and the CRM API serves the latest picture to signed-in clients
 (`GET /api/v1/portal/store/live/:id/frame`).
 
 The Founder manages the accounts in CRM > EAs > Settings > Live trading feeds (add, change,
-delete; investor password = view only, master password = the EA trades and the chart goes full
-screen). Nothing else is configured by hand.
+delete; investor password = view only, master password = the EA can show its dashboard on the
+full-screen chart). Screens never trade: every start switches Algo Trading off (owner's rule,
+2026-10-10). Nothing else is configured by hand.
 
-| File | Role |
-| ---- | ---- |
-| `Dockerfile` | `omnix-mt5` image: Ubuntu, WineHQ stable, MetaTrader 5 from MetaQuotes, Xvfb, x11vnc, noVNC, ffmpeg |
-| `start.sh` | One screen: logs MT5 in from env, lays out Market Watch + Toolbox + the M1 chart, serves `frame.jpg` on :8081 and noVNC on :6080 |
-| `agent.py` | Polls `GET /api/v1/agent/screens` every 15 s, starts/replaces/deletes `omnix-screen-<slot>` containers on the `omnix3_edge` network, reports `POST /api/v1/agent/screens/:id/status` |
-| `omnix-screen-agent.service` | systemd unit for the agent (`/opt/omnix-mt5/agent.py`) |
+| File                         | Role                                                                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Dockerfile`                 | `omnix-mt5` image: Ubuntu, WineHQ stable, MetaTrader 5 from MetaQuotes, Xvfb, x11vnc, noVNC, ffmpeg                                                                                  |
+| `start.sh`                   | One screen: logs MT5 in from env, lays out Market Watch + Toolbox + the M1 chart, serves `frame.jpg` on :8081 and noVNC on :6080                                                     |
+| `agent.py`                   | Polls `GET /api/v1/agent/screens` every 15 s, starts/replaces/deletes `omnix-screen-<slot>` containers on the `omnix3_edge` network, reports `POST /api/v1/agent/screens/:id/status` |
+| `omnix-screen-agent.service` | systemd unit for the agent (`/opt/omnix-mt5/agent.py`)                                                                                                                               |
 
 Server layout: `/opt/omnix-mt5/` holds these files and `agent.env` (`CRM_URL`, `AGENT_TOKEN`
 = an `omxa_` agent token, mode 0600). Build with `docker build -t omnix-mt5:latest .`.
