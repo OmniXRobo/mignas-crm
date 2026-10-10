@@ -27,6 +27,8 @@ jobs:
   apk:
     name: Build the APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release below
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,6 +66,21 @@ jobs:
           name: omnix-portal-unsigned
           path: mobile-portal/out/
           retention-days: 14
+      # A private draft release carries the unsigned APK to wherever it is signed (artifact
+      # downloads need a browser sign-in; release assets also work through the API). Only the
+      # newest build is kept.
+      - name: Hand the unsigned APK over as a draft release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --json tagName,isDraft,name \
+            -q '.[] | select(.isDraft and (.name | startswith("Client app build"))) | .tagName' |
+            while read -r tag; do gh release delete "$tag" --yes; done
+          short="${GITHUB_SHA::7}"
+          gh release create "client-app-$short" out/app-release-unsigned.apk out/apksigner.jar \
+            --draft --target "$GITHUB_SHA" --title "Client app build $short" \
+            --notes "Unsigned CI build of mobile-portal; sign it with the company key (mobile-portal/README.md)."
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: omnix-portal-test-apk
@@ -74,6 +91,8 @@ jobs:
     name: Open it on a phone emulator
     needs: apk
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # adds the screenshots to the draft release
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,3 +121,10 @@ jobs:
           name: omnix-portal-emulator-shots
           path: mobile-portal/shots/
           retention-days: 14
+      - name: Add the screenshots to the draft release
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -qr emulator-shots.zip shots
+          gh release upload "client-app-${GITHUB_SHA::7}" emulator-shots.zip --clobber
