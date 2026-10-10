@@ -17,6 +17,16 @@ if [ ! -f "$APP/terminal64.exe" ]; then
   # without searching for the company first.
   [ -f /shared/servers.dat ] && mkdir -p "$APP/Config" && cp /shared/servers.dat "$APP/Config/servers.dat"
 fi
+# One-time EA attach: /data/.omnix-attach holds the EA name (as in MQL5/Experts, no .ex5), then
+# optionally the chart symbol and a preset file in MQL5/Presets. The screen starts with only that
+# chart, the EA on it; MT5 then keeps the EA on the chart by itself on later starts.
+ATTACH=""; ASYM=""; ASET=""
+if [ -f /data/.omnix-attach ]; then
+  ATTACH=$(sed -n 1p /data/.omnix-attach | tr -d '\r\n')
+  ASYM=$(sed -n 2p /data/.omnix-attach | tr -d '\r\n')
+  ASET=$(sed -n 3p /data/.omnix-attach | tr -d '\r\n')
+  rm -f "$APP"/Profiles/Charts/Default/chart*.chr "$APP"/MQL5/Profiles/Charts/Default/chart*.chr
+fi
 INI="$APP/omnix-start.ini"
 {
   printf '[Common]\r\nLogin=%s\r\nServer=%s\r\n' "${MT5_LOGIN:-}" "${MT5_SERVER:-}"
@@ -29,14 +39,19 @@ INI="$APP/omnix-start.ini"
   if [ "${PASSWORD_KIND:-investor}" = master ] && printf '%s' "${MT5_SERVER:-}" | grep -qi demo; then algo=1; fi
   printf '[Experts]\r\nAllowLiveTrading=%s\r\nEnabled=%s\r\nAllowDllImport=0\r\n' "$algo" "$algo"
   # Open the gold M1 chart on the first start only; MT5 keeps its charts in /data after that.
-  [ -f /data/.omnix-layout ] || printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
+  if [ -n "$ATTACH" ]; then
+    printf '[StartUp]\r\nExpert=%s\r\nSymbol=%s\r\nPeriod=M1\r\n' "$ATTACH" "${ASYM:-${SYMBOL:-XAUUSD}}"
+    [ -n "$ASET" ] && printf 'ExpertParameters=%s\r\n' "$ASET"
+  elif [ ! -f /data/.omnix-layout ]; then
+    printf '[StartUp]\r\nSymbol=%s\r\nPeriod=M1\r\n' "${SYMBOL:-XAUUSD}"
+  fi
 } > "$INI"
 chmod 600 "$INI"
 unset MT5_PASSWORD
 cd "$APP"
 wine terminal64.exe /portable "/config:omnix-start.ini" >/dev/null 2>&1 &
 # The password only has to exist until MT5 has read it.
-( sleep 90; [ -f "$INI" ] && sed -i '/^Password=/d' "$INI" ) &
+( sleep 90; [ -f "$INI" ] && sed -i '/^Password=/d' "$INI"; rm -f /data/.omnix-attach ) &
 # Layout once MT5 is up, first start only (MT5 remembers it in /data): hide the Navigator
 # (Ctrl+N); every start, fill the screen with the gold chart (Alt+R). With the master password the
 # chart goes full screen (F11) so the EA dashboard fills it (the EA trades only on a demo account,
