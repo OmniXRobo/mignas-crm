@@ -141,7 +141,7 @@ describe('connection screen', () => {
       .expect(204);
     const view = (await founder.get('/api/v1/whatsapp/setup').expect(200))
       .body as WhatsAppSetupView;
-    expect(view.app).toEqual({ appId: APP_ID, secretSet: true });
+    expect(view.app).toEqual({ appId: APP_ID, secretSet: true, signupConfigId: null });
     expect(view.callbackUrl).toBe('http://crm.demo.test/api/v1/webhooks/meta');
     expect(view.verifyToken).toMatch(/^[\w-]{24,}$/);
     verifyToken = view.verifyToken ?? '';
