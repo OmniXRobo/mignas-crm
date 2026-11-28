@@ -235,7 +235,10 @@ describe('history import', () => {
       ['wamid.h3', 'outbound', 'delivered', 'history'],
     ]);
     expect(msgs[1]?.sentByUserId).toBe(saraId);
-    expect(msgs[2]?.content).toMatchObject({ kind: 'unsupported', providerType: 'media_placeholder' });
+    expect(msgs[2]?.content).toMatchObject({
+      kind: 'unsupported',
+      providerType: 'media_placeholder',
+    });
     const account = await prisma.channelAccount.findUniqueOrThrow({ where: { id: accountId } });
     expect(account.historyProgress).toBe(40);
   });
@@ -271,7 +274,8 @@ describe('history import', () => {
               {
                 code: 2593109,
                 title: 'History sync is turned off by the business from the WhatsApp Business App',
-                message: 'History sync is turned off by the business from the WhatsApp Business App',
+                message:
+                  'History sync is turned off by the business from the WhatsApp Business App',
                 error_data: { details: 'History sharing is turned off by the business' },
               },
             ],
@@ -342,7 +346,10 @@ describe('contacts and the link itself', () => {
   });
 
   it('ignores phone-app fields for an ordinary API number', async () => {
-    await prisma.channelAccount.update({ where: { id: accountId }, data: { onBusinessApp: false } });
+    await prisma.channelAccount.update({
+      where: { id: accountId },
+      data: { onBusinessApp: false },
+    });
     const r = await deliver(
       webhook('smb_message_echoes', {
         message_echoes: [
