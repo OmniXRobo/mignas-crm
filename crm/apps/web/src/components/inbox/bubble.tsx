@@ -61,6 +61,13 @@ export function useContentText() {
   };
 }
 
+/** Where a message came from when not the CRM (ADR 0034, 0035). */
+const ORIGIN_LABEL = {
+  business_app: 'fromPhone',
+  history: 'fromPhoneHistory',
+  export: 'fromExport',
+} as const;
+
 export function Ticks({ status }: { status: MessageStatusValue }) {
   const t = useTranslations('inbox');
   const label = t(`status_${status}`);
@@ -117,14 +124,10 @@ export function Bubble({
           {out && m.sentBy ? (
             <p className="mb-0.5 text-xs font-medium text-muted">
               {m.sentBy.name}
-              {m.origin
-                ? ` · ${t(m.origin === 'history' ? 'fromPhoneHistory' : 'fromPhone')}`
-                : null}
+              {m.origin ? ` · ${t(ORIGIN_LABEL[m.origin])}` : null}
             </p>
           ) : out && m.origin ? (
-            <p className="mb-0.5 text-xs font-medium text-muted">
-              {t(m.origin === 'history' ? 'fromPhoneHistory' : 'fromPhone')}
-            </p>
+            <p className="mb-0.5 text-xs font-medium text-muted">{t(ORIGIN_LABEL[m.origin])}</p>
           ) : null}
           {m.replyToExternalId ? (
             <div className="mb-1 rounded border-s-4 border-primary bg-surface2/70 px-2 py-1 text-xs">
@@ -308,7 +311,9 @@ function Content({ m }: { m: MessageView }) {
         <p className="text-muted italic">
           {c.providerType === 'media_placeholder'
             ? t('kind_media_placeholder')
-            : t('kind_unsupported')}
+            : c.providerType === 'media_omitted'
+              ? t('kind_media_omitted')
+              : t('kind_unsupported')}
         </p>
       );
     case 'call': {

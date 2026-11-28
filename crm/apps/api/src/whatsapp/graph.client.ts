@@ -78,7 +78,7 @@ export class GraphClient {
     const json = ((): Answer | null => {
       try {
         const v: unknown = JSON.parse(text);
-        return v && typeof v === 'object' ? (v) : null;
+        return v && typeof v === 'object' ? v : null;
       } catch {
         return null;
       }

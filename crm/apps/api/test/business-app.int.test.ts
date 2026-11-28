@@ -3,7 +3,13 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
-import type { ConversationDetail, MessagePage, WhatsAppSetupView } from '@flydesk/shared';
+import type {
+  ConversationDetail,
+  ImportChatExportResult,
+  MessagePage,
+  WhatsAppSetupView,
+} from '@flydesk/shared';
+import { strToU8, zipSync } from 'fflate';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -381,6 +387,70 @@ describe('phone-app chats in the inbox', () => {
       await sara.post(`/api/v1/inbox/conversations/${chatId}/continue-on-main`).expect(200)
     ).body as { conversationId: string; created: boolean };
     expect(again).toEqual({ conversationId: r.conversationId, created: false });
+  });
+
+  it('imports older messages from WhatsApp’s “Export chat” zip, once, without duplicates', async () => {
+    // Two years ago, in Dubai time; and one line newer than the chat's oldest message (skipped).
+    const txt = [
+      '[12/01/2024, 10:00:05] ‎PA customer: ‎Messages and calls are end-to-end encrypted.',
+      '[12/01/2024, 10:00:05] Sara Phone: Good morning, this is Sara',
+      '[12/01/2024, 10:01:00] PA customer: Hi Sara',
+      'Can you send the brochure?',
+      '[12/01/2024, 10:02:00] Sara Phone: ‎<attached: 00000003-PHOTO-2024-01-12-10-02-00.jpg>',
+      '[12/01/2024, 10:03:00] PA customer: ‎image omitted',
+      '[01/01/2099, 09:00:00] Sara Phone: from the future',
+    ].join('\n');
+    const zip = zipSync({
+      '_chat.txt': strToU8(txt),
+      '00000003-PHOTO-2024-01-12-10-02-00.jpg': new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]),
+    });
+    const send = (fields: Record<string, string> = {}) => {
+      const r = sara
+        .post(`/api/v1/inbox/conversations/${chatId}/import-export`)
+        .attach('file', Buffer.from(zip), 'WhatsApp Chat - PA customer.zip');
+      for (const [k, v] of Object.entries(fields)) void r.field(k, v);
+      return r;
+    };
+    // The customer's name is not in the CRM yet, so the CRM asks which side is ours.
+    const ask = (await send().expect(200)).body as ImportChatExportResult;
+    expect(ask).toMatchObject({ needsSender: true, participants: ['Sara Phone', 'PA customer'] });
+    expect(await db.message.count({ where: { conversationId: chatId, origin: 'export' } })).toBe(0);
+
+    const done = (await send({ businessName: 'Sara Phone' }).expect(200))
+      .body as ImportChatExportResult;
+    expect(done).toMatchObject({ needsSender: false, imported: 4, skipped: 1, files: 1 });
+    expect(done.from).toBe('2024-01-12T06:00:05.000Z');
+
+    const page = (await sara.get(`/api/v1/inbox/conversations/${chatId}/messages`).expect(200))
+      .body as MessagePage;
+    // Oldest first: the imported past, then the live message from the phone.
+    expect(page.messages.map((m) => [m.direction, m.origin, m.content.kind])).toEqual([
+      ['outbound', 'export', 'text'],
+      ['inbound', 'export', 'text'],
+      ['outbound', 'export', 'image'],
+      ['inbound', 'export', 'unsupported'],
+      ['outbound', 'business_app', 'text'],
+    ]);
+    expect(page.messages[1]?.content).toEqual({
+      kind: 'text',
+      body: 'Hi Sara\nCan you send the brochure?',
+    });
+    expect(page.messages[0]?.sentBy?.name).toBe('pa.sara');
+    expect(page.messages[2]?.attachments[0]).toMatchObject({ status: 'stored', kind: 'image' });
+
+    const again = (await send({ businessName: 'Sara Phone' }).expect(200))
+      .body as ImportChatExportResult;
+    expect(again).toMatchObject({ imported: 0, skipped: 5 });
+    expect(
+      await db.auditLog.count({
+        where: { action: 'conversation.export_imported', entityId: chatId },
+      }),
+    ).toBe(2);
+    // Someone who cannot see the chat cannot import into it.
+    await other
+      .post(`/api/v1/inbox/conversations/${chatId}/import-export`)
+      .attach('file', Buffer.from(txt), '_chat.txt')
+      .expect(404);
   });
 
   it('a new owner takes the number and every chat on it', async () => {

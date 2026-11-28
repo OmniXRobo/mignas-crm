@@ -31,6 +31,8 @@ import {
   type LabelView,
   setLabelsSchema,
   startChatSchema,
+  importChatExportSchema,
+  type ImportChatExportResult,
   updateChatContactSchema,
   type StartChatResult,
   type StaffOption,
@@ -64,6 +66,7 @@ import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { InboxService } from './inbox.service.js';
 import { LabelsService } from './labels.service.js';
 import { ChatExportService } from './export.service.js';
+import { ChatExportImportService } from './export-import.service.js';
 import { QuickRepliesService } from './quick-replies.service.js';
 
 /** The parts of a multer upload we use. */
@@ -86,6 +89,7 @@ export class InboxController {
     private readonly quick: QuickRepliesService,
     private readonly labels: LabelsService,
     private readonly exporter: ChatExportService,
+    private readonly importer: ChatExportImportService,
   ) {}
 
   @Can('conversation.reply')
@@ -350,6 +354,25 @@ export class InboxController {
     @ZodBody(noteSchema) body: z.output<typeof noteSchema>,
   ): Promise<{ id: string }> {
     return this.inbox.addNote(actor, id, body.body);
+  }
+
+  /**
+   * Adds older messages from WhatsApp's "Export chat" file (.txt or .zip with media) to this chat
+   * (ADR 0035). Multipart: file + optional businessName.
+   */
+  @Can('conversation.reply')
+  @Post('conversations/:id/import-export')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_MEDIA_BYTES, files: 1 } }))
+  importExport(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @UploadedFile() file: UploadedChatFile | undefined,
+    @Body(new ZodPipe(importChatExportSchema)) fields: z.output<typeof importChatExportSchema>,
+  ): Promise<ImportChatExportResult> {
+    if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a file.' }]);
+    return this.importer.import(actor, id, file, fields.businessName);
   }
 
   /** A photo, video, audio file, document or recorded voice note (multipart: file + fields). */

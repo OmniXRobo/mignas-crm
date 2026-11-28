@@ -616,7 +616,15 @@
     "continueOnMain": "Continue on {number}",
     "fromPhone": "from phone",
     "fromPhoneHistory": "from phone history",
-    "kind_media_placeholder": "Photo or file from the phone history (older than 14 days, not copied)"
+    "kind_media_placeholder": "Photo or file from the phone history (older than 14 days, not copied)",
+    "importExport": "Import older messages",
+    "importExportHelp": "For chats older than 6 months: on the phone open the chat, tap More > Export chat (with media for photos), and choose the .txt or .zip here. Messages already in this chat are skipped.",
+    "importWhoIsUs": "Which name is our side (the consultant)?",
+    "importRun": "Import",
+    "importDone": "Imported {count} messages and {files} files, {from} to {to}.",
+    "importNothing": "Nothing new: every message in the file is already in this chat.",
+    "fromExport": "from chat export",
+    "kind_media_omitted": "Photo or file (not in the export)"
   },
   "calls": {
     "voiceCall": "WhatsApp voice call",

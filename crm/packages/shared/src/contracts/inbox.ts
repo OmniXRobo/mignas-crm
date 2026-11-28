@@ -94,9 +94,10 @@ export const messageViewSchema = z.object({
   reactions: z.array(z.object({ emoji: z.string(), direction: z.enum(['inbound', 'outbound']) })),
   /**
    * `business_app`: sent or received on a consultant's WhatsApp Business phone app;
-   * `history`: copied from that phone's past chats (ADR 0034). Null for CRM and Cloud API messages.
+   * `history`: copied from that phone's past chats (ADR 0034); `export`: imported from WhatsApp's
+   * "Export chat" file (ADR 0035). Null for CRM and Cloud API messages.
    */
-  origin: z.enum(['business_app', 'history']).nullable(),
+  origin: z.enum(['business_app', 'history', 'export']).nullable(),
 });
 export type MessageView = z.infer<typeof messageViewSchema>;
 
@@ -546,3 +547,25 @@ export interface LabelView {
 }
 
 export const setLabelsSchema = z.object({ labelIds: z.array(z.uuid()).max(20) });
+
+// ───────────── Importing WhatsApp "Export chat" files (ADR 0035) ─────────────
+
+/** Form fields sent with the export file. */
+export const importChatExportSchema = z.object({
+  /** The name in the file that is our side (the consultant); asked for when it cannot be told. */
+  businessName: z.string().trim().min(1).max(200).optional(),
+});
+
+export interface ImportChatExportResult {
+  /** True when nothing was imported because our side could not be told: pick one of `participants`. */
+  needsSender: boolean;
+  participants: string[];
+  imported: number;
+  /** Already in the chat (newer than its oldest message, or imported before). */
+  skipped: number;
+  /** Photos, videos and files stored from the zip. */
+  files: number;
+  /** Oldest and newest imported message times. */
+  from: string | null;
+  to: string | null;
+}

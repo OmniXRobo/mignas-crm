@@ -44,4 +44,8 @@ Do the main number first (`connect-whatsapp-number.md`).
   red and it has to be linked again.
 - From a phone chat in the CRM, **Continue on <main number>** moves the customer to the main
   number, where the 24-hour rule applies (usually an approved template first).
+- **Chats older than 6 months:** on the phone open the chat, tap More > **Export chat** (choose
+  "Attach media" for photos) and send the file to yourself. In the CRM open that chat, and in the
+  contact panel click **Import older messages**. Messages already in the chat are skipped, so it
+  is safe to import the same file twice.
 - First test with one number: Meta doesn't list the UAE as supported or excluded.

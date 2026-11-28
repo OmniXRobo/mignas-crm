@@ -12,3 +12,4 @@ export { resolveContact } from './whatsapp/contacts.js';
 export * from './respondio/map.js';
 export * from './respondio/import.js';
 export * from './whatsapp/business-app.js';
+export * from './export/whatsapp-export.js';

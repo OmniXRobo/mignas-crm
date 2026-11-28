@@ -1549,5 +1549,5 @@ function errorText(e: Prisma.JsonValue | null): string | null {
 }
 
 function originOf(v: string | null): MessageView['origin'] {
-  return v === 'business_app' || v === 'history' ? v : null;
+  return v === 'business_app' || v === 'history' || v === 'export' ? v : null;
 }

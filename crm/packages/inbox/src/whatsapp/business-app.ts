@@ -233,7 +233,8 @@ async function fileMessage(
 
   const n = normalizeWaMessage(m);
   const sentAt = waTime(m.timestamp);
-  const createdAt = new Date();
+  // The chat is ordered by created_at: past chats take their own time, like the Respond.io import.
+  const createdAt = f.origin === 'history' ? sentAt : new Date();
   const message = await tx.message.create({
     data: {
       createdAt,
