@@ -4,6 +4,7 @@ import { CallsController } from './calls.controller.js';
 import { CallsService } from './calls.service.js';
 import { InboxController } from './inbox.controller.js';
 import { ChatExportService } from './export.service.js';
+import { ChatExportImportService } from './export-import.service.js';
 import { InboxService } from './inbox.service.js';
 import { LabelsService } from './labels.service.js';
 import { QuickRepliesService } from './quick-replies.service.js';
@@ -16,6 +17,7 @@ import { TypingController } from './typing.controller.js';
   controllers: [InboxController, CallsController, TemplatesController, TypingController],
   providers: [
     ChatExportService,
+    ChatExportImportService,
     InboxService,
     QuickRepliesService,
     CallsService,

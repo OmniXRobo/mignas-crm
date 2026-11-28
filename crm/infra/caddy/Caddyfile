@@ -44,7 +44,8 @@
 		# Browsers enforce every CSP header, so the policies combine.
 		+Content-Security-Policy "frame-ancestors 'none'"
 		X-Frame-Options "DENY"
-		Cross-Origin-Opener-Policy "same-origin"
+		# Allow popups so Meta's Embedded Signup window can report back (ADR 0034).
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
 		-Server
 		-X-Powered-By
 	}

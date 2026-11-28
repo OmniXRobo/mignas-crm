@@ -81,3 +81,5 @@ The owner's 24 needs:
 | 22  | Firebase for notifications and the APK                            | ⬜     | docs/integrations/firebase-fcm.md; steps given when the app is built                      |
 | 23  | Room for an AI customer-care agent                                | ✅     | ADR 0033, flag `ai.customer_care` (off)                                                   |
 | 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection |
+| 25  | Consultants' WhatsApp Business app chats mirrored, read-only      | 🟡     | ADR 0034; built, waits for Tech Provider status and an Embedded Signup configuration      |
+| 26  | Chat history older than 6 months                                  | ✅     | ADR 0035: import WhatsApp "Export chat" files per chat; nothing is ever deleted           |

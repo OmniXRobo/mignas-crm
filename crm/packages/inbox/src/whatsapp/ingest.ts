@@ -14,7 +14,21 @@ import {
 import { autoAssignee, recordAutoAssign } from './assign.js';
 import { ingestCallsValue } from './calls.js';
 import { ingestTemplateStatus } from './templates.js';
-import { type Account, resolveContact, type Tx, waTime } from './contacts.js';
+import { resolveContact, type Tx, waTime } from './contacts.js';
+import {
+  type BusinessAppAccount,
+  ingestAccountUpdate,
+  ingestEchoes,
+  ingestHistory,
+  ingestStateSync,
+  ownerAssignee,
+  waAccountUpdateValueSchema,
+  waEchoesValueSchema,
+  waHistoryValueSchema,
+  waStateSyncValueSchema,
+} from './business-app.js';
+
+type Account = BusinessAppAccount;
 
 export interface IngestResult {
   messages: number;
@@ -24,6 +38,8 @@ export interface IngestResult {
   calls: number;
   /** Template status changes filed. */
   templates: number;
+  /** Contacts copied from a consultant's WhatsApp Business app (ADR 0034). */
+  contacts: number;
   /** Changes we could not file, with the reason (unknown number, unreadable item…). */
   skipped: string[];
 }
@@ -45,6 +61,7 @@ export async function processWebhookInbox(
     statuses: 0,
     calls: 0,
     templates: 0,
+    contacts: 0,
     skipped: [],
   };
   try {
@@ -84,6 +101,19 @@ export async function processWebhookInbox(
             result.templates++;
             continue;
           }
+          if (change.field === 'account_update') {
+            const value = waAccountUpdateValueSchema.safeParse(change.value);
+            if (!value.success) {
+              result.skipped.push('unreadable account update');
+              continue;
+            }
+            await prisma.$transaction((tx) => ingestAccountUpdate(tx, entry.id, value.data));
+            continue;
+          }
+          if (BUSINESS_APP_FIELDS.has(change.field)) {
+            await ingestBusinessApp(prisma, entry.id, change.field, change.value, result);
+            continue;
+          }
           if (change.field !== 'messages') {
             result.skipped.push(`field ${change.field} is not handled yet`);
             continue;
@@ -121,6 +151,46 @@ export async function processWebhookInbox(
 }
 
 type WaValue = ReturnType<typeof waValueSchema.parse>;
+
+const BUSINESS_APP_FIELDS = new Set(['smb_message_echoes', 'history', 'smb_app_state_sync']);
+
+/** What happens on a consultant's WhatsApp Business phone app (ADR 0034). */
+async function ingestBusinessApp(
+  prisma: PrismaClient,
+  wabaId: string,
+  field: string,
+  raw: unknown,
+  result: IngestResult,
+): Promise<void> {
+  const schema =
+    field === 'smb_message_echoes'
+      ? waEchoesValueSchema
+      : field === 'history'
+        ? waHistoryValueSchema
+        : waStateSyncValueSchema;
+  const value = schema.safeParse(raw);
+  if (!value.success) {
+    result.skipped.push(`unreadable ${field} value`);
+    return;
+  }
+  // A history chunk can hold many chats; give it longer than a normal batch.
+  await prisma.$transaction(
+    async (tx) => {
+      const account = await accountFor(tx, wabaId, value.data.metadata.phone_number_id, result);
+      if (!account) return;
+      const r = { messages: 0, duplicates: 0, contacts: 0, skipped: result.skipped };
+      if (field === 'smb_message_echoes')
+        await ingestEchoes(tx, account, waEchoesValueSchema.parse(raw), r);
+      else if (field === 'history')
+        await ingestHistory(tx, account, waHistoryValueSchema.parse(raw), r);
+      else await ingestStateSync(tx, account, waStateSyncValueSchema.parse(raw), r);
+      result.messages += r.messages;
+      result.duplicates += r.duplicates;
+      result.contacts += r.contacts;
+    },
+    { timeout: 120_000 },
+  );
+}
 
 /** The connected number a change is for, locked so one writer at a time files it. */
 async function accountFor(tx: Tx, wabaId: string, phoneNumberId: string, result: IngestResult) {
@@ -233,6 +303,8 @@ async function ingestMessage(
       content: n.content,
       raw: m as unknown as Prisma.InputJsonValue,
       replyToExternalId: n.replyToExternalId,
+      // Received on a consultant's phone: read there, so it never notifies anyone here.
+      ...(account.onBusinessApp ? { origin: 'business_app' } : {}),
       sentAt,
     },
   });
@@ -263,7 +335,9 @@ async function ingestMessage(
 
   // Messages can arrive out of order: only a newer one replaces the chat-list preview.
   const newer = !conversation.lastMessageAt || sentAt >= conversation.lastMessageAt;
-  const assignee = await autoAssignee(tx, account, conversation.assigneeId, ad?.assignUserIds);
+  const assignee = account.onBusinessApp
+    ? await ownerAssignee(tx, account, conversation.assigneeId)
+    : await autoAssignee(tx, account, conversation.assigneeId, ad?.assignUserIds);
   if (assignee !== undefined)
     await recordAutoAssign(
       tx,
@@ -280,7 +354,8 @@ async function ingestMessage(
       ...(ad && (!conversation.adAt || sentAt >= conversation.adAt)
         ? { adSourceId: ad.id, adAt: sentAt }
         : {}),
-      unreadCount: { increment: 1 },
+      // Phone-app chats are read on the phone, so they never count as unread here.
+      ...(account.onBusinessApp ? {} : { unreadCount: { increment: 1 } }),
       status: 'open',
       ...(!conversation.lastInboundAt || sentAt > conversation.lastInboundAt
         ? { lastInboundAt: sentAt }

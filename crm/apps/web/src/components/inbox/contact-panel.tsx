@@ -5,12 +5,13 @@ import {
   CONTACT_TYPES,
   type ChatFileView,
   type ConversationDetail,
+  type ImportChatExportResult,
 } from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileDown, FileText, Mic, Pencil, Video, X } from 'lucide-react';
+import { Download, FileDown, FileText, FileUp, Mic, Pencil, Video, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { type ReactNode, useState } from 'react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, upload } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { Button } from '../ui/button';
@@ -137,6 +138,7 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
             <p className="mt-1 text-xs text-muted">{t('exportChatHelp')}</p>
           </div>
         ) : null}
+        {c.can.reply || c.replyBlockedReason === 'business_app' ? <ImportExport c={c} /> : null}
         {me.can('note.read') ? <Notes id={c.id} canAdd={me.can('note.create')} /> : null}
       </div>
       {editing ? (
@@ -401,5 +403,100 @@ function EditContactDialog({ c, onClose }: { c: ConversationDetail; onClose: () 
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/**
+ * Older messages from WhatsApp's "Export chat" file (ADR 0035): beyond the 6 months Meta copies.
+ * If the file does not show which side is ours, the person picks their name and it runs again.
+ */
+function ImportExport({ c }: { c: ConversationDetail }) {
+  const t = useTranslations('inbox');
+  const dates = useDates();
+  const refresh = useRefreshInbox();
+  const [file, setFile] = useState<File | null>(null);
+  const [businessName, setBusinessName] = useState('');
+  const [result, setResult] = useState<ImportChatExportResult | null>(null);
+  const run = useMutation({
+    mutationFn: (f: File) => {
+      const form = new FormData();
+      form.set('file', f);
+      if (businessName) form.set('businessName', businessName);
+      return upload<ImportChatExportResult>(`/inbox/conversations/${c.id}/import-export`, form);
+    },
+    onSuccess: async (r) => {
+      setResult(r);
+      if (!r.needsSender) await refresh();
+    },
+  });
+  return (
+    <div className="flex flex-col gap-2 border-b border-line p-4 text-sm">
+      <label className="flex w-fit cursor-pointer items-center gap-2 text-link hover:underline">
+        <FileUp className="size-4" aria-hidden />
+        {t('importExport')}
+        <input
+          type="file"
+          accept=".txt,.zip,text/plain,application/zip"
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0] ?? null;
+            e.target.value = '';
+            if (!f) return;
+            setFile(f);
+            setResult(null);
+            setBusinessName('');
+            run.mutate(f);
+          }}
+        />
+      </label>
+      <p className="text-xs text-muted">{t('importExportHelp')}</p>
+      {run.isPending ? <Spinner /> : null}
+      {result?.needsSender && file ? (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run.mutate(file);
+          }}
+        >
+          <Field label={t('importWhoIsUs')}>
+            {(p) => (
+              <Select
+                {...p}
+                value={businessName}
+                onChange={(e) => {
+                  setBusinessName(e.target.value);
+                }}
+              >
+                <option value="">—</option>
+                {result.participants.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <div>
+            <Button type="submit" size="sm" busy={run.isPending} disabled={!businessName}>
+              {t('importRun')}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {result && !result.needsSender ? (
+        <p role="status" className="text-success">
+          {result.imported
+            ? t('importDone', {
+                count: result.imported,
+                files: result.files,
+                from: result.from ? dates.day(result.from) : '',
+                to: result.to ? dates.day(result.to) : '',
+              })
+            : t('importNothing')}
+        </p>
+      ) : null}
+      <ProblemNote error={run.error} />
+    </div>
   );
 }

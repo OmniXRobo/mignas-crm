@@ -1,12 +1,18 @@
 'use client';
 
-import type { ChannelAccountView, ChannelCheck, WhatsAppSetupView } from '@flydesk/shared';
+import type {
+  BusinessAppStatus,
+  ChannelAccountView,
+  ChannelCheck,
+  WhatsAppSetupView,
+} from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Copy, Plus, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Plus, Smartphone, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
+import { runEmbeddedSignup, SignupError } from '@/lib/embedded-signup';
 import { useDates } from '@/lib/format';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
@@ -51,6 +57,7 @@ export function WhatsAppSetupPage() {
           <AppCard view={setup.data} />
           <PasteCard view={setup.data} />
           <NumbersCard view={setup.data} />
+          <PhoneAppCard view={setup.data} />
         </div>
       )}
     </Page>
@@ -63,11 +70,12 @@ function AppCard({ view }: { view: WhatsAppSetupView }) {
   const notify = useToast();
   const [appId, setAppId] = useState(view.app?.appId ?? '');
   const [appSecret, setAppSecret] = useState('');
+  const [signupConfigId, setSignupConfigId] = useState(view.app?.signupConfigId ?? '');
   const save = useMutation({
     mutationFn: () =>
       api('/whatsapp/app', {
         method: 'PUT',
-        body: { appId, ...(appSecret ? { appSecret } : {}) },
+        body: { appId, signupConfigId, ...(appSecret ? { appSecret } : {}) },
       }),
     onSuccess: async () => {
       setAppSecret('');
@@ -117,6 +125,24 @@ function AppCard({ view }: { view: WhatsAppSetupView }) {
                 value={appSecret}
                 onChange={(e) => {
                   setAppSecret(e.target.value);
+                }}
+              />
+            )}
+          </Field>
+          <Field
+            label={t('signupConfigId')}
+            error={fieldError(save.error, 'signupConfigId')}
+            hint={t('signupConfigHelp')}
+          >
+            {(p) => (
+              <Input
+                {...p}
+                dir="ltr"
+                inputMode="numeric"
+                autoComplete="off"
+                value={signupConfigId}
+                onChange={(e) => {
+                  setSignupConfigId(e.target.value);
                 }}
               />
             )}
@@ -219,8 +245,9 @@ function CheckResult({ check }: { check: ChannelCheck }) {
 
 function NumbersCard({ view }: { view: WhatsAppSetupView }) {
   const t = useTranslations('whatsapp');
+  const accounts = view.accounts.filter((a) => !a.businessApp);
   const [editing, setEditing] = useState<ChannelAccountView | 'new' | null>(
-    view.accounts.length === 0 && view.app ? 'new' : null,
+    accounts.length === 0 && view.app ? 'new' : null,
   );
   return (
     <Card className="flex flex-col gap-4">
@@ -241,10 +268,10 @@ function NumbersCard({ view }: { view: WhatsAppSetupView }) {
           </Button>
         ) : null}
       </div>
-      {view.accounts.length === 0 && editing === null ? (
+      {accounts.length === 0 && editing === null ? (
         <p className="text-sm text-muted">{t('noNumbers')}</p>
       ) : null}
-      {view.accounts.map((a) =>
+      {accounts.map((a) =>
         editing !== 'new' && editing?.id === a.id ? null : (
           <NumberRow
             key={a.id}
@@ -268,7 +295,13 @@ function NumbersCard({ view }: { view: WhatsAppSetupView }) {
   );
 }
 
-function NumberRow({ account, onEdit }: { account: ChannelAccountView; onEdit: () => void }) {
+function NumberRow({
+  account,
+  onEdit,
+}: {
+  account: ChannelAccountView;
+  onEdit: (() => void) | null;
+}) {
   const t = useTranslations('whatsapp');
   const dates = useDates();
   const qc = useQueryClient();
@@ -303,6 +336,7 @@ function NumberRow({ account, onEdit }: { account: ChannelAccountView; onEdit: (
             <Badge tone={account.enabled ? 'success' : 'neutral'}>
               {account.enabled ? t('active') : t('paused')}
             </Badge>
+            {account.businessApp ? <Badge tone="neutral">{t('phoneAppBadge')}</Badge> : null}
           </p>
           <p className="text-sm" dir="ltr">
             {account.displayPhone ?? account.phoneNumberId}
@@ -329,9 +363,11 @@ function NumberRow({ account, onEdit }: { account: ChannelAccountView; onEdit: (
           >
             {t('check')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            {t('editNumber')}
-          </Button>
+          {onEdit ? (
+            <Button size="sm" variant="ghost" onClick={onEdit}>
+              {t('editNumber')}
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="ghost"
@@ -344,20 +380,22 @@ function NumberRow({ account, onEdit }: { account: ChannelAccountView; onEdit: (
           </Button>
         </div>
       </div>
-      <div className="flex items-start gap-3 border-t border-line pt-3">
-        <Switch
-          checked={account.callingEnabled}
-          disabled={calling.isPending || !account.tokenSet}
-          onCheckedChange={(v) => {
-            calling.mutate(v);
-          }}
-          label={t('callingSwitch')}
-        />
-        <div className="text-sm">
-          <p className="font-medium">{t('callingSwitch')}</p>
-          <p className="text-muted">{t('callingHelp')}</p>
+      {account.businessApp ? null : (
+        <div className="flex items-start gap-3 border-t border-line pt-3">
+          <Switch
+            checked={account.callingEnabled}
+            disabled={calling.isPending || !account.tokenSet}
+            onCheckedChange={(v) => {
+              calling.mutate(v);
+            }}
+            label={t('callingSwitch')}
+          />
+          <div className="text-sm">
+            <p className="font-medium">{t('callingSwitch')}</p>
+            <p className="text-muted">{t('callingHelp')}</p>
+          </div>
         </div>
-      </div>
+      )}
       {check.isPending ? <p className="text-sm text-muted">{t('checking')}</p> : null}
       {result ? <CheckResult check={result} /> : null}
       <ProblemNote error={check.error ?? toggle.error ?? calling.error} />
@@ -490,5 +528,248 @@ function NumberForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+// ───────────── WhatsApp Business app numbers (ADR 0034) ─────────────
+
+function PhoneAppCard({ view }: { view: WhatsAppSetupView }) {
+  const t = useTranslations('whatsapp');
+  const accounts = view.accounts.filter((a) => a.businessApp);
+  const [linking, setLinking] = useState(false);
+  const ready = Boolean(view.app?.signupConfigId);
+  return (
+    <Card className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <Smartphone className="size-5" aria-hidden />
+            {t('phoneAppTitle')}
+          </h2>
+          <p className="mt-1 text-sm text-muted">{t('phoneAppHelp')}</p>
+        </div>
+        {!linking && ready ? (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setLinking(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            {t('linkPhone')}
+          </Button>
+        ) : null}
+      </div>
+      {!ready ? (
+        <p role="status" className="rounded-lg bg-surface2 p-3 text-sm">
+          <span className="font-medium">{t('notConfigured')}</span> {t('phoneAppNeedsConfig')}
+        </p>
+      ) : null}
+      <ul className="list-disc ps-5 text-sm text-muted">
+        <li>{t('phoneAppLimitHistory')}</li>
+        <li>{t('phoneAppLimitGroups')}</li>
+        <li>{t('phoneAppLimitOpen')}</li>
+      </ul>
+      {accounts.length === 0 && !linking ? (
+        <p className="text-sm text-muted">{t('noPhoneApps')}</p>
+      ) : null}
+      {accounts.map((a) => (
+        <div key={a.id} className="flex flex-col gap-0">
+          <NumberRow account={a} onEdit={null} />
+          {a.businessApp ? <PhoneAppStatus account={a} status={a.businessApp} view={view} /> : null}
+        </div>
+      ))}
+      {linking && view.app ? (
+        <LinkPhoneForm
+          view={view}
+          onDone={() => {
+            setLinking(false);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+function LinkPhoneForm({ view, onDone }: { view: WhatsAppSetupView; onDone: () => void }) {
+  const t = useTranslations('whatsapp');
+  const tc = useTranslations('common');
+  const qc = useQueryClient();
+  const notify = useToast();
+  const [name, setName] = useState('');
+  const [ownerUserId, setOwner] = useState('');
+  const [result, setResult] = useState<ChannelCheck | null>(null);
+  const link = useMutation({
+    mutationFn: async () => {
+      if (!view.app?.signupConfigId) throw new SignupError('sdk');
+      const r = await runEmbeddedSignup({
+        appId: view.app.appId,
+        configId: view.app.signupConfigId,
+        graphVersion: view.graphVersion,
+      });
+      return api<{ id: string; check: ChannelCheck }>('/whatsapp/business-app', {
+        body: { ...r, name, ownerUserId },
+      });
+    },
+    onSuccess: async (r) => {
+      setResult(r.check);
+      await qc.invalidateQueries({ queryKey: KEY });
+      notify(t('phoneLinked'));
+      if (r.check.ok) onDone();
+    },
+  });
+  const signupError = link.error instanceof SignupError ? t(`signup_${link.error.reason}`) : null;
+  return (
+    <form
+      className="flex flex-col gap-4 rounded-lg border border-line p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setResult(null);
+        link.mutate();
+      }}
+      noValidate
+    >
+      <h3 className="font-medium">{t('linkPhone')}</h3>
+      <p className="text-sm text-muted">{t('linkPhoneHelp')}</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('name')} error={fieldError(link.error, 'name')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={name}
+              placeholder={t('phoneNamePlaceholder')}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <Field label={t('owner')} error={fieldError(link.error, 'ownerUserId')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={ownerUserId}
+              onChange={(e) => {
+                setOwner(e.target.value);
+              }}
+            >
+              <option value="">{t('pickOwner')}</option>
+              {view.staff.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+      {signupError ? (
+        <p role="alert" className="text-sm text-danger">
+          {signupError}
+        </p>
+      ) : link.error && !onlyFieldErrors(link.error) ? (
+        <ProblemNote error={link.error} />
+      ) : null}
+      {link.isPending ? <p className="text-sm text-muted">{t('linking')}</p> : null}
+      {result ? <CheckResult check={result} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" busy={link.isPending} disabled={!name.trim() || !ownerUserId}>
+          {t('linkWithFacebook')}
+        </Button>
+        <Button variant="secondary" onClick={onDone}>
+          {tc('close')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function PhoneAppStatus({
+  account,
+  status,
+  view,
+}: {
+  account: ChannelAccountView;
+  status: BusinessAppStatus;
+  view: WhatsAppSetupView;
+}) {
+  const t = useTranslations('whatsapp');
+  const qc = useQueryClient();
+  const notify = useToast();
+  const sync = useMutation({
+    mutationFn: () =>
+      api<BusinessAppStatus>(`/whatsapp/accounts/${account.id}/business-app-sync`, {
+        method: 'POST',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+  const owner = useMutation({
+    mutationFn: (userId: string) =>
+      api(`/whatsapp/accounts/${account.id}/owner`, { method: 'PUT', body: { userId } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: KEY });
+      notify(t('ownerChanged'));
+    },
+  });
+  const history =
+    status.historyProgress === 100
+      ? t('historyDone')
+      : status.historyProgress !== null
+        ? t('historyProgress', { percent: status.historyProgress })
+        : status.historySyncAt
+          ? t('historyRequested')
+          : t('historyNotRequested');
+  return (
+    <div className="-mt-px flex flex-col gap-3 rounded-b-lg border border-t-0 border-line bg-surface2 p-3 text-sm">
+      {status.disconnectedAt ? (
+        <p role="alert" className="font-medium text-danger">
+          {t('phoneDisconnected', { reason: status.disconnectReason ?? '' })}
+        </p>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('owner')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={status.owner?.id ?? ''}
+              disabled={owner.isPending}
+              onChange={(e) => {
+                if (e.target.value) owner.mutate(e.target.value);
+              }}
+            >
+              {status.owner ? null : <option value="">{t('pickOwner')}</option>}
+              {view.staff.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <div className="flex flex-col gap-1">
+          <span className="font-medium">{t('pastChats')}</span>
+          <span>{history}</span>
+          <span className="text-muted">
+            {status.contactsSyncAt ? t('contactsRequested') : t('contactsNotRequested')}
+          </span>
+        </div>
+      </div>
+      {status.syncError ? <p className="text-danger">{status.syncError}</p> : null}
+      {status.canSync ? (
+        <div>
+          <Button
+            size="sm"
+            variant="secondary"
+            busy={sync.isPending}
+            onClick={() => {
+              sync.mutate();
+            }}
+          >
+            {t('syncAgain')}
+          </Button>
+        </div>
+      ) : null}
+      <ProblemNote error={sync.error ?? owner.error} />
+    </div>
   );
 }

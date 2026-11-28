@@ -1,10 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { type ChannelAccount, recordAssignment } from '@flydesk/db';
 import { verifyMetaSignature } from '@flydesk/inbox';
 import type {
+  BusinessAppStatus,
   ChannelAccountInput,
   ChannelAccountView,
   ChannelCheck,
+  LinkBusinessAppInput,
   MetaAppInput,
   WhatsAppSetupView,
 } from '@flydesk/shared';
@@ -20,6 +23,10 @@ const SECRET_CONTEXT = 'meta_app.app_secret';
 const VERIFY_CONTEXT = 'meta_app.verify_token';
 const TOKEN_CONTEXT = 'channel_account.access_token';
 const CACHE_MS = 60_000;
+/** Contacts and history can be asked for once each, within 24 hours of linking (Meta, ADR 0034). */
+const SYNC_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** The Founder level: never given chats or numbers (ADR 0015). */
+const FOUNDER_LEVEL = 0;
 
 interface AppKeys {
   appId: string;
@@ -106,7 +113,7 @@ export class WhatsAppService {
   }
 
   async view(actor: StaffActor): Promise<WhatsAppSetupView> {
-    const [app, accounts, depts] = await Promise.all([
+    const [app, accounts, depts, staff] = await Promise.all([
       this.prisma.db.metaApp.findUnique({ where: { organizationId: actor.organizationId } }),
       this.prisma.db.channelAccount.findMany({
         where: { organizationId: actor.organizationId, kind: 'wa_number' },
@@ -116,10 +123,33 @@ export class WhatsAppService {
         where: { organizationId: actor.organizationId },
         select: { id: true, key: true, name: true },
       }),
+      this.prisma.db.user.findMany({
+        where: {
+          organizationId: actor.organizationId,
+          status: 'active',
+          deletedAt: null,
+          roles: { none: { role: { level: FOUNDER_LEVEL } } },
+        },
+        select: { id: true, displayName: true },
+        orderBy: { displayName: 'asc' },
+        take: 500,
+      }),
     ]);
     const dept = new Map(depts.map((d) => [d.id, { key: d.key, name: d.name }]));
+    const ownerIds = accounts.flatMap((a) => (a.ownerUserId ? [a.ownerUserId] : []));
+    const owners = new Map(
+      (ownerIds.length
+        ? await this.prisma.db.user.findMany({
+            where: { id: { in: ownerIds } },
+            select: { id: true, displayName: true },
+          })
+        : []
+      ).map((u) => [u.id, u.displayName]),
+    );
     return {
-      app: app ? { appId: app.appId, secretSet: true } : null,
+      app: app ? { appId: app.appId, secretSet: true, signupConfigId: app.signupConfigId } : null,
+      staff: staff.map((u) => ({ id: u.id, name: u.displayName })),
+      graphVersion: this.env.META_GRAPH_VERSION,
       callbackUrl: this.callbackUrl(),
       verifyToken: app ? this.crypto.decrypt(app.verifyTokenEnc, VERIFY_CONTEXT) : null,
       departments: depts.map((d) => ({ key: d.key, name: d.name })),
@@ -134,6 +164,7 @@ export class WhatsAppService {
         callingEnabled: a.callingEnabled,
         tokenSet: Boolean(a.accessTokenEnc),
         lastWebhookAt: a.lastWebhookAt?.toISOString() ?? null,
+        businessApp: a.onBusinessApp ? businessAppStatus(a, owners) : null,
       })),
     };
   }
@@ -155,6 +186,9 @@ export class WhatsAppService {
             appId: input.appId,
             updatedBy: actor.userId,
             ...(secret ? { appSecretEnc: secret } : {}),
+            ...(input.signupConfigId !== undefined
+              ? { signupConfigId: input.signupConfigId || null }
+              : {}),
           },
         });
       } else {
@@ -163,6 +197,7 @@ export class WhatsAppService {
             organizationId: actor.organizationId,
             appId: input.appId,
             appSecretEnc: secret as Uint8Array<ArrayBuffer>,
+            signupConfigId: input.signupConfigId || null,
             verifyTokenEnc: this.crypto.encrypt(
               randomBytes(24).toString('base64url'),
               VERIFY_CONTEXT,
@@ -178,7 +213,11 @@ export class WhatsAppService {
         impersonatorId: actor.impersonatorId,
         entityType: 'meta_app',
         entityId: existing?.id ?? null,
-        metadata: { appId: input.appId, secretChanged: Boolean(input.appSecret) },
+        metadata: {
+          appId: input.appId,
+          secretChanged: Boolean(input.appSecret),
+          signupConfigId: input.signupConfigId ?? null,
+        },
       });
     });
     this.cache = null;
@@ -378,6 +417,10 @@ export class WhatsAppService {
     if (!account) throw Problem.notFound();
     if (!account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('Connect this number first.');
+    if (account.onBusinessApp && enabled)
+      throw Problem.conflict(
+        'Calls on this number happen in the WhatsApp Business app on the consultant’s phone.',
+      );
     const token = this.crypto.decrypt(account.accessTokenEnc, TOKEN_CONTEXT);
     const res = await this.graph.call('POST', `${account.phoneNumberId}/settings`, token, {
       calling: enabled
@@ -402,4 +445,277 @@ export class WhatsAppService {
       });
     });
   }
+
+  // ───────────── WhatsApp Business app numbers (ADR 0034) ─────────────
+
+  private async owner(actor: StaffActor, userId: string): Promise<{ id: string }> {
+    const user = await this.prisma.db.user.findFirst({
+      where: {
+        id: userId,
+        organizationId: actor.organizationId,
+        status: 'active',
+        deletedAt: null,
+        roles: { none: { role: { level: FOUNDER_LEVEL } } },
+      },
+      select: { id: true },
+    });
+    if (!user)
+      throw Problem.validation([{ path: 'ownerUserId', message: 'Pick an active colleague.' }]);
+    return user;
+  }
+
+  /**
+   * Links a consultant's WhatsApp Business app number after Embedded Signup (Meta "onboarding
+   * WhatsApp Business app users", read 2026-11-28): swap the code for the business token, check
+   * the number is on the phone app, subscribe our app to its account, save it (token encrypted),
+   * then ask Meta once for the phone's contacts and its last 180 days of chats. The number is NOT
+   * registered again: it already is. Its chats are read-only in the CRM.
+   */
+  async linkBusinessApp(
+    actor: StaffActor,
+    input: LinkBusinessAppInput,
+  ): Promise<{ id: string; check: ChannelCheck }> {
+    const app = await this.prisma.db.metaApp.findUnique({
+      where: { organizationId: actor.organizationId },
+    });
+    if (!app?.signupConfigId)
+      throw Problem.notConfigured('Save the Embedded Signup configuration id first.');
+    const owner = await this.owner(actor, input.ownerUserId);
+    const clash = await this.prisma.db.channelAccount.findUnique({
+      where: { phoneNumberId: input.phoneNumberId },
+    });
+    if (clash && (!clash.onBusinessApp || clash.organizationId !== actor.organizationId))
+      throw Problem.conflict('This number is already connected in the CRM as an API number.');
+
+    const exchanged = await this.graph.exchangeCode(
+      app.appId,
+      this.crypto.decrypt(app.appSecretEnc, SECRET_CONTEXT),
+      input.code,
+    );
+    if (!exchanged.ok)
+      throw Problem.conflict(
+        `Meta did not accept the sign-up (it is valid for 30 seconds, try again): ${exchanged.error.message}`,
+      );
+    const token = exchanged.data.accessToken;
+    const number = await this.graph.call<{
+      display_phone_number?: string;
+      verified_name?: string;
+      is_on_biz_app?: boolean;
+      platform_type?: string;
+    }>(
+      'GET',
+      `${input.phoneNumberId}?fields=display_phone_number,verified_name,is_on_biz_app,platform_type`,
+      token,
+    );
+    if (!number.ok) throw Problem.conflict(`Meta did not show the number: ${number.error.message}`);
+    if (number.data.is_on_biz_app !== true)
+      throw Problem.conflict(
+        'Meta says this number is not on the WhatsApp Business app. Use “Add number” for API-only numbers.',
+      );
+
+    const tokenEnc = new Uint8Array(this.crypto.encrypt(token, TOKEN_CONTEXT));
+    const now = new Date();
+    const saved = await this.prisma.db.$transaction(async (tx) => {
+      const data = {
+        name: input.name,
+        wabaId: input.wabaId,
+        displayPhone: number.data.display_phone_number ?? null,
+        accessTokenEnc: tokenEnc,
+        onBusinessApp: true,
+        ownerUserId: owner.id,
+        // New chats always go to the owner; this keeps the "Share new chats" screen truthful.
+        autoAssignUserIds: [owner.id],
+        enabled: true,
+        callingEnabled: false,
+        disconnectedAt: null,
+        disconnectReason: null,
+      };
+      const row = clash
+        ? await tx.channelAccount.update({
+            where: { id: clash.id },
+            // Linked again (after a disconnect): Meta allows contacts and history once more.
+            data: {
+              ...data,
+              linkedAt: now,
+              contactsSyncAt: null,
+              historySyncAt: null,
+              historyProgress: null,
+              syncError: null,
+            },
+          })
+        : await tx.channelAccount.create({
+            data: {
+              ...data,
+              organizationId: actor.organizationId,
+              branchId: actor.branchId,
+              kind: 'wa_number',
+              phoneNumberId: input.phoneNumberId,
+              linkedAt: now,
+              createdBy: actor.userId,
+            },
+          });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'integration.business_app_linked',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'channel_account',
+        entityId: row.id,
+        metadata: {
+          phoneNumberId: input.phoneNumberId,
+          wabaId: input.wabaId,
+          ownerUserId: owner.id,
+          relinked: Boolean(clash),
+          platformType: number.data.platform_type ?? null,
+        },
+      });
+      return row;
+    });
+
+    const check = await this.check(actor, saved.id);
+    // Within 24 hours or never: ask straight away.
+    await this.requestBusinessAppSync(actor, saved.id);
+    return { id: saved.id, check };
+  }
+
+  /**
+   * Asks Meta for the phone's contacts and chat history (`POST /{phone_number_id}/smb_app_data`,
+   * sync_type `smb_app_state_sync` then `history`). Each is allowed once, within 24 hours of
+   * linking; a request Meta refused can be tried again inside that time.
+   */
+  async requestBusinessAppSync(actor: StaffActor, id: string): Promise<BusinessAppStatus> {
+    const account = await this.prisma.db.channelAccount.findFirst({
+      where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+    });
+    if (!account?.phoneNumberId || !account.accessTokenEnc) throw Problem.notFound();
+    if (!canSync(account))
+      throw Problem.conflict(
+        'Meta only allows this within 24 hours of linking. The consultant has to disconnect and link the number again.',
+      );
+    const token = this.crypto.decrypt(account.accessTokenEnc, TOKEN_CONTEXT);
+    const errors: string[] = [];
+    const done: { contactsSyncAt?: Date; historySyncAt?: Date } = {};
+    const ids: Record<string, string | null> = {};
+    for (const [field, syncType] of [
+      ['contactsSyncAt', 'smb_app_state_sync'],
+      ['historySyncAt', 'history'],
+    ] as const) {
+      if (account[field]) continue;
+      const res = await this.graph.call<{ request_id?: string }>(
+        'POST',
+        `${account.phoneNumberId}/smb_app_data`,
+        token,
+        { messaging_product: 'whatsapp', sync_type: syncType },
+      );
+      if (res.ok) {
+        done[field] = new Date();
+        ids[syncType] = res.data.request_id ?? null;
+      } else {
+        errors.push(
+          `${syncType === 'history' ? 'Chat history' : 'Contacts'}: ${res.error.message}`,
+        );
+      }
+    }
+    const updated = await this.prisma.db.$transaction(async (tx) => {
+      const row = await tx.channelAccount.update({
+        where: { id: account.id },
+        data: {
+          ...done,
+          ...(errors.length ? { syncError: errors.join(' · ').slice(0, 1000) } : {}),
+          ...(!errors.length && (done.contactsSyncAt || done.historySyncAt)
+            ? { syncError: null }
+            : {}),
+        },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'integration.business_app_sync_requested',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'channel_account',
+        entityId: account.id,
+        // Meta's request ids, kept for support tickets.
+        metadata: { requestIds: ids, failed: errors.length },
+      });
+      return row;
+    });
+    const owners = await this.ownerNames([updated]);
+    return businessAppStatus(updated, owners);
+  }
+
+  /** Gives a phone-app number (and every chat on it) to another consultant. */
+  async setBusinessAppOwner(actor: StaffActor, id: string, userId: string): Promise<void> {
+    const account = await this.prisma.db.channelAccount.findFirst({
+      where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+    });
+    if (!account) throw Problem.notFound();
+    const owner = await this.owner(actor, userId);
+    if (account.ownerUserId === owner.id) return;
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.channelAccount.update({
+        where: { id: account.id },
+        data: { ownerUserId: owner.id, autoAssignUserIds: [owner.id] },
+      });
+      const chats = await tx.conversation.findMany({
+        where: { channelAccountId: account.id, NOT: { assigneeId: owner.id } },
+        select: { id: true, assigneeId: true },
+      });
+      for (const c of chats) {
+        await tx.conversation.update({
+          where: { id: c.id },
+          data: { assigneeId: owner.id, version: { increment: 1 } },
+        });
+        await recordAssignment(tx, {
+          organizationId: actor.organizationId,
+          conversationId: c.id,
+          from: c.assigneeId,
+          to: owner.id,
+          by: actor.userId,
+          method: 'business_app',
+        });
+      }
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'integration.business_app_owner_changed',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'channel_account',
+        entityId: account.id,
+        metadata: { from: account.ownerUserId, to: owner.id, chats: chats.length },
+      });
+    });
+  }
+
+  private async ownerNames(accounts: ChannelAccount[]): Promise<Map<string, string>> {
+    const ids = accounts.flatMap((a) => (a.ownerUserId ? [a.ownerUserId] : []));
+    if (!ids.length) return new Map();
+    const users = await this.prisma.db.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, displayName: true },
+    });
+    return new Map(users.map((u) => [u.id, u.displayName]));
+  }
+}
+
+function canSync(a: ChannelAccount, now = Date.now()): boolean {
+  return Boolean(
+    a.linkedAt &&
+    now < a.linkedAt.getTime() + SYNC_WINDOW_MS &&
+    (!a.contactsSyncAt || !a.historySyncAt),
+  );
+}
+
+function businessAppStatus(a: ChannelAccount, owners: Map<string, string>): BusinessAppStatus {
+  const ownerName = a.ownerUserId ? owners.get(a.ownerUserId) : undefined;
+  return {
+    owner: a.ownerUserId && ownerName ? { id: a.ownerUserId, name: ownerName } : null,
+    linkedAt: a.linkedAt?.toISOString() ?? null,
+    contactsSyncAt: a.contactsSyncAt?.toISOString() ?? null,
+    historySyncAt: a.historySyncAt?.toISOString() ?? null,
+    historyProgress: a.historyProgress,
+    syncError: a.syncError,
+    disconnectedAt: a.disconnectedAt?.toISOString() ?? null,
+    disconnectReason: a.disconnectReason,
+    canSync: canSync(a),
+  };
 }

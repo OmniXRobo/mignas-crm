@@ -10,7 +10,11 @@ export type AssignmentMethod =
   | 'call'
   | 'auto_number'
   | 'auto_ad'
-  | 'import';
+  | 'import'
+  /** The consultant who owns a WhatsApp Business app number (ADR 0034). */
+  | 'business_app'
+  /** Staff moved a phone-app chat to the main number to continue it in the CRM (ADR 0034). */
+  | 'handover';
 
 export interface AssignmentChange {
   organizationId: string;

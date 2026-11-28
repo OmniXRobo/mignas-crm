@@ -15,6 +15,9 @@ import {
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import {
+  type BusinessAppStatus,
+  businessAppOwnerSchema,
+  linkBusinessAppSchema,
   callingSettingSchema,
   channelAccountInputSchema,
   type ChannelCheck,
@@ -133,5 +136,38 @@ export class WhatsAppSetupController {
     @Body(new ZodPipe(callingSettingSchema)) body: z.infer<typeof callingSettingSchema>,
   ): Promise<void> {
     await this.whatsapp.setCalling(actor, id, body.enabled);
+  }
+
+  /** Links a consultant's WhatsApp Business app number after Embedded Signup (ADR 0034). */
+  @Can('integration.manage')
+  @Post('business-app')
+  @ApiZodBody(linkBusinessAppSchema)
+  linkBusinessApp(
+    @Staff() actor: StaffActor,
+    @ZodBody(linkBusinessAppSchema) body: z.output<typeof linkBusinessAppSchema>,
+  ): Promise<{ id: string; check: ChannelCheck }> {
+    return this.whatsapp.linkBusinessApp(actor, body);
+  }
+
+  /** Asks Meta again for the phone's contacts and history (only within 24 hours of linking). */
+  @Can('integration.manage')
+  @Post('accounts/:id/business-app-sync')
+  @HttpCode(200)
+  requestSync(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<BusinessAppStatus> {
+    return this.whatsapp.requestBusinessAppSync(actor, id);
+  }
+
+  @Can('integration.manage')
+  @Put('accounts/:id/owner')
+  @HttpCode(204)
+  async setOwner(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(businessAppOwnerSchema)) body: z.infer<typeof businessAppOwnerSchema>,
+  ): Promise<void> {
+    await this.whatsapp.setBusinessAppOwner(actor, id, body.userId);
   }
 }

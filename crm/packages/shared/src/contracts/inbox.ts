@@ -92,6 +92,12 @@ export const messageViewSchema = z.object({
   error: z.string().nullable(),
   attachments: z.array(attachmentViewSchema),
   reactions: z.array(z.object({ emoji: z.string(), direction: z.enum(['inbound', 'outbound']) })),
+  /**
+   * `business_app`: sent or received on a consultant's WhatsApp Business phone app;
+   * `history`: copied from that phone's past chats (ADR 0034); `export`: imported from WhatsApp's
+   * "Export chat" file (ADR 0035). Null for CRM and Cloud API messages.
+   */
+  origin: z.enum(['business_app', 'history', 'export']).nullable(),
 });
 export type MessageView = z.infer<typeof messageViewSchema>;
 
@@ -235,6 +241,15 @@ export const metaAppInputSchema = z.object({
     .trim()
     .regex(/^[A-Za-z0-9]{16,128}$/, 'Copy the App Secret exactly as Meta shows it')
     .optional(),
+  /**
+   * Embedded Signup configuration id (Facebook Login for Business > Configurations), needed to
+   * link consultants' WhatsApp Business app numbers (ADR 0034). Empty clears it.
+   */
+  signupConfigId: z
+    .string()
+    .trim()
+    .regex(/^(\d{5,30})?$/, 'Digits only, copied from Meta')
+    .optional(),
 });
 export type MetaAppInput = z.infer<typeof metaAppInputSchema>;
 
@@ -250,11 +265,54 @@ export interface ChannelAccountView {
   callingEnabled: boolean;
   tokenSet: boolean;
   lastWebhookAt: string | null;
+  /** Set for a consultant's number that stays in the WhatsApp Business phone app (ADR 0034). */
+  businessApp: BusinessAppStatus | null;
 }
+
+/** How a linked WhatsApp Business app number is doing (ADR 0034). */
+export interface BusinessAppStatus {
+  owner: { id: string; name: string } | null;
+  linkedAt: string | null;
+  /** When contacts / history were asked for; null means not yet (allowed once, within 24 hours). */
+  contactsSyncAt: string | null;
+  historySyncAt: string | null;
+  /** 0-100; 100 means all past chats are in. */
+  historyProgress: number | null;
+  syncError: string | null;
+  /** Meta removed the link, e.g. the phone app was not opened for about 14 days. */
+  disconnectedAt: string | null;
+  disconnectReason: string | null;
+  /** Contacts or history can still be asked for (less than 24 hours since linking). */
+  canSync: boolean;
+}
+
+/** What the Embedded Signup popup gave the browser, sent on to link the number (ADR 0034). */
+export const linkBusinessAppSchema = z.object({
+  /** authResponse.code from FB.login; valid for about 30 seconds. */
+  code: z.string().trim().min(10).max(2000),
+  wabaId: z
+    .string()
+    .trim()
+    .regex(/^\d{5,30}$/),
+  phoneNumberId: z
+    .string()
+    .trim()
+    .regex(/^\d{5,30}$/),
+  name: z.string().trim().min(1).max(80),
+  /** The consultant whose phone this is; every chat on the number becomes theirs. */
+  ownerUserId: z.uuid(),
+});
+export type LinkBusinessAppInput = z.infer<typeof linkBusinessAppSchema>;
+
+export const businessAppOwnerSchema = z.object({ userId: z.uuid() });
 
 /** Everything the WhatsApp connection screen shows (Founder only: integration.manage). */
 export interface WhatsAppSetupView {
-  app: { appId: string; secretSet: boolean } | null;
+  app: { appId: string; secretSet: boolean; signupConfigId: string | null } | null;
+  /** People a WhatsApp Business app number can belong to. */
+  staff: { id: string; name: string }[];
+  /** Graph API version for the Facebook SDK in the Embedded Signup popup. */
+  graphVersion: string;
   /** Paste into Meta: App > WhatsApp > Configuration > Callback URL. */
   callbackUrl: string;
   /** Paste into Meta next to the callback URL; created when the app is first saved. */
@@ -345,7 +403,13 @@ export interface ConversationDetail extends ConversationSummary {
   /** What the viewer may do here. */
   can: { reply: boolean; assign: boolean; claim: boolean; call: boolean };
   /** Why replying is blocked, if it is: the window closed or the number is paused/not connected. */
-  replyBlockedReason: 'window_closed' | 'channel_unavailable' | 'no_permission' | null;
+  replyBlockedReason:
+    'window_closed' | 'channel_unavailable' | 'no_permission' | 'business_app' | null;
+  /**
+   * For a chat on a consultant's phone app (ADR 0034): the main number it can be continued on in
+   * the CRM, or null when there is none. Null for every other chat.
+   */
+  handover: { channelName: string } | null;
 }
 
 export interface MessagePage {
@@ -483,3 +547,25 @@ export interface LabelView {
 }
 
 export const setLabelsSchema = z.object({ labelIds: z.array(z.uuid()).max(20) });
+
+// ───────────── Importing WhatsApp "Export chat" files (ADR 0035) ─────────────
+
+/** Form fields sent with the export file. */
+export const importChatExportSchema = z.object({
+  /** The name in the file that is our side (the consultant); asked for when it cannot be told. */
+  businessName: z.string().trim().min(1).max(200).optional(),
+});
+
+export interface ImportChatExportResult {
+  /** True when nothing was imported because our side could not be told: pick one of `participants`. */
+  needsSender: boolean;
+  participants: string[];
+  imported: number;
+  /** Already in the chat (newer than its oldest message, or imported before). */
+  skipped: number;
+  /** Photos, videos and files stored from the zip. */
+  files: number;
+  /** Oldest and newest imported message times. */
+  from: string | null;
+  to: string | null;
+}
