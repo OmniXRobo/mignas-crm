@@ -583,6 +583,23 @@ model ChannelAccount {
   templatesSyncedAt  DateTime?          @map("templates_synced_at") @db.Timestamptz(3)
   templatesSyncError String?            @map("templates_sync_error")
   lastWebhookAt      DateTime?          @map("last_webhook_at") @db.Timestamptz(3)
+  /// A consultant's number that stays in the WhatsApp Business phone app and is mirrored here
+  /// (Meta "coexistence", ADR 0034). Its chats are read-only in the CRM: replies happen on the phone.
+  onBusinessApp      Boolean            @default(false) @map("on_business_app")
+  /// The consultant whose phone this number is on. Every chat on it is theirs.
+  ownerUserId        String?            @map("owner_user_id") @db.Uuid
+  /// When the number was linked through Embedded Signup; contacts and history must be asked for
+  /// within 24 hours of this, once each.
+  linkedAt           DateTime?          @map("linked_at") @db.Timestamptz(3)
+  contactsSyncAt     DateTime?          @map("contacts_sync_at") @db.Timestamptz(3)
+  historySyncAt      DateTime?          @map("history_sync_at") @db.Timestamptz(3)
+  /// 0-100 as Meta reports it on the `history` webhook; 100 means the import is complete.
+  historyProgress    Int?               @map("history_progress")
+  /// Why contacts or history could not be copied (e.g. the consultant turned history sharing off).
+  syncError          String?            @map("sync_error")
+  /// Set when Meta says the phone app was disconnected (e.g. not opened for about 14 days).
+  disconnectedAt     DateTime?          @map("disconnected_at") @db.Timestamptz(3)
+  disconnectReason   String?            @map("disconnect_reason")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   createdBy          String?            @map("created_by") @db.Uuid
@@ -703,6 +720,9 @@ model Message {
   raw               Json?
   replyToExternalId String?          @map("reply_to_external_id")
   sentByUserId      String?          @map("sent_by_user_id") @db.Uuid
+  /// Where a message came from when not the CRM or the Cloud API: `business_app` (sent or received
+  /// on a consultant's phone, ADR 0034) or `history` (copied from the phone's past chats).
+  origin            String?
   /// When the provider says the message happened (inbound timestamp / first status).
   sentAt            DateTime?        @map("sent_at") @db.Timestamptz(3)
   deliveredAt       DateTime?        @map("delivered_at") @db.Timestamptz(3)
@@ -886,6 +906,9 @@ model MetaApp {
   appSecretEnc   Bytes    @map("app_secret_enc")
   /// AES-256-GCM (context `meta_app.verify_token`).
   verifyTokenEnc Bytes    @map("verify_token_enc")
+  /// Embedded Signup configuration id (Facebook Login for Business), used to link consultants'
+  /// WhatsApp Business app numbers (ADR 0034). Not a secret.
+  signupConfigId String?  @map("signup_config_id")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy      String?  @map("updated_by") @db.Uuid

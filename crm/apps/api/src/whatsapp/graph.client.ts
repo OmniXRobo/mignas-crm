@@ -50,6 +50,54 @@ export class GraphClient {
     return this.read<{ id: string }>(res);
   }
 
+  /**
+   * Swaps the Embedded Signup code (valid ~30 seconds) for the business's token
+   * (`GET /oauth/access_token?client_id&client_secret&code`, Tech Provider onboarding page,
+   * read 2026-11-28). Meta's page shows the answer only as "<BUSINESS_TOKEN>": the usual Graph
+   * reply is `{ access_token }`, and a bare string is accepted too.
+   */
+  async exchangeCode(
+    appId: string,
+    appSecret: string,
+    code: string,
+  ): Promise<GraphResult<{ accessToken: string }>> {
+    const q = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
+    let res: Response;
+    try {
+      res = await fetch(`${this.url('oauth/access_token')}?${q.toString()}`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      return {
+        ok: false,
+        error: { status: 0, code: null, message: `Could not reach Meta: ${String(e)}` },
+      };
+    }
+    const text = await res.text();
+    type Answer = { access_token?: unknown; error?: { message?: string; code?: number } };
+    const json = ((): Answer | null => {
+      try {
+        const v: unknown = JSON.parse(text);
+        return v && typeof v === 'object' ? (v) : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (res.ok && typeof json?.access_token === 'string')
+      return { ok: true, data: { accessToken: json.access_token } };
+    const bare = text.trim().replace(/^"|"$/g, '');
+    if (res.ok && !json && /^[A-Za-z0-9_-]{20,}$/.test(bare))
+      return { ok: true, data: { accessToken: bare } };
+    return {
+      ok: false,
+      error: {
+        status: res.status,
+        code: json?.error?.code ?? null,
+        message: json?.error?.message ?? `Meta answered ${String(res.status)}`,
+      },
+    };
+  }
+
   async call<T>(
     method: 'GET' | 'POST',
     path: string,

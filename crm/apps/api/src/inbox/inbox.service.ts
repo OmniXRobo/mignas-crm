@@ -299,6 +299,9 @@ export class InboxService {
       row.lastInboundAt && Date.now() < row.lastInboundAt.getTime() + SERVICE_WINDOW_MS,
     );
     const channelOk = row.channelAccount.enabled && Boolean(row.channelAccount.accessTokenEnc);
+    // A consultant's phone-app number: read-only here, replies happen on the phone (ADR 0034).
+    const onPhone = row.channelAccount.onBusinessApp;
+    const main = onPhone && canReply ? await this.mainChannel(row) : null;
     return {
       ...s,
       contact: {
@@ -311,17 +314,20 @@ export class InboxService {
       department: dept,
       can: {
         reply: canReply,
-        assign: this.allowed(actor, 'conversation.assign', row),
-        claim: row.assigneeId === null && canReply,
-        call: canReply && channelOk && row.channelAccount.callingEnabled,
+        assign: this.allowed(actor, 'conversation.assign', row) && !onPhone,
+        claim: row.assigneeId === null && canReply && !onPhone,
+        call: canReply && channelOk && row.channelAccount.callingEnabled && !onPhone,
       },
+      handover: main ? { channelName: main.name } : null,
       replyBlockedReason: !canReply
         ? 'no_permission'
-        : !channelOk
-          ? 'channel_unavailable'
-          : !windowOpen
-            ? 'window_closed'
-            : null,
+        : onPhone
+          ? 'business_app'
+          : !channelOk
+            ? 'channel_unavailable'
+            : !windowOpen
+              ? 'window_closed'
+              : null,
     };
   }
 
@@ -376,6 +382,7 @@ export class InboxService {
         sentBy: this.person(names, m.sentByUserId),
         error: errorText(m.error),
         attachments: attachments.filter((a) => a.messageId === m.id).map(attachmentView),
+        origin: originOf(m.origin),
         reactions: [...(reacts ?? new Map<'inbound' | 'outbound', string>())]
           .filter(([, emoji]) => emoji)
           .map(([direction, emoji]) => ({ emoji, direction })),
@@ -401,6 +408,8 @@ export class InboxService {
     await this.prisma.db.conversation.update({ where: { id: row.id }, data: { unreadCount: 0 } });
     const account = row.channelAccount;
     if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId) return;
+    // Opening a phone-app chat here must never show the customer blue ticks (ADR 0034).
+    if (account.onBusinessApp) return;
     const last = await this.prisma.db.message.findFirst({
       where: {
         conversationId: row.id,
@@ -622,6 +631,10 @@ export class InboxService {
     });
     if (existing) return this.messageView(actor, row.id, existing.id);
     const account = row.channelAccount;
+    if (account.onBusinessApp)
+      throw Problem.conflict(
+        'This chat is on the consultant’s WhatsApp Business app. Reply on the phone, or continue on the main number.',
+      );
     if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
     if (
@@ -800,6 +813,7 @@ export class InboxService {
       error: errorText(m.error),
       attachments: attachments.map(attachmentView),
       reactions: [],
+      origin: originOf(m.origin),
     };
   }
 
@@ -855,6 +869,10 @@ export class InboxService {
       ? this.allowed(actor, 'conversation.reply', row)
       : this.allowed(actor, 'conversation.assign', row);
     if (!may) throw Problem.forbidden();
+    if (row.channelAccount.onBusinessApp)
+      throw Problem.conflict(
+        'Chats on a consultant’s phone stay with them. Change the number’s owner in Settings > WhatsApp.',
+      );
     if (assigneeId) await this.checkAssignee(actor, assigneeId);
     if (row.assigneeId === assigneeId) return;
     await this.prisma.db.$transaction(async (tx) => {
@@ -1033,6 +1051,8 @@ export class InboxService {
         enabled: true,
         accessTokenEnc: { not: null },
         phoneNumberId: { not: null },
+        // Consultants' phone-app numbers are read-only here (ADR 0034).
+        onBusinessApp: false,
       },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, displayPhone: true },
@@ -1059,6 +1079,8 @@ export class InboxService {
     });
     if (!account?.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
+    if (account.onBusinessApp)
+      throw Problem.conflict('Start chats on this number from the consultant’s phone.');
     const phoneNumberId = account.phoneNumberId;
     const result = await this.prisma.db.$transaction(async (tx) => {
       // The same lock the webhook filing takes, so a reply arriving now never makes a second contact.
@@ -1113,6 +1135,95 @@ export class InboxService {
       return { conversation, created: !existing };
     });
     // An existing chat with a colleague stays theirs; say so without naming anyone.
+    if (!this.allowed(actor, 'conversation.read', result.conversation))
+      throw Problem.conflict('A colleague is already looking after this customer.');
+    return { conversationId: result.conversation.id, created: result.created };
+  }
+
+  // ───────────── Phone-app chats (ADR 0034) ─────────────
+
+  /**
+   * The main (API) number a phone-app chat can be continued on: one in the chat's department
+   * first, otherwise the oldest connected one.
+   */
+  private async mainChannel(row: { organizationId: string; departmentId: string | null }) {
+    const rows = await this.prisma.db.channelAccount.findMany({
+      where: {
+        organizationId: row.organizationId,
+        kind: 'wa_number',
+        onBusinessApp: false,
+        enabled: true,
+        accessTokenEnc: { not: null },
+        phoneNumberId: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, departmentId: true },
+    });
+    return (
+      rows.find((r) => r.departmentId && r.departmentId === row.departmentId) ?? rows[0] ?? null
+    );
+  }
+
+  /**
+   * Continues a phone-app chat in the CRM on the main number: opens (or finds) the same customer's
+   * chat there. It stays with the consultant who had it. If more than 24 hours passed since the
+   * customer last wrote to the main number, WhatsApp then only allows a template there.
+   */
+  async continueOnMain(actor: StaffActor, id: string): Promise<StartChatResult> {
+    const row = await this.load(actor, id);
+    if (!row.channelAccount.onBusinessApp)
+      throw Problem.conflict('This chat is already in the CRM.');
+    if (!this.allowed(actor, 'conversation.reply', row)) throw Problem.forbidden();
+    const main = await this.mainChannel(row);
+    if (!main) throw Problem.notConfigured('No main WhatsApp number is connected in the CRM.');
+    const holder = row.assigneeId ?? actor.userId;
+    const result = await this.prisma.db.$transaction(async (tx) => {
+      const existing = await tx.conversation.findUnique({
+        where: {
+          channelAccountId_contactId: { channelAccountId: main.id, contactId: row.contactId },
+        },
+      });
+      const conversation =
+        existing ??
+        (await tx.conversation.create({
+          data: {
+            organizationId: row.organizationId,
+            branchId: row.branchId,
+            channelAccountId: main.id,
+            contactId: row.contactId,
+            departmentId: main.departmentId ?? row.departmentId,
+            assigneeId: holder,
+          },
+        }));
+      const takeOver = existing && existing.assigneeId === null;
+      if (takeOver)
+        await tx.conversation.update({
+          where: { id: existing.id },
+          data: { assigneeId: holder, version: { increment: 1 } },
+        });
+      if (!existing || takeOver)
+        await recordAssignment(tx, {
+          organizationId: row.organizationId,
+          conversationId: conversation.id,
+          from: null,
+          to: holder,
+          by: actor.userId,
+          method: 'handover',
+        });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'conversation.continued_on_main',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'conversation',
+        entityId: conversation.id,
+        metadata: { fromConversationId: row.id, created: !existing },
+      });
+      return {
+        conversation: takeOver ? { ...conversation, assigneeId: holder } : conversation,
+        created: !existing,
+      };
+    });
     if (!this.allowed(actor, 'conversation.read', result.conversation))
       throw Problem.conflict('A colleague is already looking after this customer.');
     return { conversationId: result.conversation.id, created: result.created };
@@ -1319,7 +1430,14 @@ export class InboxService {
     const unique = [...new Set(ids)];
     if (assigneeId) await this.checkAssignee(actor, assigneeId);
     const rows = await this.prisma.db.conversation.findMany({
-      where: { AND: [{ id: { in: unique } }, this.where(actor, 'conversation.assign')] },
+      where: {
+        AND: [
+          { id: { in: unique } },
+          this.where(actor, 'conversation.assign'),
+          // Chats on a consultant's phone stay with them (ADR 0034).
+          { channelAccount: { onBusinessApp: false } },
+        ],
+      },
       select: { id: true, assigneeId: true },
     });
     const changing = rows.filter((r) => r.assigneeId !== assigneeId);
@@ -1428,4 +1546,8 @@ function errorText(e: Prisma.JsonValue | null): string | null {
   }
   const o = e as { message?: string };
   return o.message ?? 'WhatsApp could not deliver this message.';
+}
+
+function originOf(v: string | null): MessageView['origin'] {
+  return v === 'business_app' || v === 'history' ? v : null;
 }

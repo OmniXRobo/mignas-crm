@@ -42,6 +42,7 @@ function draft(content: MessageContent, replyTo: MessageView | null, id: string)
     error: null,
     attachments: [],
     reactions: [],
+    origin: null,
   };
 }
 

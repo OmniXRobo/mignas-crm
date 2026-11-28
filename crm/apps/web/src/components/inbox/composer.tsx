@@ -12,13 +12,18 @@ import {
   Pause,
   Play,
   Send,
+  Smartphone,
   Square,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { DropdownMenu } from 'radix-ui';
+import { api } from '@/lib/api';
+import { ProblemNote } from '../ui/problem';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../toast';
 import { Button } from '../ui/button';
@@ -123,6 +128,8 @@ export function Composer({
         ) : null}
       </div>
     );
+  // A consultant's WhatsApp Business app chat: read-only here (ADR 0034).
+  if (c.replyBlockedReason === 'business_app') return <PhoneAppBar c={c} />;
   if (c.replyBlockedReason)
     return (
       <div className="shrink-0 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
@@ -810,6 +817,41 @@ function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File
           <Send className="size-5 rtl:-scale-x-100" aria-hidden />
         )}
       </button>
+    </div>
+  );
+}
+
+/** Read-only bar for phone-app chats, with the way to carry on in the CRM on the main number. */
+function PhoneAppBar({ c }: { c: ConversationDetail }) {
+  const t = useTranslations('inbox');
+  const router = useRouter();
+  const move = useMutation({
+    mutationFn: () =>
+      api<{ conversationId: string }>(`/inbox/conversations/${c.id}/continue-on-main`, {
+        method: 'POST',
+      }),
+    onSuccess: (r) => {
+      router.push(`/inbox?c=${r.conversationId}`);
+    },
+  });
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
+      <p className="flex items-center gap-1.5">
+        <Smartphone className="size-4 shrink-0" aria-hidden />
+        {t('blocked_business_app')}
+      </p>
+      {c.handover ? (
+        <Button
+          variant="secondary"
+          busy={move.isPending}
+          onClick={() => {
+            move.mutate();
+          }}
+        >
+          {t('continueOnMain', { number: c.handover.channelName })}
+        </Button>
+      ) : null}
+      <ProblemNote error={move.error} />
     </div>
   );
 }

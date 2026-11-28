@@ -94,6 +94,8 @@ export async function sweepPush(
     WHERE m.created_at > ${since}
       AND m.direction = 'inbound'
       AND m.type <> 'system'
+      -- Chats on a consultant's phone app are read there (ADR 0034).
+      AND m.origin IS NULL
       AND (m.sent_at IS NULL OR m.sent_at > ${since})
       AND NOT EXISTS (SELECT 1 FROM push_sent p WHERE p.message_id = m.id)
     ORDER BY m.created_at ASC

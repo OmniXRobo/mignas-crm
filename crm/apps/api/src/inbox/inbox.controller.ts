@@ -263,6 +263,17 @@ export class InboxController {
     await this.inbox.markRead(actor, id);
   }
 
+  /** Continues a phone-app chat on the main number, in the CRM (ADR 0034). */
+  @Can('conversation.reply')
+  @Post('conversations/:id/continue-on-main')
+  @HttpCode(200)
+  continueOnMain(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<StartChatResult> {
+    return this.inbox.continueOnMain(actor, id);
+  }
+
   @Can('conversation.reply')
   @Post('conversations/:id/messages')
   @ApiZodBody(sendTextSchema)

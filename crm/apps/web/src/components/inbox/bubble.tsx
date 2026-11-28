@@ -115,7 +115,16 @@ export function Bubble({
           )}
         >
           {out && m.sentBy ? (
-            <p className="mb-0.5 text-xs font-medium text-muted">{m.sentBy.name}</p>
+            <p className="mb-0.5 text-xs font-medium text-muted">
+              {m.sentBy.name}
+              {m.origin
+                ? ` · ${t(m.origin === 'history' ? 'fromPhoneHistory' : 'fromPhone')}`
+                : null}
+            </p>
+          ) : out && m.origin ? (
+            <p className="mb-0.5 text-xs font-medium text-muted">
+              {t(m.origin === 'history' ? 'fromPhoneHistory' : 'fromPhone')}
+            </p>
           ) : null}
           {m.replyToExternalId ? (
             <div className="mb-1 rounded border-s-4 border-primary bg-surface2/70 px-2 py-1 text-xs">
@@ -295,7 +304,13 @@ function Content({ m }: { m: MessageView }) {
     case 'reaction':
       return <p>{c.emoji}</p>;
     case 'unsupported':
-      return <p className="text-muted italic">{t('kind_unsupported')}</p>;
+      return (
+        <p className="text-muted italic">
+          {c.providerType === 'media_placeholder'
+            ? t('kind_media_placeholder')
+            : t('kind_unsupported')}
+        </p>
+      );
     case 'call': {
       const Icon =
         c.outcome === 'completed'
