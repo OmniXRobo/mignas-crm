@@ -62,7 +62,8 @@ test('a number with a wrong token is saved but clearly not connected', async ({ 
   await form.getByRole('button', { name: 'Save and check' }).click();
   await expect(page.getByText(/Not connected yet/)).toBeVisible({ timeout: 30_000 });
   await shot(page, 'whatsapp-number-failed-light-en');
-  await expect(page.getByText('OmniX Global Ai WhatsApp')).toBeVisible();
+  // The number appears in its own row first, then again in the Catalogue card below.
+  await expect(page.getByText('OmniX Global Ai WhatsApp').first()).toBeVisible();
   await expectAccessible(page);
 });
 
