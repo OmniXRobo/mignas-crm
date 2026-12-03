@@ -114,6 +114,10 @@ export const conversationSummarySchema = z.object({
     username: z.string().nullable(),
     /** lead, client, traveller, corporate or supplier. */
     type: z.string(),
+    /** The business's own client status (ADR 0037). */
+    status: z
+      .object({ id: z.uuid(), name: z.string(), color: z.enum(LABEL_COLORS), closed: z.boolean() })
+      .nullable(),
   }),
   channel: z.object({ id: z.uuid(), name: z.string(), kind: z.string() }),
   assignee: z.object({ id: z.uuid(), name: z.string() }).nullable(),
@@ -338,6 +342,8 @@ export const conversationListQuerySchema = z.object({
   assigneeId: z.uuid().optional(),
   /** Only chats with this label. */
   labelId: z.uuid().optional(),
+  /** Only chats whose client has this status; `none` for clients without one (ADR 0037). */
+  statusId: z.union([z.uuid(), z.literal('none')]).optional(),
   /** lastMessageAt of the last row of the previous page. */
   before: z.iso.datetime({ offset: true }).optional(),
   /** The next page: chatListCursor() of the previous page's last row. */
@@ -527,6 +533,8 @@ export const updateChatContactSchema = z
     displayName: z.string().trim().min(1).max(120).optional(),
     type: z.enum(CONTACT_TYPES).optional(),
     preferredLanguage: z.enum(CONTACT_LANGUAGES).nullable().optional(),
+    /** One of the client statuses, or null to clear it (ADR 0037). */
+    statusId: z.uuid().nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 
@@ -547,6 +555,29 @@ export interface LabelView {
 }
 
 export const setLabelsSchema = z.object({ labelIds: z.array(z.uuid()).max(20) });
+
+// ───────────── Client statuses (ADR 0037) ─────────────
+
+export const clientStatusInputSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  color: z.enum(LABEL_COLORS),
+  /** The client's journey ends here (won, lost): not counted as in progress. */
+  closed: z.boolean().default(false),
+});
+export type ClientStatusInput = z.input<typeof clientStatusInputSchema>;
+
+export interface ClientStatusView {
+  id: string;
+  name: string;
+  color: LabelColor;
+  position: number;
+  closed: boolean;
+  /** Clients in this status whose chats the viewer can see. */
+  clients: number;
+}
+
+/** The whole list in its new order. */
+export const clientStatusOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(50) });
 
 // ───────────── Importing WhatsApp "Export chat" files (ADR 0035) ─────────────
 

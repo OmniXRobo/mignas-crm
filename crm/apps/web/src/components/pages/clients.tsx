@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { Avatar } from '../inbox/chat-list';
+import { StatusChip, useClientStatuses } from '../inbox/client-status';
 import { Page } from '../staff-shell';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -31,6 +32,8 @@ export function ClientsPage() {
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('');
   const [status, setStatus] = useState('all');
+  const [clientStatus, setClientStatus] = useState('');
+  const statuses = useClientStatuses();
   useEffect(() => {
     const h = setTimeout(() => {
       setSearch(typed.trim());
@@ -41,7 +44,7 @@ export function ClientsPage() {
   }, [typed]);
 
   const list = useInfiniteQuery({
-    queryKey: ['inbox', 'list', { clients: true, search, kind, status }],
+    queryKey: ['inbox', 'list', { clients: true, search, kind, status, clientStatus }],
     initialPageParam: '',
     queryFn: ({ pageParam }) =>
       api<ConversationSummary[]>(
@@ -50,6 +53,7 @@ export function ClientsPage() {
           status,
           ...(search ? { search } : {}),
           ...(kind ? { contactType: kind } : {}),
+          ...(clientStatus ? { statusId: clientStatus } : {}),
           ...(pageParam ? { cursor: pageParam } : {}),
         }).toString()}`,
       ),
@@ -105,6 +109,26 @@ export function ClientsPage() {
             ))}
           </Select>
         </label>
+        {statuses.data?.length ? (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted">{ti('clientStatus')}</span>
+            <Select
+              className="h-10 w-auto"
+              value={clientStatus}
+              onChange={(e) => {
+                setClientStatus(e.target.value);
+              }}
+            >
+              <option value="">{ti('allClientStatuses')}</option>
+              {statuses.data.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.clients})
+                </option>
+              ))}
+              <option value="none">{ti('noStatus')}</option>
+            </Select>
+          </label>
+        ) : null}
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted">{t('chats')}</span>
           <Select
@@ -135,6 +159,7 @@ export function ClientsPage() {
                 <th className="px-4 py-2 text-start font-medium">{t('name')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('phone')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('kind')}</th>
+                <th className="px-4 py-2 text-start font-medium">{ti('clientStatus')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('with')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('lastMessage')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('chat')}</th>
@@ -159,6 +184,9 @@ export function ClientsPage() {
                     {(CONTACT_TYPES as readonly string[]).includes(c.contact.type)
                       ? ti(`contactType_${c.contact.type as (typeof CONTACT_TYPES)[number]}`)
                       : c.contact.type}
+                  </td>
+                  <td className="px-4 py-2">
+                    {c.contact.status ? <StatusChip status={c.contact.status} /> : '—'}
                   </td>
                   <td className="px-4 py-2">{holder(c)}</td>
                   <td className="px-4 py-2 whitespace-nowrap">{when(c.lastMessageAt)}</td>

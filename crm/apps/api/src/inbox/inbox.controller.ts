@@ -28,6 +28,9 @@ import {
   type ChannelOption,
   type InboxCounts,
   labelInputSchema,
+  clientStatusInputSchema,
+  clientStatusOrderSchema,
+  type ClientStatusView,
   type LabelView,
   setLabelsSchema,
   startChatSchema,
@@ -64,6 +67,7 @@ import { Problem } from '../common/problem.js';
 import { sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { InboxService } from './inbox.service.js';
+import { ClientStatusesService } from './client-statuses.service.js';
 import { LabelsService } from './labels.service.js';
 import { ChatExportService } from './export.service.js';
 import { ChatExportImportService } from './export-import.service.js';
@@ -88,6 +92,7 @@ export class InboxController {
     private readonly inbox: InboxService,
     private readonly quick: QuickRepliesService,
     private readonly labels: LabelsService,
+    private readonly statuses: ClientStatusesService,
     private readonly exporter: ChatExportService,
     private readonly importer: ChatExportImportService,
   ) {}
@@ -145,6 +150,55 @@ export class InboxController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<void> {
     await this.labels.remove(actor, id);
+  }
+
+  @Can('conversation.read')
+  @Get('client-statuses')
+  statusList(@Staff() actor: StaffActor): Promise<ClientStatusView[]> {
+    return this.statuses.list(actor);
+  }
+
+  @Can('conversation.assign')
+  @Post('client-statuses')
+  @ApiZodBody(clientStatusInputSchema)
+  addStatus(
+    @Staff() actor: StaffActor,
+    @ZodBody(clientStatusInputSchema) body: z.output<typeof clientStatusInputSchema>,
+  ): Promise<{ id: string }> {
+    return this.statuses.create(actor, body);
+  }
+
+  @Can('conversation.assign')
+  @Put('client-statuses/order')
+  @HttpCode(204)
+  @ApiZodBody(clientStatusOrderSchema)
+  async orderStatuses(
+    @Staff() actor: StaffActor,
+    @ZodBody(clientStatusOrderSchema) body: z.output<typeof clientStatusOrderSchema>,
+  ): Promise<void> {
+    await this.statuses.reorder(actor, body.ids);
+  }
+
+  @Can('conversation.assign')
+  @Put('client-statuses/:id')
+  @HttpCode(204)
+  @ApiZodBody(clientStatusInputSchema)
+  async updateStatus(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(clientStatusInputSchema) body: z.output<typeof clientStatusInputSchema>,
+  ): Promise<void> {
+    await this.statuses.update(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Delete('client-statuses/:id')
+  @HttpCode(204)
+  async deleteStatus(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.statuses.remove(actor, id);
   }
 
   @Can('conversation.reply')

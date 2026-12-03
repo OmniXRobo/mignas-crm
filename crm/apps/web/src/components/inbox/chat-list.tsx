@@ -30,6 +30,7 @@ import {
   useChatPages,
   useCounts,
 } from './hooks';
+import { StatusChip, StatusFilter } from './client-status';
 import { LabelChip, LabelFilter } from './labels';
 import { NewChatDialog } from './new-chat';
 
@@ -61,6 +62,7 @@ export function ChatList({
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   const [labelId, setLabelId] = useState('');
+  const [statusId, setStatusId] = useState('');
   const [filter, setFilter] = useState<InboxFilter>('');
   const [starting, setStarting] = useState(false);
   useEffect(() => {
@@ -71,7 +73,7 @@ export function ChatList({
       clearTimeout(h);
     };
   }, [typed]);
-  const list = useChatPages(view, status, search, labelId, filter);
+  const list = useChatPages(view, status, search, labelId, filter, statusId);
   const counts = useCounts();
   const rows = useMemo(() => {
     const seen = new Set<string>();
@@ -162,6 +164,7 @@ export function ChatList({
           />
         </div>
         <LabelFilter value={labelId} onChange={setLabelId} />
+        <StatusFilter value={statusId} onChange={setStatusId} />
         <div className="flex flex-wrap items-center gap-1">
           <div role="tablist" aria-label={t('views')} className="flex gap-1">
             {tabs.map((tab) => (
@@ -225,8 +228,13 @@ export function ChatList({
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted">
             <MessageCircle className="size-8" aria-hidden />
-            <p>{search || labelId || filter ? t('noMatches') : t(`empty_${view}`)}</p>
-            {!search && !labelId && !filter && view === 'all' && me.can('integration.manage') ? (
+            <p>{search || labelId || statusId || filter ? t('noMatches') : t(`empty_${view}`)}</p>
+            {!search &&
+            !labelId &&
+            !statusId &&
+            !filter &&
+            view === 'all' &&
+            me.can('integration.manage') ? (
               <Link href="/settings/whatsapp" className="text-link underline">
                 {t('connectHint')}
               </Link>
@@ -339,6 +347,7 @@ function ChatRow({
               {t('fromAd')}
             </span>
           ) : null}
+          {c.contact.status ? <StatusChip status={c.contact.status} small /> : null}
           {c.labels.slice(0, 2).map((l) => (
             <LabelChip key={l.id} label={l} small />
           ))}

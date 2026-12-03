@@ -34,6 +34,7 @@ model Organization {
   quickReplies    QuickReply[]
   templates       MessageTemplate[]
   labels          Label[]
+  clientStatuses  ClientStatus[]
 
   @@map("organizations")
 }
@@ -521,6 +522,9 @@ model Contact {
   preferredLanguage String?     @map("preferred_language")
   ownerId           String?     @map("owner_id") @db.Uuid
   mergedIntoId      String?     @map("merged_into_id") @db.Uuid
+  /// Where the client stands in the business's own list of statuses (ADR 0037).
+  statusId          String?     @map("status_id") @db.Uuid
+  statusChangedAt   DateTime?   @map("status_changed_at") @db.Timestamptz(3)
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(3)
@@ -529,10 +533,12 @@ model Contact {
   organization  Organization      @relation(fields: [organizationId], references: [id])
   branch        Branch            @relation(fields: [branchId], references: [id])
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
+  status        ClientStatus?     @relation(fields: [statusId], references: [id])
   identities    ContactIdentity[]
   conversations Conversation[]
 
   @@index([organizationId, displayName])
+  @@index([statusId])
   @@map("contacts")
 }
 
@@ -950,6 +956,29 @@ model Label {
   @@map("labels")
 }
 
+/// One step in the business's own list of client statuses (ADR 0037), e.g. New, Interested, Won.
+model ClientStatus {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  /// One of the app's label colours: green, blue, amber, red, teal, gray.
+  color          String
+  /// Lower comes first.
+  position       Int       @default(0)
+  /// The client's journey ended here (won, lost, not interested): not counted as in progress.
+  closed         Boolean   @default(false)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  contacts     Contact[]
+
+  @@index([organizationId, position])
+  @@map("client_statuses")
+}
+
 model ConversationLabel {
   conversationId String   @map("conversation_id") @db.Uuid
   labelId        String   @map("label_id") @db.Uuid
@@ -1278,16 +1307,16 @@ model EaAgent {
 /// One of our own MT5 accounts streamed live to the client portal (item 18) by the OmniX Live
 /// Feed EA.
 model LiveFeed {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  name           String
-  tokenHash      String    @unique @map("token_hash")
-  enabled        Boolean   @default(true)
-  sortOrder      Int       @default(0) @map("sort_order")
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  name            String
+  tokenHash       String    @unique @map("token_hash")
+  enabled         Boolean   @default(true)
+  sortOrder       Int       @default(0) @map("sort_order")
   /// Latest account picture: balance, equity, positions, recent deals.
-  snapshot       Json?
+  snapshot        Json?
   /// Equity points for the chart, newest last (kept short).
-  history        Json      @default("[]")
+  history         Json      @default("[]")
   /// The EA running on this account, shown to clients (changed when the EA is swapped).
   eaName          String?   @map("ea_name")
   /// Our MT5 account behind this feed, run and filmed on the MT5 server (Founder only).
@@ -1306,10 +1335,10 @@ model LiveFeed {
   /// Last state the agent reported: starting, running or error.
   screenStatus    String?   @map("screen_status")
   screenSeenAt    DateTime? @map("screen_seen_at") @db.Timestamptz(3)
-  updatedAt      DateTime? @map("updated_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdBy      String?   @map("created_by") @db.Uuid
-  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  updatedAt       DateTime? @map("updated_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by") @db.Uuid
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   @@map("live_feeds")
 }

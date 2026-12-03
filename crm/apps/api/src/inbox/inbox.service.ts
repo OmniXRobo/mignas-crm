@@ -50,7 +50,7 @@ const TOKEN_CONTEXT = 'channel_account.access_token';
 const PAGE = 50;
 
 const ROW_INCLUDE = {
-  contact: { include: { identities: true } },
+  contact: { include: { identities: true, status: true } },
   channelAccount: true,
   labels: { include: { label: true } },
   adSource: { select: { id: true, headline: true, sourceUrl: true } },
@@ -164,6 +164,15 @@ export class InboxService {
         phone: wa?.phoneE164 ?? null,
         type: row.contact.type,
         username: wa?.username ?? null,
+        status:
+          row.contact.status && !row.contact.status.deletedAt
+            ? {
+                id: row.contact.status.id,
+                name: row.contact.status.name,
+                color: row.contact.status.color as LabelColor,
+                closed: row.contact.status.closed,
+              }
+            : null,
       },
       channel: {
         id: row.channelAccount.id,
@@ -207,6 +216,8 @@ export class InboxService {
     if (q.labelId) and.push({ labels: { some: { labelId: q.labelId } } });
     if (q.before) and.push({ lastMessageAt: { lt: new Date(q.before) } });
     if (q.contactType) and.push({ contact: { type: q.contactType } });
+    if (q.statusId === 'none') and.push({ contact: { statusId: null } });
+    else if (q.statusId) and.push({ contact: { statusId: q.statusId } });
     if (q.filter === 'unread') and.push({ unreadCount: { gt: 0 } });
     if (q.filter === 'waiting') and.push({ lastMessageDir: 'inbound' });
     // "waiting" lists the longest-waiting customer first; everything else newest first.
@@ -1016,6 +1027,18 @@ export class InboxService {
       diff.type = { from: c.type, to: input.type };
     if (input.preferredLanguage !== undefined && input.preferredLanguage !== c.preferredLanguage)
       diff.preferredLanguage = { from: c.preferredLanguage, to: input.preferredLanguage };
+    if (input.statusId !== undefined && input.statusId !== c.statusId) {
+      if (input.statusId !== null) {
+        const known = await this.prisma.db.clientStatus.count({
+          where: { id: input.statusId, organizationId: actor.organizationId, deletedAt: null },
+        });
+        if (!known)
+          throw Problem.validation([
+            { path: 'statusId', message: 'Choose a status from the list.' },
+          ]);
+      }
+      diff.statusId = { from: c.statusId, to: input.statusId };
+    }
     if (!Object.keys(diff).length) return;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.contact.update({
@@ -1024,6 +1047,7 @@ export class InboxService {
           ...(diff.displayName ? { displayName: input.displayName } : {}),
           ...(diff.type ? { type: input.type } : {}),
           ...(diff.preferredLanguage ? { preferredLanguage: input.preferredLanguage } : {}),
+          ...(diff.statusId ? { statusId: input.statusId, statusChangedAt: new Date() } : {}),
           version: { increment: 1 },
         },
       });

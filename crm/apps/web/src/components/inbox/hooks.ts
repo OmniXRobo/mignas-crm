@@ -54,10 +54,11 @@ export function useChatPages(
   search: string,
   labelId: string,
   filter: InboxFilter,
+  statusId = '',
 ) {
   const poll = usePoll(POLL_MS);
   return useInfiniteQuery({
-    queryKey: ['inbox', 'list', { view, status, search, labelId, filter, paged: true }],
+    queryKey: ['inbox', 'list', { view, status, search, labelId, statusId, filter, paged: true }],
     queryFn: ({ pageParam }) =>
       api<ConversationSummary[]>(
         `/inbox/conversations?${new URLSearchParams({
@@ -65,6 +66,7 @@ export function useChatPages(
           status,
           ...(search ? { search } : {}),
           ...(labelId ? { labelId } : {}),
+          ...(statusId ? { statusId } : {}),
           ...(filter ? { filter } : {}),
           ...(pageParam ? { cursor: pageParam } : {}),
         }).toString()}`,

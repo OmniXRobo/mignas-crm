@@ -22,6 +22,7 @@ import { Spinner } from '../ui/spinner';
 import { Avatar } from './chat-list';
 import { fileUrl, formatSize } from './files';
 import { useNotes, useRefreshInbox } from './hooks';
+import { ChatClientStatus } from './client-status';
 import { ChatLabels } from './labels';
 
 /** Contact details and internal notes, beside the chat (over it on small screens). */
@@ -123,6 +124,7 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
             </div>
           ))}
         </dl>
+        <ChatClientStatus conversationId={c.id} status={c.contact.status} canEdit={c.can.reply} />
         <ChatLabels conversationId={c.id} labels={c.labels} canEdit={c.can.reply} />
         <Files id={c.id} />
         {me.can('conversation.export') ? (
