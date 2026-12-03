@@ -83,3 +83,25 @@ The owner's 24 needs:
 | 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection |
 | 25  | Consultants' WhatsApp Business app chats mirrored, read-only      | 🟡     | ADR 0034; built, waits for Tech Provider status and an Embedded Signup configuration      |
 | 26  | Chat history older than 6 months                                  | ✅     | ADR 0035: import WhatsApp "Export chat" files per chat; nothing is ever deleted           |
+
+## Second business: Mignas LLC (Business & Investment Consultancy)
+
+Same code, its own server, domain, Meta app and data; business-specific parts behind modules and
+settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas@gmail.com.
+
+| #   | Need                                                     | Status | Where                                          |
+| --- | -------------------------------------------------------- | ------ | ---------------------------------------------- |
+| M1  | WhatsApp API chat: voice, calls, location, photos, files | ✅     | Inbox                                          |
+| M2  | Roles, sign-in, create users                             | ✅     | Users, Roles                                   |
+| M3  | Consultants' WhatsApp Business app chats in the CRM      | 🟡     | ADR 0034; waits for Tech Provider status       |
+| M4  | Hide the EA / forex store                                | ✅     | ADR 0036, flag `module.ea_store` off           |
+| M5  | Status of each client, filters                           | ⬜     |                                                |
+| M6  | Chat dashboard by status and consultant                  | ⬜     |                                                |
+| M7  | Files page with folders; share internal and external     | ⬜     |                                                |
+| M8  | Create templates and submit them for approval            | ⬜     |                                                |
+| M9  | Meta lead forms auto-assigned to the linked consultant   | ⬜     | Click-to-WhatsApp ads already route (ADR 0028) |
+| M10 | Catalog in chat                                          | ⬜     |                                                |
+| M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                |
+
+Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a
+consultant's phone app through the CRM (the external share button opens the phone's share menu).

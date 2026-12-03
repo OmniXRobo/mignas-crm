@@ -6,6 +6,7 @@ import { Can, Staff } from '../auth/decorators.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
 import { ZodPipe } from '../common/zod.js';
+import { ModulesService } from '../prisma/modules.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const patchSchema = z.object({ enabled: z.boolean() });
@@ -23,6 +24,7 @@ export class FlagsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly modules: ModulesService,
   ) {}
 
   @Can('feature_flag.read')
@@ -68,5 +70,6 @@ export class FlagsController {
         diff: { enabled: { from: flag.enabled, to: body.enabled } },
       });
     });
+    this.modules.invalidate(actor.organizationId);
   }
 }

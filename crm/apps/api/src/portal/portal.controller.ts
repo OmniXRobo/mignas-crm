@@ -10,7 +10,7 @@ import {
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
-import { Can, Client, PortalAuth, Public, Staff } from '../auth/decorators.js';
+import { Can, Client, PortalAuth, Public, RequiresModule, Staff } from '../auth/decorators.js';
 import type { PortalActor, StaffActor } from '../auth/principal.js';
 import { SessionService } from '../auth/session.service.js';
 import { ENV, type Env } from '../config/env.js';
@@ -28,6 +28,7 @@ const createAccountSchema = z.object({
 });
 
 @ApiTags('portal')
+@RequiresModule('ea_store')
 @Controller('portal')
 export class PortalController {
   constructor(

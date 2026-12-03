@@ -230,7 +230,9 @@
     "heroSub": "Pick an EA, pay with USDT, and watch our own accounts trade live, second by second.",
     "feature1": "Our live trading, updated every few seconds",
     "feature2": "EA licences ready to run on your MT5 account",
-    "feature3": "Sign in safely with a one-time email code"
+    "feature3": "Sign in safely with a one-time email code",
+    "closedTitle": "There's no client area here",
+    "closedBody": "Please contact us on WhatsApp instead."
   },
   "password": {
     "title": "Password",

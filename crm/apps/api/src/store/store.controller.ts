@@ -37,7 +37,7 @@ import {
 } from '@flydesk/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { Can, Staff } from '../auth/decorators.js';
+import { Can, RequiresModule, Staff } from '../auth/decorators.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
 import { sendStoredFile, sendTextFile } from '../common/send-file.js';
@@ -81,6 +81,7 @@ const clientSearchSchema = z.object({ search: z.string().trim().max(100).default
 
 /** Staff side of the EA store (ADR 0031). Row scope is applied in the services. */
 @ApiTags('store')
+@RequiresModule('ea_store')
 @Controller('store')
 export class StoreController {
   constructor(

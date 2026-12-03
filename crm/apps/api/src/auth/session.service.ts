@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Session } from '@flydesk/db';
-import type { Grant } from '@flydesk/shared';
+import { type Grant, grantsWithoutModules } from '@flydesk/shared';
 import { requestContext } from '../common/request-context.js';
 import { Problem } from '../common/problem.js';
 import { AuditService } from '../audit/audit.service.js';
+import { ModulesService } from '../prisma/modules.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { PortalActor, StaffActor } from './principal.js';
 import { newToken, sha256 } from './tokens.js';
@@ -38,6 +39,7 @@ export class SessionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly modules: ModulesService,
   ) {}
 
   async createStaffSession(userId: string, stage: Stage): Promise<IssuedTokens> {
@@ -218,12 +220,16 @@ export class SessionService {
     this.touch(session, now);
 
     const roles = user.roles.map((ur) => ur.role);
-    const grants: Grant[] = roles.flatMap((r) =>
-      r.permissions.map((p) => ({
-        key: p.permissionKey as Grant['key'],
-        scope: p.scope,
-        ...(p.approval ? { approval: true } : {}),
-      })),
+    // A switched-off module's permissions are dropped here, so every check and menu follows (ADR 0036).
+    const grants: Grant[] = grantsWithoutModules(
+      roles.flatMap((r) =>
+        r.permissions.map((p) => ({
+          key: p.permissionKey as Grant['key'],
+          scope: p.scope,
+          ...(p.approval ? { approval: true } : {}),
+        })),
+      ),
+      await this.modules.disabled(user.organizationId),
     );
     const departmentIds = new Set<string>(user.teams.map((t) => t.team.departmentId));
     if (user.departmentId) departmentIds.add(user.departmentId);

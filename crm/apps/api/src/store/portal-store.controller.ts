@@ -33,7 +33,7 @@ import {
 import { checkLicence, type LicenceCheck } from '@flydesk/store';
 import type { Response } from 'express';
 import type { z } from 'zod';
-import { Client, PortalAuth, Public } from '../auth/decorators.js';
+import { Client, PortalAuth, Public, RequiresModule } from '../auth/decorators.js';
 import type { PortalActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
 import { sendStoredFile, sendTextFile } from '../common/send-file.js';
@@ -64,6 +64,7 @@ import { AppSettingsService } from './settings.service.js';
 /** The client portal's store: EAs, checkout, licences, MT5 accounts and the live dashboard. */
 @ApiTags('portal-store')
 @PortalAuth()
+@RequiresModule('ea_store')
 @Controller('portal/store')
 export class PortalStoreController {
   constructor(
@@ -259,6 +260,7 @@ export class PortalStoreController {
  */
 @ApiTags('ea')
 @Public()
+@RequiresModule('ea_store')
 @Controller()
 export class EaMachineController {
   constructor(

@@ -5,3 +5,4 @@ export * from './contracts/inbox.js';
 export * from './contracts/media.js';
 export * from './contracts/templates.js';
 export * from './contracts/store.js';
+export * from './modules/index.js';

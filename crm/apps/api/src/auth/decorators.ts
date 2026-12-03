@@ -1,5 +1,5 @@
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
-import type { PermissionKey } from '@flydesk/shared';
+import type { ModuleKey, PermissionKey } from '@flydesk/shared';
 import type { Request } from 'express';
 import type { PortalActor, StaffActor } from './principal.js';
 
@@ -8,6 +8,7 @@ export const IS_PORTAL = 'fd:portal';
 export const ALLOWED_STAGES = 'fd:stages';
 export const REQUIRED_PERMISSION = 'fd:permission';
 export const PASSWORD_CHANGE_OK = 'fd:password-change-ok';
+export const REQUIRED_MODULE = 'fd:module';
 
 /** No authentication. */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC, true);
@@ -22,6 +23,10 @@ export const AllowStages = (...stages: StaffActor['stage'][]): MethodDecorator =
 /** Reachable while the user must still replace a one-time password (the auth routes). */
 export const AllowWithOneTimePassword = (): MethodDecorator & ClassDecorator =>
   SetMetadata(PASSWORD_CHANGE_OK, true);
+
+/** The route exists only while this optional business module is switched on (ADR 0036). */
+export const RequiresModule = (key: ModuleKey): MethodDecorator & ClassDecorator =>
+  SetMetadata(REQUIRED_MODULE, key);
 
 /** Require a permission. Record-level scope checks happen in the service with `authorize`. */
 export const Can = (key: PermissionKey): MethodDecorator => SetMetadata(REQUIRED_PERMISSION, key);

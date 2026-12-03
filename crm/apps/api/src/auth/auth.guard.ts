@@ -1,15 +1,18 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { authorize, type PermissionKey } from '@flydesk/shared';
+import { authorize, type ModuleKey, type PermissionKey } from '@flydesk/shared';
 import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service.js';
 import { COOKIE } from '../common/cookies.js';
 import { Problem } from '../common/problem.js';
+import { ModulesService } from '../prisma/modules.service.js';
+import { OrganizationContext } from '../prisma/organization.service.js';
 import {
   ALLOWED_STAGES,
   IS_PORTAL,
   IS_PUBLIC,
   PASSWORD_CHANGE_OK,
+  REQUIRED_MODULE,
   REQUIRED_PERMISSION,
 } from './decorators.js';
 import type { StaffActor } from './principal.js';
@@ -25,10 +28,22 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
+    private readonly modules: ModulesService,
+    private readonly org: OrganizationContext,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
+    const module = this.reflector.getAllAndOverride<ModuleKey | undefined>(
+      REQUIRED_MODULE,
+      targets,
+    );
+    if (module) {
+      // A switched-off module's routes do not exist (ADR 0036), for staff, clients and the public.
+      const organizationId = await this.org.find();
+      if (!organizationId || !(await this.modules.enabled(organizationId, module)))
+        throw Problem.notFound();
+    }
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
     const req = context.switchToHttp().getRequest<Request>();
     const cookies = req.cookies as Record<string, string | undefined>;

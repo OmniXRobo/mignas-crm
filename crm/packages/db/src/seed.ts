@@ -6,7 +6,13 @@
  * FOUNDER_INITIAL_PASSWORD (≥ 12 chars) to create the Founder account.
  * The Founder must enrol MFA at first login before reaching any data.
  */
-import { ALL_PERMISSION_KEYS, buildDefaultRoles } from '@flydesk/shared';
+import {
+  ALL_PERMISSION_KEYS,
+  buildDefaultRoles,
+  MODULE_KEYS,
+  MODULES,
+  moduleFlagKey,
+} from '@flydesk/shared';
 import { createPrismaClient } from './client.js';
 import { hashPassword } from './password.js';
 
@@ -18,7 +24,7 @@ const DEPARTMENTS: { key: string; name: string }[] = [
   { key: 'finance', name: 'Finance' },
 ];
 
-export const FEATURE_FLAGS: { key: string; description: string }[] = [
+export const FEATURE_FLAGS: { key: string; description: string; enabled?: boolean }[] = [
   {
     key: 'whatsapp.cloud_api',
     description: 'WhatsApp Cloud API messaging (needs Meta credentials)',
@@ -34,6 +40,13 @@ export const FEATURE_FLAGS: { key: string; description: string }[] = [
   },
   { key: 'google_ads', description: 'Google Ads attribution (optional)' },
   { key: 'maintenance_mode', description: 'Show the maintenance page to staff and clients' },
+  // Optional business modules (ADR 0036): created switched on or off per the module's default; a
+  // re-run never changes what the Founder has set.
+  ...MODULE_KEYS.map((m) => ({
+    key: moduleFlagKey(m),
+    description: `Module: ${MODULES[m].description}`,
+    enabled: MODULES[m].defaultEnabled,
+  })),
 ];
 
 function required(name: string): string {
@@ -93,7 +106,12 @@ async function main(): Promise<void> {
       await prisma.featureFlag.upsert({
         where: { organizationId_key: { organizationId: org.id, key: f.key } },
         update: { description: f.description },
-        create: { organizationId: org.id, key: f.key, description: f.description, enabled: false },
+        create: {
+          organizationId: org.id,
+          key: f.key,
+          description: f.description,
+          enabled: f.enabled ?? false,
+        },
       });
     }
 
