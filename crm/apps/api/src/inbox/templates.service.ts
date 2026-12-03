@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@flydesk/db';
 import {
   baseMime,
+  draftComponents,
+  draftIsNamed,
   fillPlaceholders,
   mediaKindFor,
   type MessageContent,
@@ -9,6 +11,7 @@ import {
   type sendTemplateSchema,
   scopeFilter,
   type TemplateComponent,
+  type templateDraftSchema,
   type TemplateList,
   templateForm,
   type TemplateStatus,
@@ -34,6 +37,21 @@ const MAX_PAGES = 50;
 
 type TemplateRow = Prisma.MessageTemplateGetPayload<object>;
 type SendInput = z.output<typeof sendTemplateSchema>;
+type DraftInput = z.output<typeof templateDraftSchema>;
+interface HeaderFile {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+  size: number;
+}
+
+/** The example file a media header may carry (Resumable Upload API file types). */
+const HEADER_FILES: Record<'image' | 'video' | 'document', { mimes: string[]; maxBytes: number }> =
+  {
+    image: { mimes: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024 },
+    video: { mimes: ['video/mp4'], maxBytes: 16 * 1024 * 1024 },
+    document: { mimes: ['application/pdf'], maxBytes: 100 * 1024 * 1024 },
+  };
 
 interface MetaTemplate {
   id?: string;
@@ -343,6 +361,174 @@ export class TemplatesService {
     });
     return sent;
   }
+
+  /** The number's WhatsApp account and token, for changing its templates. */
+  private async accountFor(actor: StaffActor, channelAccountId: string) {
+    if (!scopeFilter(actor, 'template.submit')) throw Problem.forbidden();
+    const account = await this.prisma.db.channelAccount.findFirst({
+      where: { id: channelAccountId, organizationId: actor.organizationId },
+    });
+    if (!account) throw Problem.notFound();
+    if (!account.wabaId || !account.enabled || !account.accessTokenEnc)
+      throw Problem.notConfigured('This WhatsApp number is paused or not connected.');
+    return {
+      account,
+      wabaId: account.wabaId,
+      token: this.crypto.decrypt(account.accessTokenEnc, TOKEN_CONTEXT),
+    };
+  }
+
+  /**
+   * Sends a new template to Meta for review (`POST /{waba_id}/message_templates`). Meta answers
+   * with its id and status (usually PENDING); the decision arrives later through the
+   * `message_template_status_update` webhook and the list refresh.
+   */
+  async create(
+    actor: StaffActor,
+    input: DraftInput,
+    file: HeaderFile | undefined,
+  ): Promise<TemplateView> {
+    const { account, wabaId, token } = await this.accountFor(actor, input.channelAccountId);
+    const clash = await this.prisma.db.messageTemplate.findFirst({
+      where: {
+        organizationId: actor.organizationId,
+        wabaId,
+        name: input.name,
+        language: input.language,
+      },
+    });
+    if (clash)
+      throw Problem.validation([
+        { path: 'name', message: 'A template with this name and language already exists.' },
+      ]);
+
+    let handle: string | null = null;
+    if (input.header && input.header.kind !== 'text') {
+      const rule = HEADER_FILES[input.header.kind];
+      const mime = baseMime(file?.mimetype ?? '');
+      if (!file?.size)
+        throw Problem.validation([
+          { path: 'file', message: 'Add an example file for the header.' },
+        ]);
+      if (!rule.mimes.includes(mime) || file.size > rule.maxBytes)
+        throw Problem.validation([
+          {
+            path: 'file',
+            message: `Use ${rule.mimes.join(' or ')} up to ${String(rule.maxBytes / 1024 / 1024)} MB.`,
+          },
+        ]);
+      const app = await this.prisma.db.metaApp.findUnique({
+        where: { organizationId: actor.organizationId },
+      });
+      if (!app) throw Problem.notConfigured('Add the Meta app in WhatsApp settings first.');
+      const up = await this.graph.resumableUpload(
+        app.appId,
+        token,
+        new Uint8Array(file.buffer),
+        mime,
+        file.originalname.slice(0, 200) || 'example',
+      );
+      if (!up.ok) throw metaRefused(up.error.message);
+      handle = up.data.handle;
+    }
+
+    const components = draftComponents(input, handle);
+    const res = await this.graph.call<{ id?: string; status?: string; category?: string }>(
+      'POST',
+      `${wabaId}/message_templates`,
+      token,
+      {
+        name: input.name,
+        language: input.language,
+        category: input.category,
+        ...(draftIsNamed(input.body) ? { parameter_format: 'named' } : {}),
+        components,
+      },
+    );
+    if (!res.ok) throw metaRefused(res.error.message);
+    if (!res.data.id) throw metaRefused('Meta did not return the new template id.');
+
+    // Stored in the shape Meta lists templates in, so it shows straight away; the next refresh
+    // replaces it with Meta's own copy (with the media example's link).
+    const row = await this.prisma.db.$transaction(async (tx) => {
+      const t = await tx.messageTemplate.upsert({
+        where: {
+          organizationId_wabaId_externalId: {
+            organizationId: actor.organizationId,
+            wabaId,
+            externalId: res.data.id ?? '',
+          },
+        },
+        create: {
+          organizationId: actor.organizationId,
+          wabaId,
+          externalId: res.data.id ?? '',
+          name: input.name,
+          language: input.language,
+          category: (res.data.category ?? input.category).toUpperCase(),
+          status: (res.data.status ?? 'PENDING').toUpperCase(),
+          parameterFormat: draftIsNamed(input.body) ? 'named' : 'positional',
+          components: components as unknown as Prisma.InputJsonValue,
+        },
+        update: {},
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'template.submitted',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'message_template',
+        entityId: t.id,
+        metadata: {
+          channelAccountId: account.id,
+          name: input.name,
+          language: input.language,
+          category: input.category,
+          status: t.status,
+        },
+      });
+      return t;
+    });
+    return view(row);
+  }
+
+  /**
+   * Deletes a template in Meta by name (`DELETE /{waba_id}/message_templates?name=`), which removes
+   * every language of that name. Messages already sent keep their own copy.
+   */
+  async remove(actor: StaffActor, templateId: string): Promise<void> {
+    const t = await this.prisma.db.messageTemplate.findFirst({
+      where: { id: templateId, organizationId: actor.organizationId },
+    });
+    if (!t) throw Problem.notFound();
+    const account = await this.prisma.db.channelAccount.findFirst({
+      where: { organizationId: actor.organizationId, wabaId: t.wabaId },
+      orderBy: { enabled: 'desc' },
+    });
+    if (!account) throw Problem.notFound();
+    const { wabaId, token } = await this.accountFor(actor, account.id);
+    const q = new URLSearchParams({ name: t.name });
+    const res = await this.graph.call<{ success?: boolean }>(
+      'DELETE',
+      `${wabaId}/message_templates?${q.toString()}`,
+      token,
+    );
+    if (!res.ok) throw metaRefused(res.error.message);
+    await this.prisma.db.$transaction(async (tx) => {
+      const gone = await tx.messageTemplate.deleteMany({
+        where: { organizationId: actor.organizationId, wabaId, name: t.name },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'template.deleted',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'message_template',
+        entityId: t.id,
+        metadata: { name: t.name, languages: gone.count },
+      });
+    });
+  }
 }
 
 /** An Outgoing that is never sent: InboxService.send finds the stored copy first. */
@@ -353,6 +539,11 @@ function retryOnly(): Outgoing {
     anyTime: true,
     payload: () => ({}),
   };
+}
+
+/** Meta's own words, shown to whoever submitted the template. */
+function metaRefused(message: string): Problem {
+  return Problem.validation([{ path: 'meta', message: `Meta said: ${message}` }]);
 }
 
 function statusOf(s: string): TemplateStatus {

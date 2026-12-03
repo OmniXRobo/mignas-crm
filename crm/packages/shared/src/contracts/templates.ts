@@ -189,3 +189,176 @@ export const sendTemplateFieldsSchema = z.object({
     })
     .pipe(sendTemplateSchema),
 });
+
+// ───────────── Making templates in FlyDesk (ADR 0040) ─────────────
+
+/** Variables as Meta writes them: `{{1}}` (positional) or `{{first_name}}` (named). */
+const VARIABLE = /\{\{\s*([a-z0-9_]+)\s*\}\}/g;
+
+/** The variable names in a text, in order of first appearance. */
+export function templateVariables(text: string): string[] {
+  const seen: string[] = [];
+  for (const m of text.matchAll(VARIABLE)) {
+    const v = m[1] ?? '';
+    if (!seen.includes(v)) seen.push(v);
+  }
+  return seen;
+}
+
+const buttonText = z.string().trim().min(1).max(25);
+
+export const templateButtonDraftSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('QUICK_REPLY'), text: buttonText }),
+  z.object({
+    type: z.literal('URL'),
+    text: buttonText,
+    url: z.url({ protocol: /^https$/ }).max(2000),
+  }),
+  z.object({
+    type: z.literal('PHONE_NUMBER'),
+    text: buttonText,
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\+[1-9]\d{6,18}$/, 'Use the full number with country code, like +971501234567.'),
+  }),
+]);
+export type TemplateButtonDraft = z.infer<typeof templateButtonDraftSchema>;
+
+export const TEMPLATE_LANGUAGES = ['en', 'en_US', 'en_GB', 'ar', 'hi', 'ur', 'fr', 'ru'] as const;
+
+/**
+ * A new template to send to Meta for approval (multipart: these fields as JSON in `data`, plus
+ * `file` for a photo, video or PDF header, which Meta shows the reviewer as the example).
+ */
+export const templateDraftSchema = z
+  .object({
+    channelAccountId: z.uuid(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(512)
+      .regex(/^[a-z0-9_]+$/, 'Use lowercase letters, numbers and _ only.'),
+    language: z.enum(TEMPLATE_LANGUAGES),
+    category: z.enum(['MARKETING', 'UTILITY']),
+    header: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('text'), text: z.string().trim().min(1).max(60) }),
+        z.object({ kind: z.enum(['image', 'video', 'document']) }),
+      ])
+      .nullable()
+      .default(null),
+    body: z.string().trim().min(1).max(1024),
+    /** Example values for the body's variables, by name ("1", "first_name"…). */
+    examples: z.record(z.string(), z.string().trim().min(1).max(200)).default({}),
+    footer: z.string().trim().max(60).optional(),
+    buttons: z.array(templateButtonDraftSchema).max(10).default([]),
+  })
+  .superRefine((d, ctx) => {
+    if (d.header?.kind === 'text' && templateVariables(d.header.text).length)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['header', 'text'],
+        message: 'The header cannot have variables here. Put them in the message.',
+      });
+    const vars = templateVariables(d.body);
+    const positional = vars.every((v) => /^\d+$/.test(v));
+    if (vars.length && !positional && vars.some((v) => /^\d+$/.test(v)))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['body'],
+        message: 'Use either numbers ({{1}}) or names ({{first_name}}) for variables, not both.',
+      });
+    if (positional && vars.some((v, i) => v !== String(i + 1)))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['body'],
+        message: 'Number the variables in order: {{1}}, then {{2}}, and so on.',
+      });
+    for (const v of vars)
+      if (!d.examples[v])
+        ctx.addIssue({
+          code: 'custom',
+          path: ['examples', v],
+          message: `Give an example for {{${v}}}. Meta's reviewers need one.`,
+        });
+    if (d.buttons.filter((b) => b.type === 'URL').length > 2)
+      ctx.addIssue({ code: 'custom', path: ['buttons'], message: 'At most 2 website buttons.' });
+    if (d.buttons.filter((b) => b.type === 'PHONE_NUMBER').length > 1)
+      ctx.addIssue({ code: 'custom', path: ['buttons'], message: 'At most 1 call button.' });
+  });
+export type TemplateDraft = z.input<typeof templateDraftSchema>;
+
+/** The multipart field holding `templateDraftSchema` as JSON. */
+export const templateDraftFieldsSchema = z.object({
+  data: z
+    .string()
+    .max(64_000)
+    .transform((s, ctx) => {
+      try {
+        return JSON.parse(s) as unknown;
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'data must be JSON' });
+        return z.NEVER;
+      }
+    })
+    .pipe(templateDraftSchema),
+});
+
+/**
+ * The components Meta expects when a template is created
+ * (docs/integrations/meta-whatsapp.md, "Creating templates").
+ */
+export function draftComponents(
+  d: z.output<typeof templateDraftSchema>,
+  headerHandle: string | null,
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  if (d.header?.kind === 'text') out.push({ type: 'HEADER', format: 'TEXT', text: d.header.text });
+  else if (d.header) {
+    if (!headerHandle) throw new Error('A media header needs its uploaded example.');
+    out.push({
+      type: 'HEADER',
+      format: d.header.kind.toUpperCase(),
+      example: { header_handle: [headerHandle] },
+    });
+  }
+  const vars = templateVariables(d.body);
+  const named = vars.length > 0 && !/^\d+$/.test(vars[0] ?? '');
+  out.push({
+    type: 'BODY',
+    text: d.body,
+    ...(vars.length
+      ? named
+        ? {
+            example: {
+              body_text_named_params: vars.map((v) => ({
+                param_name: v,
+                example: d.examples[v] ?? '',
+              })),
+            },
+          }
+        : { example: { body_text: [vars.map((v) => d.examples[v] ?? '')] } }
+      : {}),
+  });
+  if (d.footer) out.push({ type: 'FOOTER', text: d.footer });
+  if (d.buttons.length)
+    out.push({
+      type: 'BUTTONS',
+      buttons: d.buttons.map((b) =>
+        b.type === 'QUICK_REPLY'
+          ? { type: 'QUICK_REPLY', text: b.text }
+          : b.type === 'URL'
+            ? { type: 'URL', text: b.text, url: b.url }
+            : { type: 'PHONE_NUMBER', text: b.text, phone_number: b.phone },
+      ),
+    });
+  return out;
+}
+
+/** True when the body uses `{{first_name}}`-style variables (Meta's `parameter_format: named`). */
+export function draftIsNamed(body: string): boolean {
+  const vars = templateVariables(body);
+  return vars.length > 0 && !/^\d+$/.test(vars[0] ?? '');
+}

@@ -7,6 +7,7 @@ import {
   Contact,
   Flag,
   FolderOpen,
+  LayoutTemplate,
   House,
   KeyRound,
   LogOut,
@@ -46,6 +47,7 @@ export interface NavItem {
     | 'inbox'
     | 'clients'
     | 'files'
+    | 'templates'
     | 'store'
     | 'payments'
     | 'licences'
@@ -90,6 +92,7 @@ export const NAV: NavItem[] = [
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
+  { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
   { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
   { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },

@@ -62,7 +62,7 @@ export interface TemplateSend {
   file?: File;
 }
 
-const STATUS_TONE = {
+export const STATUS_TONE = {
   APPROVED: 'success',
   PENDING: 'warning',
   IN_REVIEW: 'warning',

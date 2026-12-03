@@ -99,7 +99,7 @@ export class GraphClient {
   }
 
   async call<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     token: string,
     body?: Record<string, unknown>,
@@ -122,6 +122,65 @@ export class GraphClient {
       };
     }
     return this.read<T>(res);
+  }
+
+  /**
+   * Meta's Resumable Upload API (Graph API "Upload a file" guide, read 2026-12-03): opens a session
+   * on the app (`POST /{app_id}/uploads?file_name&file_length&file_type&access_token`, answer
+   * `{ id: "upload:…" }`), then sends the bytes (`POST /upload:…` with `Authorization: OAuth
+   * <token>` and `file_offset: 0`, answer `{ h }`). The handle is a template's example media.
+   */
+  async resumableUpload(
+    appId: string,
+    token: string,
+    bytes: Uint8Array,
+    mimeType: string,
+    fileName: string,
+  ): Promise<GraphResult<{ handle: string }>> {
+    const q = new URLSearchParams({
+      file_name: fileName,
+      file_length: String(bytes.byteLength),
+      file_type: mimeType,
+      access_token: token,
+    });
+    let res: Response;
+    try {
+      res = await fetch(`${this.url(`${appId}/uploads`)}?${q.toString()}`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      return {
+        ok: false,
+        error: { status: 0, code: null, message: `Could not reach Meta: ${String(e)}` },
+      };
+    }
+    const session = await this.read<{ id?: string }>(res);
+    if (!session.ok) return session;
+    const id = session.data.id;
+    if (!id?.startsWith('upload:'))
+      return { ok: false, error: { status: 502, code: null, message: 'Meta gave no upload id.' } };
+    try {
+      res = await fetch(this.url(id), {
+        method: 'POST',
+        headers: { Authorization: `OAuth ${token}`, file_offset: '0' },
+        body: bytes,
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e) {
+      return {
+        ok: false,
+        error: { status: 0, code: null, message: `Could not reach Meta: ${String(e)}` },
+      };
+    }
+    const done = await this.read<{ h?: string }>(res);
+    if (!done.ok) return done;
+    if (!done.data.h)
+      return {
+        ok: false,
+        error: { status: 502, code: null, message: 'Meta gave no file handle.' },
+      };
+    return { ok: true, data: { handle: done.data.h } };
   }
 
   private async read<T>(res: Response): Promise<GraphResult<T>> {

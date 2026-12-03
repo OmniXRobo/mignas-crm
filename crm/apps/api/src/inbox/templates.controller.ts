@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -15,7 +16,9 @@ import {
   MAX_MEDIA_BYTES,
   type MessageView,
   sendTemplateFieldsSchema,
+  templateDraftFieldsSchema,
   type TemplateList,
+  type TemplateView,
 } from '@flydesk/shared';
 import type { z } from 'zod';
 import { Can, Staff } from '../auth/decorators.js';
@@ -80,5 +83,33 @@ export class TemplatesController {
     @Body(new ZodPipe(sendTemplateFieldsSchema)) fields: z.output<typeof sendTemplateFieldsSchema>,
   ): Promise<MessageView> {
     return this.templates.send(actor, id, fields.data, file);
+  }
+
+  /**
+   * Sends a new template to Meta for approval (ADR 0040). Multipart: `data` (JSON,
+   * templateDraftSchema) and `file`, the example for a photo, video or PDF header.
+   */
+  @Can('template.submit')
+  @Post('templates')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024, files: 1 } }))
+  create(
+    @Staff() actor: StaffActor,
+    @UploadedFile() file: UploadedHeaderFile | undefined,
+    @Body(new ZodPipe(templateDraftFieldsSchema))
+    fields: z.output<typeof templateDraftFieldsSchema>,
+  ): Promise<TemplateView> {
+    return this.templates.create(actor, fields.data, file);
+  }
+
+  /** Deletes the template in Meta, every language of its name. */
+  @Can('template.submit')
+  @Delete('templates/:id')
+  @HttpCode(204)
+  async remove(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.templates.remove(actor, id);
   }
 }
