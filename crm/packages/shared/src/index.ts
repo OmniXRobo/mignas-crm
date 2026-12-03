@@ -7,3 +7,4 @@ export * from './contracts/templates.js';
 export * from './contracts/store.js';
 export * from './modules/index.js';
 export * from './contracts/library.js';
+export * from './contracts/leads.js';

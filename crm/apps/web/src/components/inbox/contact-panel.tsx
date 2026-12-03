@@ -6,6 +6,7 @@ import {
   type ChatFileView,
   type ConversationDetail,
   type ImportChatExportResult,
+  type LeadView,
 } from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, FileDown, FileText, FileUp, Mic, Pencil, Video, X } from 'lucide-react';
@@ -22,6 +23,7 @@ import { Spinner } from '../ui/spinner';
 import { Avatar } from './chat-list';
 import { fileUrl, formatSize } from './files';
 import { useNotes, useRefreshInbox } from './hooks';
+import { LeadRow } from '../pages/leads';
 import { ChatClientStatus } from './client-status';
 import { ChatLabels } from './labels';
 
@@ -126,6 +128,7 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
         </dl>
         <ChatClientStatus conversationId={c.id} status={c.contact.status} canEdit={c.can.reply} />
         <ChatLabels conversationId={c.id} labels={c.labels} canEdit={c.can.reply} />
+        <LeadAnswers id={c.id} />
         <Files id={c.id} />
         {me.can('conversation.export') ? (
           <div className="border-b border-line p-4">
@@ -226,6 +229,28 @@ function Notes({ id, canAdd }: { id: string; canAdd: boolean }) {
           </Button>
         </form>
       ) : null}
+    </section>
+  );
+}
+
+/** What the customer filled in on a Meta lead form before this chat began (ADR 0041). */
+function LeadAnswers({ id }: { id: string }) {
+  const t = useTranslations('leads');
+  const leads = useQuery({
+    queryKey: ['leads', 'conversation', id],
+    queryFn: () => api<LeadView[]>(`/leads/conversations/${id}`),
+  });
+  if (!leads.data?.length) return null;
+  return (
+    <section aria-labelledby="leads-h" className="border-b border-line px-4 pt-4">
+      <h3 id="leads-h" className="font-semibold">
+        {t('panelTitle')}
+      </h3>
+      <ul className="flex flex-col divide-y divide-line">
+        {leads.data.map((l) => (
+          <LeadRow key={l.id} lead={l} />
+        ))}
+      </ul>
     </section>
   );
 }

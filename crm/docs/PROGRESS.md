@@ -99,7 +99,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M6  | Chat dashboard by status and consultant                  | ✅     | ADR 0038; home page                              |
 | M7  | Files page with folders; share internal and external     | ✅     | ADR 0039; /files                                 |
 | M8  | Create templates and submit them for approval            | ✅     | ADR 0040; /templates                             |
-| M9  | Meta lead forms auto-assigned to the linked consultant   | ⬜     | Click-to-WhatsApp ads already route (ADR 0028)   |
+| M9  | Meta lead forms auto-assigned to the linked consultant   | ✅     | ADR 0041; /leads                                 |
 | M10 | Catalog in chat                                          | ⬜     |                                                  |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                  |
 

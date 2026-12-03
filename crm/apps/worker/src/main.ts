@@ -6,6 +6,8 @@ import { LIVE_CHANNEL, type LiveEvent, type LiveTopic } from '@flydesk/shared';
 import { loadEnv } from './env.js';
 import {
   downloadPendingMedia,
+  fileLeads,
+  type LeadDeps,
   type MediaDeps,
   ObjectStore,
   processWebhookInbox,
@@ -52,6 +54,18 @@ const media: MediaDeps | null =
     : null;
 if (!media) log.warn('media download off: S3_* or FIELD_ENCRYPTION_* not set');
 else if (!media.clamav) log.warn('media is stored without a virus scan: CLAMAV_HOST not set');
+
+/** Instant Form leads (ADR 0041): the Page token is decrypted with the field key. */
+const leads: LeadDeps | null =
+  env.FIELD_ENCRYPTION_KEYS && env.FIELD_ENCRYPTION_ACTIVE_KEY
+    ? {
+        prisma,
+        keyring: parseKeyring(env.FIELD_ENCRYPTION_KEYS, env.FIELD_ENCRYPTION_ACTIVE_KEY),
+        graphBase: env.META_GRAPH_BASE_URL,
+        graphVersion: env.META_GRAPH_VERSION,
+      }
+    : null;
+if (!leads) log.warn('lead forms off: FIELD_ENCRYPTION_* not set');
 
 /** Crypto payment checks (ADR 0031); need the field key to write licence keys. */
 const store: SweepDeps | null =
@@ -115,6 +129,9 @@ await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name:
 // Media has its own queue so a large download never delays the outbox or webhooks.
 const mediaQueue = new Queue('media', { connection: redis });
 await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'media.sweep' });
+// Leads call Meta for each lead's answers, so they wait on their own queue too.
+const leadsQueue = new Queue('leads', { connection: redis });
+await leadsQueue.upsertJobScheduler('leads-sweep', { every: 5000 }, { name: 'leads.sweep' });
 // Payment checks call public blockchain APIs, so they get their own queue as well.
 const storeQueue = new Queue('store', { connection: redis });
 await storeQueue.upsertJobScheduler(
@@ -183,6 +200,17 @@ const mediaWorker = new Worker(
   },
   { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
 );
+const leadsWorker = new Worker(
+  'leads',
+  async () => {
+    if (!leads) return { off: true };
+    const r = await fileLeads(leads);
+    if (r.filed || r.failed || r.retrying) log.info('leads swept', { ...r });
+    if (r.filed) live(['inbox']);
+    return r;
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
 const pushWorker = new Worker(
   'push',
   async (job) => {
@@ -214,6 +242,9 @@ storeWorker.on('failed', (job, err) => {
 });
 pushWorker.on('failed', (job, err) => {
   log.error('push job failed', { id: job?.id, error: err.message });
+});
+leadsWorker.on('failed', (job, err) => {
+  log.error('leads job failed', { id: job?.id, error: err.message });
 });
 mediaWorker.on('failed', (job, err) => {
   log.error('media job failed', { id: job?.id, error: err.message });
@@ -267,6 +298,7 @@ const health = createServer((req, res) => {
             worker.isRunning() &&
             events.isRunning() &&
             mediaWorker.isRunning() &&
+            leadsWorker.isRunning() &&
             pushWorker.isRunning() &&
             storeWorker.isRunning(),
         }),
@@ -288,6 +320,7 @@ async function shutdown(signal: string): Promise<void> {
     worker.close(),
     events.close(),
     mediaWorker.close(),
+    leadsWorker.close(),
     pushWorker.close(),
     storeWorker.close(),
   ]);
@@ -295,6 +328,7 @@ async function shutdown(signal: string): Promise<void> {
     maintenance.close(),
     domainEvents.close(),
     mediaQueue.close(),
+    leadsQueue.close(),
     pushQueue.close(),
     storeQueue.close(),
   ]);

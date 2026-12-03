@@ -12,6 +12,7 @@ import {
   waWebhookSchema,
 } from './payload.js';
 import { autoAssignee, recordAutoAssign } from './assign.js';
+import { ingestPageWebhook } from '../leads/leads.js';
 import { ingestCallsValue } from './calls.js';
 import { ingestTemplateStatus } from './templates.js';
 import { resolveContact, type Tx, waTime } from './contacts.js';
@@ -40,6 +41,8 @@ export interface IngestResult {
   templates: number;
   /** Contacts copied from a consultant's WhatsApp Business app (ADR 0034). */
   contacts: number;
+  /** Instant Form leads recorded from a Page webhook (ADR 0041). */
+  leads: number;
   /** Changes we could not file, with the reason (unknown number, unreadable item…). */
   skipped: string[];
 }
@@ -62,11 +65,17 @@ export async function processWebhookInbox(
     calls: 0,
     templates: 0,
     contacts: 0,
+    leads: 0,
     skipped: [],
   };
   try {
     const parsed = waWebhookSchema.safeParse(row.payload);
-    if (!parsed.success || parsed.data.object !== 'whatsapp_business_account') {
+    if (parsed.success && parsed.data.object === 'page') {
+      // Facebook Page webhooks carry Instant Form leads (ADR 0041).
+      const pageResult = await ingestPageWebhook(prisma, row.payload);
+      result.leads += pageResult.leads;
+      result.skipped.push(...pageResult.skipped);
+    } else if (!parsed.success || parsed.data.object !== 'whatsapp_business_account') {
       result.skipped.push('not a WhatsApp Business Account webhook');
     } else {
       for (const entry of parsed.data.entry) {

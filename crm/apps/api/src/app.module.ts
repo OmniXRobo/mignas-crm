@@ -8,6 +8,7 @@ import { ProblemFilter } from './common/problem.filter.js';
 import { ConfigModule } from './config/config.module.js';
 import { FlagsModule } from './flags/flags.module.js';
 import { LibraryModule } from './library/library.module.js';
+import { LeadsModule } from './leads/leads.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InboxModule } from './inbox/inbox.module.js';
 import { LiveModule } from './live/live.module.js';
@@ -38,6 +39,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     RolesModule,
     FlagsModule,
     LibraryModule,
+    LeadsModule,
     PortalModule,
     WhatsAppModule,
     LiveModule,

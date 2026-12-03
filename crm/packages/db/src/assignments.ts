@@ -10,6 +10,8 @@ export type AssignmentMethod =
   | 'call'
   | 'auto_number'
   | 'auto_ad'
+  /** A Meta Instant Form lead, shared by the form's or ad's list (ADR 0041). */
+  | 'auto_lead'
   | 'import'
   /** The consultant who owns a WhatsApp Business app number (ADR 0034). */
   | 'business_app'

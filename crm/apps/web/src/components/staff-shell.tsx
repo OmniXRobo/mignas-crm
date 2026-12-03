@@ -4,6 +4,7 @@ import type { MeResponse, PermissionKey } from '@flydesk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
+  ClipboardList,
   Contact,
   Flag,
   FolderOpen,
@@ -48,6 +49,7 @@ export interface NavItem {
     | 'clients'
     | 'files'
     | 'templates'
+    | 'leads'
     | 'store'
     | 'payments'
     | 'licences'
@@ -93,6 +95,7 @@ export const NAV: NavItem[] = [
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
+  { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
   { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
   { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },

@@ -37,6 +37,9 @@ model Organization {
   clientStatuses  ClientStatus[]
   libraryFolders  LibraryFolder[]
   libraryFiles    LibraryFile[]
+  leadPages       LeadPage[]
+  leadForms       LeadForm[]
+  leads           Lead[]
 
   @@map("organizations")
 }
@@ -1402,4 +1405,85 @@ model LibraryFile {
 
   @@index([organizationId, folderId])
   @@map("library_files")
+}
+
+/// A Facebook Page whose Instant Form leads come into the CRM (ADR 0041).
+model LeadPage {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// Meta's Page id.
+  pageId         String    @map("page_id")
+  name           String
+  /// Page access token, AES-256-GCM (context `lead_page.access_token`). Null once disconnected.
+  accessTokenEnc Bytes?    @map("access_token_enc")
+  enabled        Boolean   @default(true)
+  subscribedAt   DateTime? @map("subscribed_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  forms        LeadForm[]
+  leads        Lead[]
+
+  @@unique([organizationId, pageId])
+  @@index([pageId])
+  @@map("lead_pages")
+}
+
+/// An Instant Form, with the WhatsApp number its leads open a chat on and who gets them.
+model LeadForm {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  leadPageId       String    @map("lead_page_id") @db.Uuid
+  /// Meta's form id.
+  formId           String    @map("form_id")
+  name             String?
+  /// The number the lead's chat opens on; null means the first connected number.
+  channelAccountId String?   @map("channel_account_id") @db.Uuid
+  /// Consultants this form's leads are shared among; empty means the ad's, then the number's list.
+  assignUserIds    String[]  @default([]) @map("assign_user_ids") @db.Uuid
+  leadCount        Int       @default(0) @map("lead_count")
+  lastLeadAt       DateTime? @map("last_lead_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  page         LeadPage     @relation(fields: [leadPageId], references: [id])
+
+  @@unique([organizationId, formId])
+  @@map("lead_forms")
+}
+
+/// One lead from an Instant Form. The webhook only names it; the worker fetches the answers.
+model Lead {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  leadPageId     String    @map("lead_page_id") @db.Uuid
+  /// Meta's lead id (leadgen_id).
+  leadgenId      String    @map("leadgen_id")
+  formId         String    @map("form_id")
+  adId           String?   @map("ad_id")
+  submittedAt    DateTime  @map("submitted_at") @db.Timestamptz(3)
+  /// pending → filed, or failed after too many tries.
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  lastError      String?   @map("last_error")
+  /// The form's answers as JSON, AES-256-GCM (context `lead.fields`).
+  fieldsEnc      Bytes?    @map("fields_enc")
+  contactId      String?   @map("contact_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid
+  assigneeId     String?   @map("assignee_id") @db.Uuid
+  filedAt        DateTime? @map("filed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  page         LeadPage     @relation(fields: [leadPageId], references: [id])
+
+  @@unique([organizationId, leadgenId])
+  @@index([status, updatedAt])
+  @@index([organizationId, submittedAt(sort: Desc)])
+  @@index([conversationId])
+  @@map("leads")
 }
