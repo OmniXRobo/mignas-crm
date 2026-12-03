@@ -100,7 +100,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M7  | Files page with folders; share internal and external     | ✅     | ADR 0039; /files                                 |
 | M8  | Create templates and submit them for approval            | ✅     | ADR 0040; /templates                             |
 | M9  | Meta lead forms auto-assigned to the linked consultant   | ✅     | ADR 0041; /leads                                 |
-| M10 | Catalog in chat                                          | ⬜     |                                                  |
+| M10 | Catalog in chat                                          | ✅     | ADR 0042; attach menu → Products                 |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                  |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

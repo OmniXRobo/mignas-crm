@@ -24,6 +24,7 @@ import { useToast } from '../toast';
 import { cn } from '../ui/cn';
 import { MediaView } from './attachments';
 import { fileUrl } from './files';
+import { CatalogBubble, OrderBubble, ProductsBubble } from './products';
 
 /** Short text for a quoted message or a preview. */
 export function useContentText() {
@@ -57,6 +58,12 @@ export function useContentText() {
         return t('kind_unsupported');
       case 'call':
         return t(`call_${c.outcome}`);
+      case 'products':
+        return c.header ?? c.items[0]?.name ?? c.body ?? t('kind_products');
+      case 'catalog':
+        return c.body;
+      case 'order':
+        return c.text ?? t('kind_order');
     }
   };
 }
@@ -227,6 +234,12 @@ function Content({ m }: { m: MessageView }) {
           ) : null}
         </div>
       );
+    case 'products':
+      return <ProductsBubble c={c} />;
+    case 'catalog':
+      return <CatalogBubble c={c} />;
+    case 'order':
+      return <OrderBubble c={c} />;
     case 'location':
       return (
         <a

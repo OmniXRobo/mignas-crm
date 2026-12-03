@@ -159,3 +159,39 @@ Pinned to **v25.0** (released 2026-02-18, supported until 2028-07-29). v26.0 (20
 - Responses: `connect` returns `{ messaging_product, calls: [{ id }] }`; the other actions return `{ messaging_product, success: true }`.
 - Meta says to send `terminate` even when media already stopped, for correct billing.
 - Not described in the docs we read: trickle ICE, call-permission request message body, error codes. **Unverified** until the first real call.
+
+## Catalogue and product messages
+
+Checked 2026-12-03 against Meta's WhatsApp Cloud API catalog pages (catalogs overview,
+set-commerce-settings, single-product-messages, multi-product-messages, catalog-messages, share
+products, receive responses) and the messages/order webhook reference. Used by ADR 0042.
+
+Verified:
+
+- `GET /{phone-number-id}/whatsapp_commerce_settings` returns
+  `{"data":[{"is_cart_enabled":true,"is_catalog_visible":true,"id":"…"}]}`;
+  `POST /{phone-number-id}/whatsapp_commerce_settings?is_cart_enabled=…&is_catalog_visible=…`
+  returns `{"success":true}`. Defaults: cart on, catalogue hidden.
+- Single product: `type: "interactive"`, `interactive.type: "product"`, optional `body.text` and
+  `footer.text`, `action: {catalog_id, product_retailer_id}`. No header.
+- Multi-product: `interactive.type: "product_list"`, `header: {type: "text", text}` required,
+  `body.text` required, optional footer, `action: {catalog_id, sections: [{title,
+product_items: [{product_retailer_id}]}]}`; up to 30 products. Unknown products are dropped if
+  at least one matches, otherwise the request fails.
+- Catalogue: `interactive.type: "catalog_message"`, `body.text` (≤ 1024) required, optional
+  footer (≤ 60), `action: {name: "catalog_message", parameters: {thumbnail_product_retailer_id}}`
+  with `parameters` optional.
+- Interactive messages need no template; the single-product page says they are sent within
+  existing chat threads.
+- Order webhook: message `type: "order"`, `order: {catalog_id, text, product_items: [{
+product_retailer_id, quantity, item_price, currency}]}`.
+
+Not confirmed in the pages read (test with the first real catalogue):
+
+- `GET /{catalog-id}/products?fields=retailer_id,name,price,image_url,availability` for the
+  picker: the catalog SDK pages show `getProducts()` with `name` and `price` but not the raw path,
+  `retailer_id`, `image_url` or the permission needed (expected: `catalog_management`, with the
+  System User given access to the catalogue in Business Settings).
+- Section title length for multi-product messages; the CRM uses the list title cut to 24
+  characters.
+- Whether `item_price` can have decimals (the reference types it as a number, example `7.99`).

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module.js';
+import { CatalogController } from './catalog.controller.js';
+import { CatalogService } from './catalog.service.js';
 import { CallsController } from './calls.controller.js';
 import { CallsService } from './calls.service.js';
 import { InboxController } from './inbox.controller.js';
@@ -16,7 +18,13 @@ import { TypingController } from './typing.controller.js';
 
 @Module({
   imports: [WhatsAppModule],
-  controllers: [InboxController, CallsController, TemplatesController, TypingController],
+  controllers: [
+    InboxController,
+    CallsController,
+    TemplatesController,
+    TypingController,
+    CatalogController,
+  ],
   providers: [
     ClientStatusesService,
     DashboardService,
@@ -27,6 +35,7 @@ import { TypingController } from './typing.controller.js';
     CallsService,
     TemplatesService,
     LabelsService,
+    CatalogService,
   ],
   exports: [InboxService, TemplatesService],
 })

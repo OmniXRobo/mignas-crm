@@ -26,6 +26,7 @@ import { useCalls } from './calls';
 import { Composer } from './composer';
 import { ContactPanel } from './contact-panel';
 import { ForwardDialog } from './forward-dialog';
+import { ChatIdContext } from './products';
 import {
   useAssignmentLog,
   useConversation,
@@ -80,7 +81,9 @@ export function ConversationPane({ id, onBack }: { id: string; onBack: () => voi
           }}
           infoOpen={info}
         />
-        <Messages c={c} />
+        <ChatIdContext.Provider value={c.id}>
+          <Messages c={c} />
+        </ChatIdContext.Provider>
       </section>
       {info ? (
         <ContactPanel

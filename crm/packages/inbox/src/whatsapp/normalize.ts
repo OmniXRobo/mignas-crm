@@ -109,6 +109,24 @@ export function normalizeWaMessage(m: WaMessage): NormalizedMessage {
     }
   }
 
+  if (m.type === 'order' && m.order) {
+    const o = m.order;
+    return {
+      ...base,
+      content: {
+        kind: 'order',
+        ...(o.catalog_id ? { catalogId: o.catalog_id } : {}),
+        ...(o.text ? { text: o.text } : {}),
+        items: o.product_items.map((i) => ({
+          retailerId: i.product_retailer_id,
+          quantity: i.quantity,
+          ...(i.item_price !== undefined ? { itemPrice: i.item_price } : {}),
+          ...(i.currency ? { currency: i.currency } : {}),
+        })),
+      },
+    };
+  }
+
   if (m.type === 'button' && m.button) {
     return {
       ...base,
@@ -157,6 +175,12 @@ export function previewOf(content: MessageContent): string {
       return (content.body ?? content.name).slice(0, 200);
     case 'system':
       return content.body;
+    case 'products':
+      return (content.header ?? content.items[0]?.name ?? content.body ?? '').slice(0, 200);
+    case 'catalog':
+      return content.body.slice(0, 200);
+    case 'order':
+      return (content.text ?? '').slice(0, 200);
     case 'unsupported':
     case 'call':
       return '';

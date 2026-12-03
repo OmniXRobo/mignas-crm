@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   Send,
+  ShoppingBag,
   Smartphone,
   Square,
   Trash2,
@@ -32,6 +33,7 @@ import { Dialog } from '../ui/dialog';
 import { useContentText } from './bubble';
 import { ACCEPT, checkFile, formatSize, mimeOf, prepareImage } from './files';
 import { LocationDialog } from './location-dialog';
+import { ProductsDialog } from './products';
 import {
   fillQuickReply,
   matchQuickReplies,
@@ -64,11 +66,11 @@ export function Composer({
 }) {
   const t = useTranslations('inbox');
   const text = useContentText();
-  const { sendText, sendFile, sendLocation, sendTemplate } = useSender(c, sink);
+  const { sendText, sendFile, sendLocation, sendTemplate, sendProducts } = useSender(c, sink);
   const ping = useTypingPing(c.id);
   const [body, setBody] = useState('');
   const [staged, setStaged] = useState<File[]>([]);
-  const [dialog, setDialog] = useState<'location' | 'quick' | 'template' | null>(null);
+  const [dialog, setDialog] = useState<'location' | 'quick' | 'template' | 'products' | null>(null);
   const [recording, setRecording] = useState(false);
   const [qrIndex, setQrIndex] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -285,6 +287,15 @@ export function Composer({
                 <DropdownMenu.Item
                   className={item}
                   onSelect={() => {
+                    setDialog('products');
+                  }}
+                >
+                  <ShoppingBag className="size-4 text-link" aria-hidden />
+                  {t('attachProducts')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => {
                     setDialog('quick');
                   }}
                 >
@@ -395,6 +406,15 @@ export function Composer({
                   replyTo: i === 0 ? quoted : null,
                 });
             })();
+          }}
+        />
+      ) : null}
+      {dialog === 'products' ? (
+        <ProductsDialog
+          c={c}
+          onSend={(p) => void sendProducts(p)}
+          onClose={() => {
+            setDialog(null);
           }}
         />
       ) : null}

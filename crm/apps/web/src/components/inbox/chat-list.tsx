@@ -10,6 +10,8 @@ import {
   Mic,
   Phone,
   Search,
+  ShoppingBag,
+  ShoppingCart,
   UserRoundCog,
   Video,
 } from 'lucide-react';
@@ -382,6 +384,10 @@ function PreviewIcon({ kind }: { kind: string | null }) {
               ? MapPin
               : kind === 'call'
                 ? Phone
-                : null;
+                : kind === 'products' || kind === 'catalog'
+                  ? ShoppingBag
+                  : kind === 'order'
+                    ? ShoppingCart
+                    : null;
   return Icon ? <Icon className="size-3.5 shrink-0" aria-hidden /> : null;
 }

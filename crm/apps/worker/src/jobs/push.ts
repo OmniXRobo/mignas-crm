@@ -21,6 +21,7 @@ const KIND_LABEL: Record<string, string> = {
   sticker: 'Sticker',
   location: '📍 Location',
   contacts: '👤 Contact',
+  order: '🛒 Order',
 };
 
 /** The notification line for a message, like WhatsApp's: caption or text, else what was sent. */

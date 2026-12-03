@@ -117,4 +117,30 @@ describe('normalizing WhatsApp messages', () => {
       providerType: 'order',
     });
   });
+
+  it('a cart sent from the catalogue becomes an order', () => {
+    expect(
+      normalizeWaMessage(
+        msg({
+          type: 'order',
+          order: {
+            catalog_id: '194836987003835',
+            text: 'Love these!',
+            product_items: [
+              { product_retailer_id: 'di9ozbzfi4', quantity: 2, item_price: 30, currency: 'USD' },
+              { product_retailer_id: 'nqryix03ez', quantity: 1, item_price: 25, currency: 'USD' },
+            ],
+          },
+        }),
+      ).content,
+    ).toEqual({
+      kind: 'order',
+      catalogId: '194836987003835',
+      text: 'Love these!',
+      items: [
+        { retailerId: 'di9ozbzfi4', quantity: 2, itemPrice: 30, currency: 'USD' },
+        { retailerId: 'nqryix03ez', quantity: 1, itemPrice: 25, currency: 'USD' },
+      ],
+    });
+  });
 });

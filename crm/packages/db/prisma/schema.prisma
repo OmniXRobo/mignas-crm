@@ -597,6 +597,8 @@ model ChannelAccount {
   /// A consultant's number that stays in the WhatsApp Business phone app and is mirrored here
   /// (Meta "coexistence", ADR 0034). Its chats are read-only in the CRM: replies happen on the phone.
   onBusinessApp      Boolean            @default(false) @map("on_business_app")
+  /// The Commerce Manager catalogue linked to this number, for sending products (ADR 0042).
+  catalogId          String?            @map("catalog_id")
   /// The consultant whose phone this number is on. Every chat on it is theirs.
   ownerUserId        String?            @map("owner_user_id") @db.Uuid
   /// When the number was linked through Embedded Signup; contacts and history must be asked for

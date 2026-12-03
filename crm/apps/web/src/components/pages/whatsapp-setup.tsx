@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { runEmbeddedSignup, SignupError } from '@/lib/embedded-signup';
 import { useDates } from '@/lib/format';
+import { CatalogSetupCard } from '../inbox/catalog-setup';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
 import { Badge } from '../ui/badge';
@@ -57,6 +58,7 @@ export function WhatsAppSetupPage() {
           <AppCard view={setup.data} />
           <PasteCard view={setup.data} />
           <NumbersCard view={setup.data} />
+          <CatalogSetupCard accounts={setup.data.accounts} />
           <PhoneAppCard view={setup.data} />
         </div>
       )}

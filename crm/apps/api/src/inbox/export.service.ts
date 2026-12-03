@@ -42,6 +42,26 @@ export function exportLine(c: MessageContent): string | null {
         : '';
       return `[${who} WhatsApp call: ${c.outcome}${len}]`;
     }
+    case 'products':
+      return [
+        c.header,
+        c.body,
+        ...c.items.map(
+          (i) => `Product: ${[i.name ?? i.retailerId, i.price].filter(Boolean).join(' · ')}`,
+        ),
+        c.footer,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    case 'catalog':
+      return [c.body, '[Catalogue]', c.footer].filter(Boolean).join('\n');
+    case 'order':
+      return [
+        `Order: ${c.items.map((i) => `${String(i.quantity)} × ${i.retailerId}${i.itemPrice !== undefined ? ` (${String(i.itemPrice)}${i.currency ? ` ${i.currency}` : ''})` : ''}`).join(', ')}`,
+        c.text,
+      ]
+        .filter(Boolean)
+        .join('\n');
     case 'reaction':
       return null;
     case 'unsupported':

@@ -54,6 +54,37 @@ export const messageContentSchema = z.discriminatedUnion('kind', [
     outcome: z.enum(['completed', 'missed', 'rejected', 'failed']),
     durationSec: z.number().int().nonnegative().optional(),
   }),
+  /** One product (WhatsApp single-product message) or several (multi-product), ADR 0042. */
+  z.object({
+    kind: z.literal('products'),
+    catalogId: z.string(),
+    header: z.string().optional(),
+    body: z.string().optional(),
+    footer: z.string().optional(),
+    items: z.array(
+      z.object({
+        retailerId: z.string(),
+        name: z.string().optional(),
+        price: z.string().optional(),
+      }),
+    ),
+  }),
+  /** The business's whole catalogue, opened from a button. */
+  z.object({ kind: z.literal('catalog'), body: z.string(), footer: z.string().optional() }),
+  /** A cart the customer sent from the catalogue. */
+  z.object({
+    kind: z.literal('order'),
+    catalogId: z.string().optional(),
+    text: z.string().optional(),
+    items: z.array(
+      z.object({
+        retailerId: z.string(),
+        quantity: z.number(),
+        itemPrice: z.number().optional(),
+        currency: z.string().optional(),
+      }),
+    ),
+  }),
   z.object({ kind: z.literal('unsupported'), providerType: z.string().optional() }),
 ]);
 export type MessageContent = z.infer<typeof messageContentSchema>;

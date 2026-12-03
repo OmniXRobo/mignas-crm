@@ -54,6 +54,23 @@ export const waMessageSchema = z.looseObject({
     })
     .optional(),
   button: z.looseObject({ payload: z.string().optional(), text: z.string() }).optional(),
+  /** A cart sent from the catalogue (webhooks reference, messages/order). */
+  order: z
+    .looseObject({
+      catalog_id: z.string().optional(),
+      text: z.string().optional(),
+      product_items: z
+        .array(
+          z.looseObject({
+            product_retailer_id: z.string(),
+            quantity: z.coerce.number(),
+            item_price: z.coerce.number().optional(),
+            currency: z.string().optional(),
+          }),
+        )
+        .default([]),
+    })
+    .optional(),
   system: z
     .looseObject({ body: z.string().optional(), wa_id: z.string().optional(), type: z.string() })
     .optional(),

@@ -14,6 +14,7 @@ import { api, upload } from '@/lib/api';
 import { useToast } from '../toast';
 import { mimeOf } from './files';
 import { useRefreshInbox } from './hooks';
+import type { ProductsSend } from './products';
 import type { TemplateSend } from './templates';
 
 /** A message on its way: shown at once, replaced by the server's copy when it lands. */
@@ -190,5 +191,21 @@ export function useSender(c: ConversationDetail, sink: PendingSink) {
     [c.id, finish, sink],
   );
 
-  return { sendText, sendFile, sendLocation, sendTemplate };
+  const sendProducts = useCallback(
+    async ({ preview, ...req }: ProductsSend): Promise<void> => {
+      const clientId = crypto.randomUUID();
+      sink.add({ m: draft(preview, null, clientId) });
+      try {
+        const m = await api<MessageView>(`/inbox/conversations/${c.id}/products`, {
+          body: { ...req, clientId },
+        });
+        await finish(clientId, m, null);
+      } catch (e) {
+        await finish(clientId, null, e);
+      }
+    },
+    [c.id, finish, sink],
+  );
+
+  return { sendText, sendFile, sendLocation, sendTemplate, sendProducts };
 }
