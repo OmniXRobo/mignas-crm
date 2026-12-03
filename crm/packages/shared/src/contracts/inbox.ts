@@ -600,3 +600,56 @@ export interface ImportChatExportResult {
   from: string | null;
   to: string | null;
 }
+
+// ───────────── Chat dashboard (ADR 0038) ─────────────
+
+export const dashboardQuerySchema = z.object({
+  /** The viewer's time zone, for "today" and "this week" (weeks start on Monday). */
+  tz: z.string().min(1).max(64).default('Asia/Dubai'),
+});
+
+export interface DashboardView {
+  totals: {
+    /** Open chats the viewer can see. */
+    open: number;
+    unassigned: number;
+    /** Open chats with unread messages. */
+    unread: number;
+    /** Open chats where the customer wrote last. */
+    waiting: number;
+    /** Of those, waiting more than an hour. */
+    waitingOverHour: number;
+    newToday: number;
+    newThisWeek: number;
+    /** Clients whose status is not a finished one (ADR 0037). */
+    inProgress: number;
+    /** Clients whose status changed this week. */
+    statusChangesThisWeek: number;
+  };
+  /** Clients the viewer can see, per status in list order; `id` null is "No status". */
+  byStatus: {
+    id: string | null;
+    name: string;
+    color: LabelColor;
+    closed: boolean;
+    clients: number;
+  }[];
+  /** Open chats per person holding them, busiest first; the hidden Founder shows as Management. */
+  byConsultant: {
+    id: string | null;
+    name: string | null;
+    open: number;
+    unread: number;
+    waiting: number;
+    /** When the longest-waiting customer of theirs wrote. */
+    oldestWaitingAt: string | null;
+  }[];
+  /** The customers waiting longest for a reply. */
+  longestWaiting: {
+    conversationId: string;
+    contactName: string;
+    status: { name: string; color: LabelColor } | null;
+    assignee: string | null;
+    since: string;
+  }[];
+}

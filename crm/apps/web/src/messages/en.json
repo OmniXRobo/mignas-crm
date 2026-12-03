@@ -78,14 +78,18 @@
     "greeting": "Welcome, {name}",
     "yourRoles": "Your roles",
     "shortcuts": "Go to",
-    "phase": "OmniX CRM is built in steps. Chats, clients, the EA store, licences and payments appear here as each step ships.",
+    "phase": "This is your CRM. Each part appears here once it is switched on for your business.",
     "usersCard": "Invite staff, reset a lost authenticator, offboard someone.",
     "rolesCard": "See what each role can do.",
     "auditCard": "Every sign-in and change, tamper-evident.",
     "flagsCard": "Turn integrations on when they are configured.",
     "settingsCard": "Language, theme, password, devices and sessions.",
     "inboxCard": "WhatsApp chats with customers: yours, the waiting queue and everyone's.",
-    "clientsCard": "Everyone you chat with, as a list to search and filter."
+    "clientsCard": "Everyone you chat with, as a list to search and filter.",
+    "storeCard": "The EAs you sell, their plans, files and guides.",
+    "paymentsCard": "USDT payments to check and confirm.",
+    "licencesCard": "Licence keys issued to clients.",
+    "accountsCard": "Clients' MT5 accounts and the live screens."
   },
   "users": {
     "title": "Users",
@@ -1206,5 +1210,30 @@
     "addBroker": "Add broker",
     "removeBroker": "Remove {broker}",
     "noBrokers": "No IB links yet. Clients see no IB button until you add one."
+  },
+  "dashboard": {
+    "title": "Chats at a glance",
+    "loading": "Loading the dashboard…",
+    "open": "Open chats",
+    "unassigned": "Not assigned",
+    "unread": "Unread",
+    "waiting": "Waiting for reply",
+    "overHour": "{count, plural, =0 {none over an hour} one {# over an hour} other {# over an hour}}",
+    "newToday": "New today",
+    "thisWeek": "{count} this week",
+    "inProgress": "Clients in progress",
+    "changedThisWeek": "{count, plural, =0 {no status changes this week} one {# status change this week} other {# status changes this week}}",
+    "byStatus": "Clients by status",
+    "noStatuses": "No client statuses yet. Managers add them from a chat's contact panel.",
+    "noStatus": "No status",
+    "finished": "(finished)",
+    "byConsultant": "Open chats by consultant",
+    "noAssigned": "No open chats are assigned yet.",
+    "person": "Consultant",
+    "oldestWaiting": "Oldest waiting",
+    "management": "Management",
+    "longestWaiting": "Waiting longest for a reply",
+    "nobodyWaiting": "Nobody is waiting for a reply.",
+    "unassignedChat": "Not assigned"
   }
 }

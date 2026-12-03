@@ -41,6 +41,8 @@ import {
   type StaffOption,
   type ConversationDetail,
   conversationListQuerySchema,
+  dashboardQuerySchema,
+  type DashboardView,
   conversationStatusUpdateSchema,
   type ChatFileView,
   type ConversationSummary,
@@ -68,6 +70,7 @@ import { sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { InboxService } from './inbox.service.js';
 import { ClientStatusesService } from './client-statuses.service.js';
+import { DashboardService } from './dashboard.service.js';
 import { LabelsService } from './labels.service.js';
 import { ChatExportService } from './export.service.js';
 import { ChatExportImportService } from './export-import.service.js';
@@ -93,6 +96,7 @@ export class InboxController {
     private readonly quick: QuickRepliesService,
     private readonly labels: LabelsService,
     private readonly statuses: ClientStatusesService,
+    private readonly dashboard: DashboardService,
     private readonly exporter: ChatExportService,
     private readonly importer: ChatExportImportService,
   ) {}
@@ -233,6 +237,15 @@ export class InboxController {
     q: z.output<typeof conversationListQuerySchema>,
   ): Promise<ConversationSummary[]> {
     return this.inbox.list(actor, q);
+  }
+
+  @Can('conversation.read')
+  @Get('dashboard')
+  dashboardView(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(dashboardQuerySchema)) q: z.output<typeof dashboardQuerySchema>,
+  ): Promise<DashboardView> {
+    return this.dashboard.view(actor, q.tz);
   }
 
   @Can('conversation.read')

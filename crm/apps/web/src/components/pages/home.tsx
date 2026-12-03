@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMe } from '@/lib/me';
+import { ChatDashboard } from '../inbox/dashboard';
 import { NAV, navAllowed } from '../staff-shell';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
@@ -10,6 +11,10 @@ import { Card } from '../ui/card';
 const CARD_TEXT = {
   inbox: 'inboxCard',
   clients: 'clientsCard',
+  store: 'storeCard',
+  payments: 'paymentsCard',
+  licences: 'licencesCard',
+  accounts: 'accountsCard',
   users: 'usersCard',
   roles: 'rolesCard',
   audit: 'auditCard',
@@ -35,11 +40,15 @@ export function HomePage() {
           ))}
         </div>
       </div>
-      <Card className="fd-wall border-none">
-        <p className="max-w-2xl rounded-lg bg-bubble-out p-3 text-sm text-text shadow-sm">
-          {t('phase')}
-        </p>
-      </Card>
+      {me.can('conversation.read') ? (
+        <ChatDashboard />
+      ) : (
+        <Card className="fd-wall border-none">
+          <p className="max-w-2xl rounded-lg bg-bubble-out p-3 text-sm text-text shadow-sm">
+            {t('phase')}
+          </p>
+        </Card>
+      )}
       <section aria-labelledby="shortcuts">
         <h2 id="shortcuts" className="mb-3 text-sm font-medium text-muted">
           {t('shortcuts')}

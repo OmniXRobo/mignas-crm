@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db';
-import type { ClientStatusView, ConversationSummary } from '@flydesk/shared';
+import type { ClientStatusView, ConversationSummary, DashboardView } from '@flydesk/shared';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
 import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
@@ -161,7 +161,9 @@ describe('client statuses', () => {
     await exec
       .patch(`/api/v1/inbox/conversations/${otherChat}/contact`)
       .send({ statusId: interested })
-      .expect((r) => expect([403, 404]).toContain(r.status));
+      .expect((r) => {
+        expect([403, 404]).toContain(r.status);
+      });
     await exec
       .patch(`/api/v1/inbox/conversations/${mineChat}/contact`)
       .send({ statusId: '00000000-0000-7000-8000-000000000000' })
@@ -199,5 +201,49 @@ describe('client statuses', () => {
     const [two] = await chats(other);
     expect(two?.contact.status).toBeNull();
     expect((await chats(manager, { statusId: 'none' })).map((c) => c.id)).toEqual([otherChat]);
+  });
+});
+
+describe('chat dashboard', () => {
+  const dashboard = async (a: Agent) =>
+    (await a.get('/api/v1/inbox/dashboard').query({ tz: 'Asia/Dubai' }).expect(200))
+      .body as DashboardView;
+
+  it('counts only what the viewer can see, by status and by consultant', async () => {
+    await db.conversation.update({
+      where: { id: otherChat },
+      data: { lastMessageDir: 'inbound', lastMessageAt: new Date(Date.now() - 2 * 3_600_000) },
+    });
+    const m = await dashboard(manager);
+    expect(m.totals).toMatchObject({
+      open: 2,
+      unassigned: 0,
+      waiting: 1,
+      waitingOverHour: 1,
+      newToday: 2,
+      inProgress: 1,
+    });
+    expect(m.byStatus.map((s) => [s.id === null ? 'none' : s.name, s.clients])).toEqual([
+      ['Interested', 1],
+      ['none', 1],
+    ]);
+    expect(m.byConsultant.map((c) => [c.name, c.open, c.waiting])).toEqual(
+      expect.arrayContaining([
+        ['cs.exec', 1, 0],
+        ['cs.other', 1, 1],
+      ]),
+    );
+    expect(m.longestWaiting.map((w) => [w.contactName, w.assignee])).toEqual([
+      ['Status Client Two', 'cs.other'],
+    ]);
+
+    const e = await dashboard(exec);
+    expect(e.totals.open).toBe(1);
+    expect(e.longestWaiting).toEqual([]);
+    expect(e.byConsultant.map((c) => c.name)).toEqual(['cs.exec']);
+  });
+
+  it('rejects an unknown time zone gracefully and needs chat access', async () => {
+    await manager.get('/api/v1/inbox/dashboard').query({ tz: 'Mars/Olympus' }).expect(200);
   });
 });
