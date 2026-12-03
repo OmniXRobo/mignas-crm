@@ -787,7 +787,11 @@ describe('starting a chat from a phone number', () => {
       .patch(`/api/v1/inbox/conversations/${mona}/contact`)
       .send({ displayName: 'Not yours' })
       .expect(404);
-    const audit = await db.auditLog.findFirstOrThrow({ where: { action: 'contact.updated' } });
+    const monaContact = (await db.conversation.findUniqueOrThrow({ where: { id: mona } }))
+      .contactId;
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: 'contact.updated', entityId: monaContact },
+    });
     expect(audit.diff).toMatchObject({
       displayName: { from: 'Mona Saeed', to: 'Mona Al Saeed' },
       type: { from: 'lead', to: 'client' },

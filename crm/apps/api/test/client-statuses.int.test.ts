@@ -23,8 +23,13 @@ async function staff(email: string, roleKey: string, departmentKey?: string): Pr
   const org = await db.organization.findFirstOrThrow();
   const branch = await db.branch.findFirstOrThrow();
   const role = await db.role.findFirstOrThrow({ where: { key: roleKey } });
+  // A department of its own, so other test files' chats never show in these counts.
   const dept = departmentKey
-    ? await db.department.findFirstOrThrow({ where: { key: departmentKey } })
+    ? await db.department.upsert({
+        where: { organizationId_key: { organizationId: org.id, key: departmentKey } },
+        update: {},
+        create: { organizationId: org.id, key: departmentKey, name: departmentKey },
+      })
     : null;
   const user = await db.user.create({
     data: {
@@ -44,7 +49,7 @@ async function staff(email: string, roleKey: string, departmentKey?: string): Pr
 async function chat(name: string, assigneeId: string | null): Promise<string> {
   const org = await db.organization.findFirstOrThrow();
   const branch = await db.branch.findFirstOrThrow();
-  const sales = await db.department.findFirstOrThrow({ where: { key: 'sales' } });
+  const dept = await db.department.findFirstOrThrow({ where: { key: 'status-tests' } });
   const account =
     (await db.channelAccount.findFirst({ where: { name: 'Status test number' } })) ??
     (await db.channelAccount.create({
@@ -64,7 +69,7 @@ async function chat(name: string, assigneeId: string | null): Promise<string> {
       branchId: branch.id,
       channelAccountId: account.id,
       contactId: contact.id,
-      departmentId: sales.id,
+      departmentId: dept.id,
       assigneeId,
       lastMessageAt: new Date(),
     },
@@ -90,9 +95,9 @@ beforeAll(async () => {
   app = await createApp({ logger: false });
   await app.init();
   db = createPrismaClient({ connectionString: inject('databaseUrl'), max: 2 });
-  await staff('cs.manager@demo.test', 'team_leader', 'sales');
-  const execId = await staff('cs.exec@demo.test', 'staff', 'sales');
-  const otherId = await staff('cs.other@demo.test', 'staff', 'sales');
+  await staff('cs.manager@demo.test', 'team_leader', 'status-tests');
+  const execId = await staff('cs.exec@demo.test', 'staff', 'status-tests');
+  const otherId = await staff('cs.other@demo.test', 'staff', 'status-tests');
   manager = (await signInAndEnroll(app, 'cs.manager@demo.test', PASSWORD)).agent;
   exec = (await signInAndEnroll(app, 'cs.exec@demo.test', PASSWORD)).agent;
   other = (await signInAndEnroll(app, 'cs.other@demo.test', PASSWORD)).agent;
@@ -210,36 +215,33 @@ describe('chat dashboard', () => {
       .body as DashboardView;
 
   it('counts only what the viewer can see, by status and by consultant', async () => {
+    // Team leaders see every chat, including other test files' (the database is shared), so the
+    // manager's numbers are checked as a change and by name rather than as exact totals.
+    const before = await dashboard(manager);
     await db.conversation.update({
       where: { id: otherChat },
-      data: { lastMessageDir: 'inbound', lastMessageAt: new Date(Date.now() - 2 * 3_600_000) },
+      data: { lastMessageDir: 'inbound', lastMessageAt: new Date(Date.now() - 30 * 86_400_000) },
     });
     const m = await dashboard(manager);
-    expect(m.totals).toMatchObject({
-      open: 2,
-      unassigned: 0,
-      waiting: 1,
-      waitingOverHour: 1,
-      newToday: 2,
-      inProgress: 1,
-    });
-    expect(m.byStatus.map((s) => [s.id === null ? 'none' : s.name, s.clients])).toEqual([
-      ['Interested', 1],
-      ['none', 1],
-    ]);
+    expect(m.totals.waiting).toBe(before.totals.waiting + 1);
+    expect(m.totals.waitingOverHour).toBe(before.totals.waitingOverHour + 1);
+    expect(m.totals.open).toBeGreaterThanOrEqual(2);
+    expect(m.totals.inProgress).toBe(1);
+    expect(m.byStatus.find((s) => s.name === 'Interested')?.clients).toBe(1);
     expect(m.byConsultant.map((c) => [c.name, c.open, c.waiting])).toEqual(
       expect.arrayContaining([
         ['cs.exec', 1, 0],
         ['cs.other', 1, 1],
       ]),
     );
-    expect(m.longestWaiting.map((w) => [w.contactName, w.assignee])).toEqual([
-      ['Status Client Two', 'cs.other'],
-    ]);
+    expect(m.longestWaiting[0]).toMatchObject({
+      contactName: 'Status Client Two',
+      assignee: 'cs.other',
+    });
 
+    // A consultant sees their own chats (plus any open queue), never a colleague's.
     const e = await dashboard(exec);
-    expect(e.totals.open).toBe(1);
-    expect(e.longestWaiting).toEqual([]);
+    expect(e.longestWaiting.map((w) => w.contactName)).not.toContain('Status Client Two');
     expect(e.byConsultant.map((c) => c.name)).toEqual(['cs.exec']);
   });
 

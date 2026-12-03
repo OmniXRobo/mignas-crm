@@ -6,6 +6,7 @@ import {
   Bot,
   Contact,
   Flag,
+  FolderOpen,
   House,
   KeyRound,
   LogOut,
@@ -23,7 +24,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { MeContext } from '@/lib/me';
 import { applyPrefs } from '@/lib/prefs';
@@ -44,6 +45,7 @@ export interface NavItem {
     | 'home'
     | 'inbox'
     | 'clients'
+    | 'files'
     | 'store'
     | 'payments'
     | 'licences'
@@ -65,6 +67,16 @@ const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
   'store',
   'settings',
 ]);
+const BOTTOM_BAR_MAX = 5;
+
+/** The phone's bottom bar: the main items, with Files filling a free place (no EA store). */
+function bottomBar(items: readonly NavItem[]): NavItem[] {
+  const main = items.filter((n) => BOTTOM_BAR.has(n.label));
+  const files = items.find((n) => n.label === 'files');
+  if (!files || main.length >= BOTTOM_BAR_MAX) return main;
+  const at = main.findIndex((n) => n.label === 'settings');
+  return at < 0 ? [...main, files] : [...main.slice(0, at), files, ...main.slice(at)];
+}
 
 export function navAllowed(n: NavItem, permissions: readonly string[]): boolean {
   if (!n.permission) return true;
@@ -77,6 +89,7 @@ export const NAV: NavItem[] = [
   { href: '/', label: 'home', icon: House },
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
+  { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
   { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
   { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },
@@ -326,35 +339,33 @@ export function StaffShell({ children }: { children: ReactNode }) {
           aria-label={t('menu')}
           className="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-surface md:hidden"
         >
-          {items
-            .filter((n) => BOTTOM_BAR.has(n.label))
-            .map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                aria-current={active(n.href) ? 'page' : undefined}
-                className={cn(
-                  'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]',
-                  active(n.href) ? 'text-link' : 'text-muted',
-                )}
-              >
-                <span className="relative">
-                  <n.icon className="size-5" aria-hidden />
-                  {n.label === 'inbox' && unreadChats ? (
-                    <>
-                      <span
-                        aria-hidden
-                        className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
-                      >
-                        {unreadChats > 99 ? '99+' : unreadChats}
-                      </span>
-                      <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
-                    </>
-                  ) : null}
-                </span>
-                <span>{t(n.label)}</span>
-              </Link>
-            ))}
+          {bottomBar(items).map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={active(n.href) ? 'page' : undefined}
+              className={cn(
+                'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]',
+                active(n.href) ? 'text-link' : 'text-muted',
+              )}
+            >
+              <span className="relative">
+                <n.icon className="size-5" aria-hidden />
+                {n.label === 'inbox' && unreadChats ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
+                    >
+                      {unreadChats > 99 ? '99+' : unreadChats}
+                    </span>
+                    <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
+                  </>
+                ) : null}
+              </span>
+              <span>{t(n.label)}</span>
+            </Link>
+          ))}
         </nav>
       </div>
     </MeContext.Provider>
@@ -374,10 +385,10 @@ export function Page({
   children: ReactNode;
 }) {
   const tc = useTranslations('common');
-  const me = useQuery<MeResponse>({ queryKey: ['me'], enabled: false });
+  const me = useContext(MeContext);
   const allowed =
     !permission ||
-    navAllowed({ href: '', label: 'home', icon: House, permission }, me.data?.permissions ?? []);
+    navAllowed({ href: '', label: 'home', icon: House, permission }, me?.permissions ?? []);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">

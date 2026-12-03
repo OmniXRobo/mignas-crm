@@ -35,6 +35,8 @@ model Organization {
   templates       MessageTemplate[]
   labels          Label[]
   clientStatuses  ClientStatus[]
+  libraryFolders  LibraryFolder[]
+  libraryFiles    LibraryFile[]
 
   @@map("organizations")
 }
@@ -1354,4 +1356,50 @@ model AppSetting {
 
   @@id([organizationId, key])
   @@map("app_settings")
+}
+
+// ───────────────────────────── Files (ADR 0039) ─────────────────────────────
+
+/// A folder in the team's shared Files page; `parentId` null is the top level.
+model LibraryFolder {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  parentId       String?   @map("parent_id") @db.Uuid
+  name           String
+  /// Only managers and above see it, its sub-folders and its files.
+  managersOnly   Boolean   @default(false) @map("managers_only")
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  parent       LibraryFolder?  @relation("LibraryFolderTree", fields: [parentId], references: [id])
+  children     LibraryFolder[] @relation("LibraryFolderTree")
+  files        LibraryFile[]
+
+  @@index([organizationId, parentId])
+  @@map("library_folders")
+}
+
+/// A file in the Files page, virus-scanned and stored privately (MinIO).
+model LibraryFile {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  folderId       String?   @map("folder_id") @db.Uuid
+  name           String
+  mimeType       String    @map("mime_type")
+  size           Int
+  sha256         String
+  storageKey     String    @map("storage_key")
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id])
+  folder       LibraryFolder? @relation(fields: [folderId], references: [id])
+
+  @@index([organizationId, folderId])
+  @@map("library_files")
 }

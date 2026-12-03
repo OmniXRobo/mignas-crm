@@ -1546,7 +1546,7 @@ export interface Outgoing {
 }
 
 /** Keeps a file name readable and safe for a download header. */
-function cleanFileName(name: string): string {
+export function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? '';
   const clean = base
     .replace(/[\p{Cc}"<>|:*?]/gu, '')
@@ -1556,7 +1556,7 @@ function cleanFileName(name: string): string {
 }
 
 /** Stable id per (forward click, target chat), so a retried forward never sends twice. */
-function derivedId(clientId: string, conversationId: string): string {
+export function derivedId(clientId: string, conversationId: string): string {
   const h = createHash('sha256').update(`${clientId}:${conversationId}`).digest('hex');
   const variant = ['8', '9', 'a', 'b'][parseInt(h[16] ?? '0', 16) & 3] ?? '8';
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
