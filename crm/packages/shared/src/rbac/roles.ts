@@ -44,6 +44,9 @@ const STAFF_BASE: Grant[] = [
   g('session.read', 'own'),
   g('session.revoke', 'own'),
   g('product.read', 'all'),
+  // Social DMs and comments assigned to them (ADR 0047); unassigned ones only managers see.
+  g('social_inbox.read', 'own'),
+  g('social_inbox.reply', 'own'),
 ];
 
 /** Team leaders, scoped to their department. */
@@ -56,6 +59,9 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   g('conversation.export', 'all'),
   g('note.read', 'all'),
   g('note.create', 'all'),
+  g('social_inbox.read', 'all'),
+  g('social_inbox.reply', 'all'),
+  g('social_inbox.assign', 'all'),
   g('user.read', 'department'),
   g('approval.read', 'department'),
   g('approval.decide', 'department'),
@@ -111,6 +117,23 @@ const ADMIN_GRANTS: Grant[] = [
   g('license.issue', 'all'),
   g('payment.verify', 'all'),
   g('trading_account.manage', 'all'),
+  g('social_account.manage', 'all'),
+  g('social_post.create', 'all'),
+  g('social_post.approve', 'all'),
+];
+
+/**
+ * Social Media Manager (ADR 0047): connects the business's social accounts, runs the social inbox
+ * and hands its chats to consultants, and makes and approves AI-drafted posts.
+ */
+const SOCIAL_MANAGER_GRANTS: Grant[] = [
+  ...STAFF_BASE,
+  g('social_inbox.read', 'all'),
+  g('social_inbox.reply', 'all'),
+  g('social_inbox.assign', 'all'),
+  g('social_account.manage', 'all'),
+  g('social_post.create', 'all'),
+  g('social_post.approve', 'all'),
 ];
 
 const FOUNDER_APPROVAL: ReadonlySet<PermissionKey> = new Set<PermissionKey>([
@@ -172,6 +195,13 @@ export function buildDefaultRoles(all: readonly PermissionKey[]): RoleDefinition
       level: 2,
       department: 'sales',
       grants: TEAM_LEADER_GRANTS,
+    },
+    {
+      key: 'social_manager',
+      name: 'Social Media Manager',
+      level: 3,
+      department: 'marketing',
+      grants: SOCIAL_MANAGER_GRANTS,
     },
     {
       key: 'staff',

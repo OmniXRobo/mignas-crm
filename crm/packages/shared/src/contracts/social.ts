@@ -1,0 +1,443 @@
+import { z } from 'zod';
+import { isTimeZone } from './appointments.js';
+
+/**
+ * Social media (ADR 0047, docs/integrations/social-media.md): connected accounts, one inbox for
+ * their DMs and comments, and AI-drafted posts that people approve before they publish.
+ */
+
+export const SOCIAL_PLATFORMS = [
+  'facebook',
+  'instagram',
+  'tiktok',
+  'snapchat',
+  'youtube',
+  'linkedin',
+  'x',
+] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+
+/** How an account is connected: a Meta Page token, the platform's sign-in, or not possible yet. */
+export type SocialConnectKind = 'meta_page' | 'via_facebook' | 'oauth' | 'unavailable';
+
+export interface SocialPlatformInfo {
+  label: string;
+  connect: SocialConnectKind;
+  /** Private messages come into the inbox and can be answered. */
+  dms: boolean;
+  /** Comments come into the inbox and can be answered. */
+  comments: boolean;
+  /** Approved posts with an image publish automatically. */
+  publish: boolean;
+  /** The image size the AI cuts for this platform (the platform's recommended feed size). */
+  image: { width: number; height: number };
+  /** Longest caption the platform takes. */
+  captionMax: number;
+  /** Plain-language limit shown on the settings screen (English; the screen translates by key). */
+  limitKey: string;
+}
+
+/**
+ * What each platform's official API allows a business today (checked 2026-12-04; sources in
+ * docs/integrations/social-media.md). Never claim more than this.
+ */
+export const SOCIAL_PLATFORM_INFO: Record<SocialPlatform, SocialPlatformInfo> = {
+  facebook: {
+    label: 'Facebook',
+    connect: 'meta_page',
+    dms: true,
+    comments: true,
+    publish: true,
+    image: { width: 1080, height: 1350 },
+    captionMax: 5000,
+    limitKey: 'facebook',
+  },
+  instagram: {
+    label: 'Instagram',
+    connect: 'via_facebook',
+    dms: true,
+    comments: true,
+    publish: true,
+    image: { width: 1080, height: 1350 },
+    captionMax: 2200,
+    limitKey: 'instagram',
+  },
+  linkedin: {
+    label: 'LinkedIn',
+    connect: 'oauth',
+    dms: false,
+    comments: true,
+    publish: true,
+    image: { width: 1200, height: 1200 },
+    captionMax: 3000,
+    limitKey: 'linkedin',
+  },
+  x: {
+    label: 'X (Twitter)',
+    connect: 'oauth',
+    dms: true,
+    comments: true,
+    publish: true,
+    image: { width: 1600, height: 900 },
+    captionMax: 280,
+    limitKey: 'x',
+  },
+  youtube: {
+    label: 'YouTube',
+    connect: 'oauth',
+    dms: false,
+    comments: true,
+    publish: false,
+    image: { width: 1280, height: 720 },
+    captionMax: 5000,
+    limitKey: 'youtube',
+  },
+  tiktok: {
+    label: 'TikTok',
+    connect: 'unavailable',
+    dms: false,
+    comments: false,
+    publish: false,
+    image: { width: 1080, height: 1920 },
+    captionMax: 4000,
+    limitKey: 'tiktok',
+  },
+  snapchat: {
+    label: 'Snapchat',
+    connect: 'unavailable',
+    dms: false,
+    comments: false,
+    publish: false,
+    image: { width: 1080, height: 1920 },
+    captionMax: 250,
+    limitKey: 'snapchat',
+  },
+};
+
+export const OAUTH_PLATFORMS = SOCIAL_PLATFORMS.filter(
+  (p) => SOCIAL_PLATFORM_INFO[p].connect === 'oauth',
+);
+export const PUBLISH_PLATFORMS = SOCIAL_PLATFORMS.filter((p) => SOCIAL_PLATFORM_INFO[p].publish);
+
+// ───────────── Accounts and setup ─────────────
+
+export const socialMetaConnectSchema = z.object({
+  pageId: z
+    .string()
+    .trim()
+    .regex(/^\d{5,25}$/, 'Enter the Page id (digits only).'),
+  accessToken: z.string().trim().min(20, 'Paste the Page access token.').max(1000),
+});
+
+export const socialOAuthAppSchema = z.object({
+  platform: z.enum(['linkedin', 'x', 'youtube']),
+  clientId: z.string().trim().min(3).max(300),
+  /** Empty keeps the saved secret. */
+  clientSecret: z.string().trim().max(500).optional(),
+});
+
+export const socialAccountPatchSchema = z.object({ enabled: z.boolean() });
+
+export interface SocialAccountView {
+  id: string;
+  platform: SocialPlatform;
+  externalId: string;
+  name: string;
+  handle: string | null;
+  pictureUrl: string | null;
+  enabled: boolean;
+  /** Messages and comments reach the CRM (webhook subscribed, or read on a timer). */
+  receiving: boolean;
+  tokenExpiresAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  connectedAt: string;
+}
+
+export interface SocialSetupView {
+  accounts: SocialAccountView[];
+  /** OAuth apps saved per platform (client id only; the secret never leaves the server). */
+  apps: { platform: SocialPlatform; clientId: string; updatedAt: string }[];
+  /** The address to enter as the OAuth redirect (callback) URL in each platform's developer app. */
+  redirectUrls: Record<string, string>;
+  ai: SocialAiSettingsView;
+  can: { manage: boolean };
+}
+
+// ───────────── AI settings ─────────────
+
+export const SOCIAL_TEXT_PROVIDERS = ['anthropic', 'openai'] as const;
+
+export const socialAiSettingsSchema = z.object({
+  textProvider: z.enum(SOCIAL_TEXT_PROVIDERS),
+  textModel: z.string().trim().min(2).max(100),
+  imageModel: z.string().trim().min(2).max(100),
+  /** Empty keeps the saved key; null removes it. */
+  anthropicKey: z.string().trim().max(300).nullable().optional(),
+  openaiKey: z.string().trim().max(300).nullable().optional(),
+  /** How the business sounds, what it sells, what to avoid. */
+  brandVoice: z.string().trim().max(3000).default(''),
+  /** Visual style for images (colours, people, settings). */
+  imageStyle: z.string().trim().max(1000).default(''),
+  /** en, ar, or both (English then Arabic). */
+  language: z.enum(['en', 'ar', 'both']).default('en'),
+  hashtags: z.string().trim().max(500).default(''),
+  /** Plans are drafted this many hours before their time. */
+  prepareHours: z.number().int().min(1).max(336).default(48),
+});
+export type SocialAiSettingsInput = z.input<typeof socialAiSettingsSchema>;
+
+export interface SocialAiSettingsView {
+  textProvider: (typeof SOCIAL_TEXT_PROVIDERS)[number];
+  textModel: string;
+  imageModel: string;
+  hasAnthropicKey: boolean;
+  hasOpenaiKey: boolean;
+  brandVoice: string;
+  imageStyle: string;
+  language: 'en' | 'ar' | 'both';
+  hashtags: string;
+  prepareHours: number;
+  /** Text and images can be made (keys present for the chosen providers). */
+  ready: { text: boolean; image: boolean };
+}
+
+export const SOCIAL_AI_DEFAULTS = {
+  textProvider: 'anthropic',
+  textModel: 'claude-sonnet-5-5',
+  imageModel: 'gpt-image-2',
+  brandVoice: '',
+  imageStyle: '',
+  language: 'en',
+  hashtags: '',
+  prepareHours: 48,
+} as const;
+
+// ───────────── Inbox ─────────────
+
+export const SOCIAL_THREAD_KINDS = ['dm', 'comment'] as const;
+export type SocialThreadKind = (typeof SOCIAL_THREAD_KINDS)[number];
+
+export const socialThreadQuerySchema = z.object({
+  kind: z.enum(SOCIAL_THREAD_KINDS).optional(),
+  status: z.enum(['open', 'resolved']).default('open'),
+  platform: z.enum(SOCIAL_PLATFORMS).optional(),
+  /** mine, unassigned or all (managers). */
+  view: z.enum(['mine', 'unassigned', 'all']).default('all'),
+  q: z.string().trim().max(100).optional(),
+});
+
+export const socialReplySchema = z.object({ text: z.string().trim().min(1).max(4000) });
+
+export const socialAssignSchema = z.object({
+  /** One or more consultants; empty takes it back to the managers' queue. */
+  userIds: z.array(z.uuid()).max(5),
+});
+
+export const socialThreadStatusSchema = z.object({ status: z.enum(['open', 'resolved']) });
+
+export interface SocialThreadView {
+  id: string;
+  kind: SocialThreadKind;
+  platform: SocialPlatform;
+  accountId: string;
+  accountName: string;
+  participantName: string | null;
+  participantHandle: string | null;
+  postUrl: string | null;
+  postPreview: string | null;
+  status: 'open' | 'resolved';
+  assignees: { id: string; name: string }[];
+  lastMessageAt: string | null;
+  lastPreview: string | null;
+  lastDirection: 'inbound' | 'outbound' | null;
+  unreadCount: number;
+}
+
+export interface SocialMessageView {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  authorName: string | null;
+  text: string;
+  media: { type: string; url: string }[];
+  sentBy: string | null;
+  status: 'received' | 'sending' | 'sent' | 'failed';
+  error: string | null;
+  sentAt: string;
+}
+
+export interface SocialThreadDetail {
+  thread: SocialThreadView;
+  messages: SocialMessageView[];
+  /** Why a reply cannot be sent now (e.g. Messenger's 24-hour window), or null. */
+  replyBlocked: string | null;
+  can: { reply: boolean; assign: boolean };
+}
+
+// ───────────── Posts and plans ─────────────
+
+export const SOCIAL_POST_STATUSES = [
+  'generating',
+  'draft_failed',
+  'awaiting_approval',
+  'scheduled',
+  'publishing',
+  'published',
+  'partly_published',
+  'failed',
+  'rejected',
+] as const;
+export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
+
+export const socialPostInputSchema = z.object({
+  brief: z.string().trim().min(5, 'Say what the post is about.').max(2000),
+  accountIds: z.array(z.uuid()).min(1, 'Choose at least one account.').max(20),
+  scheduledFor: z.iso.datetime({ offset: true }),
+  withImage: z.boolean().default(true),
+});
+
+export const socialPostPatchSchema = z.object({
+  version: z.number().int().positive(),
+  scheduledFor: z.iso.datetime({ offset: true }).optional(),
+  /** Per target (account) caption edits. */
+  captions: z
+    .array(z.object({ targetId: z.uuid(), caption: z.string().max(5000) }))
+    .max(20)
+    .optional(),
+});
+
+export const socialPostDecisionSchema = z.object({
+  version: z.number().int().positive(),
+  decision: z.enum(['approve', 'reject']),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export const socialPostQuerySchema = z.object({
+  status: z.enum(['waiting', 'upcoming', 'done', 'all']).default('all'),
+});
+
+export interface SocialPostTargetView {
+  id: string;
+  accountId: string;
+  accountName: string;
+  platform: SocialPlatform;
+  caption: string;
+  captionMax: number;
+  hasImage: boolean;
+  width: number | null;
+  height: number | null;
+  status: 'pending' | 'published' | 'failed';
+  url: string | null;
+  error: string | null;
+  publishedAt: string | null;
+}
+
+export interface SocialPostView {
+  id: string;
+  status: SocialPostStatus;
+  source: 'manual' | 'plan';
+  planName: string | null;
+  brief: string;
+  withImage: boolean;
+  scheduledFor: string;
+  error: string | null;
+  createdBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  targets: SocialPostTargetView[];
+  version: number;
+  createdAt: string;
+}
+
+export interface SocialPostsView {
+  posts: SocialPostView[];
+  /** Accounts that can publish (enabled, on a platform that allows it). */
+  accounts: { id: string; name: string; platform: SocialPlatform }[];
+  aiReady: { text: boolean; image: boolean };
+  can: { create: boolean; approve: boolean };
+}
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, e.g. 10:30.');
+
+export const socialPlanInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  enabled: z.boolean().default(true),
+  weekdays: z
+    .array(z.number().int().min(0).max(6))
+    .min(1, 'Choose at least one day.')
+    .max(7)
+    .transform((d) => [...new Set(d)].sort()),
+  timeOfDay: hhmm,
+  timeZone: z.string().trim().min(1).max(64).refine(isTimeZone, 'Choose a time zone.'),
+  accountIds: z.array(z.uuid()).min(1, 'Choose at least one account.').max(20),
+  topics: z.array(z.string().trim().min(3).max(1000)).min(1, 'Add at least one topic.').max(60),
+  withImage: z.boolean().default(true),
+});
+
+export interface SocialPlanView {
+  id: string;
+  name: string;
+  enabled: boolean;
+  weekdays: number[];
+  timeOfDay: string;
+  timeZone: string;
+  accountIds: string[];
+  topics: string[];
+  nextTopic: number;
+  withImage: boolean;
+  /** The next time a post from this plan goes out. */
+  nextSlotAt: string | null;
+}
+
+/**
+ * The next slot of a weekly plan strictly after `after`, as a UTC instant. Weekdays are those of
+ * the plan's own time zone. Exported for the worker (drafting) and the settings screen.
+ */
+export function nextPlanSlot(
+  plan: { weekdays: readonly number[]; timeOfDay: string; timeZone: string },
+  after: Date,
+): Date | null {
+  if (!plan.weekdays.length) return null;
+  const [hh, mm] = plan.timeOfDay.split(':').map(Number) as [number, number];
+  // Walk day by day in the plan's zone (8 days covers a full week plus today).
+  for (let i = 0; i <= 8; i++) {
+    const probe = new Date(after.getTime() + i * 86_400_000);
+    const parts = zonedParts(probe, plan.timeZone);
+    const candidate = zonedToUtc(parts.year, parts.month, parts.day, hh, mm, plan.timeZone);
+    const weekday = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+    if (plan.weekdays.includes(weekday) && candidate.getTime() > after.getTime()) return candidate;
+  }
+  return null;
+}
+
+function zonedParts(d: Date, timeZone: string): { year: number; month: number; day: number } {
+  const f = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const get = (t: string) => Number(f.find((p) => p.type === t)?.value);
+  return { year: get('year'), month: get('month'), day: get('day') };
+}
+
+/** Wall-clock time in a zone → UTC instant (two passes settle DST edges). */
+function zonedToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: string): Date {
+  let guess = Date.UTC(y, mo - 1, d, h, mi);
+  for (let i = 0; i < 2; i++) {
+    const f = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(new Date(guess));
+    const get = (t: string) => Number(f.find((p) => p.type === t)?.value);
+    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+    guess += Date.UTC(y, mo - 1, d, h, mi) - asUtc;
+  }
+  return new Date(guess);
+}

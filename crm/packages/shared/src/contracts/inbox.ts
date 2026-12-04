@@ -517,7 +517,7 @@ export interface TypingNow {
  * What changed, never the data itself: the browser refetches what it shows, through the usual
  * permission checks. inbox: chats, messages or ticks changed; calls: a call rang or changed.
  */
-export type LiveTopic = 'inbox' | 'calls' | 'typing';
+export type LiveTopic = 'inbox' | 'calls' | 'typing' | 'social';
 export interface LiveEvent {
   topics: LiveTopic[];
 }
