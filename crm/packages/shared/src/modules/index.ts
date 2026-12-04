@@ -41,3 +41,9 @@ export function grantsWithoutModules(
   const blocked = new Set<Resource>(disabled.flatMap((m) => MODULES[m].resources));
   return grants.filter((g) => !blocked.has(resourceOf(g.key)));
 }
+
+/**
+ * Staff enter an authenticator code on each new device (ADR 0008). A business can switch it off
+ * on the Features page for sign-in with password only (ADR 0043). Missing flag = on.
+ */
+export const AUTHENTICATOR_FLAG = 'auth.authenticator';

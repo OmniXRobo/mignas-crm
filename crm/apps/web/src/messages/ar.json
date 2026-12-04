@@ -153,7 +153,9 @@
     "staffIdHint": "ما يكتبه لتسجيل الدخول، مثل rashid.k. أحرف وأرقام ونقطة وشرطة وشرطة سفلية.",
     "firstPassword": "كلمة المرور الأولى (اختياري)",
     "firstPasswordHint": "12 حرفًا على الأقل. اتركها فارغة وسننشئ واحدة. يختار كلمة مروره عند أول تسجيل دخول.",
-    "tempPasswordHelpId": "أعطه رقم الموظف وكلمة المرور هذه. يسجّل الدخول في soft.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator."
+    "tempPasswordHelpId": "أعطه رقم الموظف وكلمة المرور هذه. يسجّل الدخول في soft.omnixglobalai.com ويختار كلمة مروره ويُعدّ Google Authenticator.",
+    "tempPasswordHelpSimple": "أعطِ {email} كلمة المرور هذه. يسجّل الدخول في soft.omnixglobalai.com ببريده أو رقم الموظف ويختار كلمة مروره.",
+    "tempPasswordHelpIdSimple": "أعطه رقم الموظف وكلمة المرور هذه، مثلاً عبر واتساب. يسجّل الدخول في soft.omnixglobalai.com أو في التطبيق ويختار كلمة مروره."
   },
   "roles": {
     "title": "الأدوار",

@@ -13,6 +13,7 @@ const TTL_MS = 10_000;
 @Injectable()
 export class ModulesService {
   private readonly cache = new Map<string, { at: number; disabled: ModuleKey[] }>();
+  private readonly flags = new Map<string, { at: number; on: boolean }>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -35,8 +36,23 @@ export class ModulesService {
     return !(await this.disabled(organizationId)).includes(key);
   }
 
+  /** Any other on/off setting kept as a feature flag; a missing row means `fallback`. */
+  async flag(organizationId: string, key: string, fallback: boolean): Promise<boolean> {
+    const id = `${organizationId}:${key}`;
+    const hit = this.flags.get(id);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.on;
+    const row = await this.prisma.db.featureFlag.findUnique({
+      where: { organizationId_key: { organizationId, key } },
+      select: { enabled: true },
+    });
+    const on = row?.enabled ?? fallback;
+    this.flags.set(id, { at: Date.now(), on });
+    return on;
+  }
+
   /** Forget the cached state, after a flag changes. */
   invalidate(organizationId: string): void {
     this.cache.delete(organizationId);
+    for (const k of this.flags.keys()) if (k.startsWith(`${organizationId}:`)) this.flags.delete(k);
   }
 }

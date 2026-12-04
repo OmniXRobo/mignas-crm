@@ -1,0 +1,17 @@
+{
+  "$comment": "Business profile for a broker of businesses and factories (ADR 0043). Applied by the seed only to things it creates: flags, and client statuses when the organisation has none yet.",
+  "flags": {
+    "module.ea_store": false,
+    "auth.authenticator": false
+  },
+  "clientStatuses": [
+    { "name": "New", "color": "gray" },
+    { "name": "Interested", "color": "blue" },
+    { "name": "Meeting scheduled", "color": "teal" },
+    { "name": "Proposal sent", "color": "amber" },
+    { "name": "Negotiation", "color": "amber" },
+    { "name": "Contract", "color": "teal" },
+    { "name": "Closed", "color": "green", "closed": true },
+    { "name": "Lost", "color": "red", "closed": true }
+  ]
+}

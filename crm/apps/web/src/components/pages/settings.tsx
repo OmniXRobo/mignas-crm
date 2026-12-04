@@ -40,7 +40,7 @@ export function SettingsPage() {
       <PreferencesCard />
       {me.can('conversation.read') ? <AlertsCard /> : null}
       <PasswordCard />
-      <DevicesCard />
+      {me.authenticatorRequired ? <DevicesCard /> : null}
       <SessionsCard />
     </Page>
   );

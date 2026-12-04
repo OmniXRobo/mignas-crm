@@ -85,7 +85,9 @@ export function UsersPage() {
                 <th className="px-4 py-2 text-start font-medium">{t('department')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('roles')}</th>
                 <th className="px-4 py-2 text-start font-medium">{t('status')}</th>
-                <th className="px-4 py-2 text-start font-medium">{t('authenticator')}</th>
+                {me.authenticatorRequired ? (
+                  <th className="px-4 py-2 text-start font-medium">{t('authenticator')}</th>
+                ) : null}
                 <th className="px-4 py-2 text-start font-medium">{t('lastLogin')}</th>
                 <th className="px-4 py-2 text-end font-medium">
                   <span className="sr-only">{t('actions')}</span>
@@ -125,7 +127,9 @@ export function UsersPage() {
                         {u.temporaryPassword ? t('status_temporary') : t(`status_${u.status}`)}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3">{u.mfaEnrolled ? t('set') : t('notSet')}</td>
+                    {me.authenticatorRequired ? (
+                      <td className="px-4 py-3">{u.mfaEnrolled ? t('set') : t('notSet')}</td>
+                    ) : null}
                     <td className="px-4 py-3 text-muted">
                       {u.lastLoginAt ? dates.relative(u.lastLoginAt) : '—'}
                     </td>
@@ -142,7 +146,7 @@ export function UsersPage() {
                               <UsersRound className="size-4" />
                             </IconButton>
                           ) : null}
-                          {canManage && u.mfaEnrolled ? (
+                          {canManage && me.authenticatorRequired && u.mfaEnrolled ? (
                             <IconButton
                               label={t('resetAuth')}
                               onClick={() => {
@@ -560,14 +564,20 @@ function TemporaryPassword({
 }) {
   const t = useTranslations('users');
   const tc = useTranslations('common');
+  const { authenticatorRequired } = useMe();
+  const help = authenticatorRequired
+    ? email
+      ? t('tempPasswordHelp', { email })
+      : t('tempPasswordHelpId')
+    : email
+      ? t('tempPasswordHelpSimple', { email })
+      : t('tempPasswordHelpIdSimple');
   return (
     <div className="flex flex-col gap-3">
       <p role="status" className="font-medium">
         {title}
       </p>
-      <p className="text-sm text-muted">
-        {email ? t('tempPasswordHelp', { email }) : t('tempPasswordHelpId')}
-      </p>
+      <p className="text-sm text-muted">{help}</p>
       {loginId ? <CopyField value={loginId} label={t('staffId')} /> : null}
       <CopyField value={password} label={t('tempPassword')} />
       <p className="text-sm text-warning">{t('tempPasswordOnce')}</p>

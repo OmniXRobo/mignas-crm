@@ -26,7 +26,7 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 - L3 Worker (Executives): own + assigned records and queues.
 - L4 User Panel (Clients): own data only: EA store, licences, orders, MT5 accounts, live trading.
 - RBAC + ABAC (action × resource × scope own/team/dept/branch/all) + field-level masking (passport no., cost/margin).
-- Staff sign-in: email + password, plus Google Authenticator once per device (ADR 0008). No passkeys, recovery codes or step-up. Maker–checker for refunds, discounts, exports, deletions, role changes.
+- Staff sign-in: email + password, plus Google Authenticator once per device (ADR 0008); a business can switch the authenticator off with the `auth.authenticator` flag (ADR 0043). No passkeys, recovery codes or step-up. Maker–checker for refunds, discounts, exports, deletions, role changes.
 
 ## Stack (fixed — change only via ADR in docs/adr/)
 

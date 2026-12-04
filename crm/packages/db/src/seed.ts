@@ -5,9 +5,17 @@
  * Env: DATABASE_URL (required). On first run also FOUNDER_EMAIL, FOUNDER_NAME and
  * FOUNDER_INITIAL_PASSWORD (≥ 12 chars) to create the Founder account.
  * The Founder must enrol MFA at first login before reaching any data.
+ *
+ * BUSINESS_PROFILE (optional): a profile name from packages/db/profiles (e.g. business-broker) or a
+ * path to a JSON file. It sets the starting value of feature flags the seed creates and the client
+ * statuses when the organisation has none yet (ADR 0043). It never changes what already exists.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   ALL_PERMISSION_KEYS,
+  AUTHENTICATOR_FLAG,
   buildDefaultRoles,
   MODULE_KEYS,
   MODULES,
@@ -15,6 +23,40 @@ import {
 } from '@flydesk/shared';
 import { createPrismaClient } from './client.js';
 import { hashPassword } from './password.js';
+
+const STATUS_COLORS = ['green', 'blue', 'amber', 'red', 'teal', 'gray'] as const;
+
+interface BusinessProfile {
+  flags: Record<string, boolean>;
+  clientStatuses: { name: string; color: string; closed: boolean }[];
+}
+
+function loadProfile(ref: string | undefined): BusinessProfile {
+  if (!ref) return { flags: {}, clientStatuses: [] };
+  const here = dirname(fileURLToPath(import.meta.url));
+  const file =
+    ref.endsWith('.json') || isAbsolute(ref)
+      ? resolve(ref)
+      : resolve(here, '../profiles', `${ref}.json`);
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as {
+    flags?: Record<string, unknown>;
+    clientStatuses?: { name?: unknown; color?: unknown; closed?: unknown }[];
+  };
+  const flags: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw.flags ?? {})) {
+    if (typeof v !== 'boolean') throw new Error(`Profile flag ${k} must be true or false`);
+    flags[k] = v;
+  }
+  const clientStatuses = (raw.clientStatuses ?? []).map((st, i) => {
+    const name = typeof st.name === 'string' ? st.name.trim() : '';
+    const color = typeof st.color === 'string' ? st.color : 'gray';
+    if (!name || name.length > 40) throw new Error(`Profile status ${i + 1} needs a name (≤ 40)`);
+    if (!(STATUS_COLORS as readonly string[]).includes(color))
+      throw new Error(`Profile status ${name}: colour must be one of ${STATUS_COLORS.join(', ')}`);
+    return { name, color, closed: st.closed === true };
+  });
+  return { flags, clientStatuses };
+}
 
 const DEPARTMENTS: { key: string; name: string }[] = [
   { key: 'management', name: 'Management' },
@@ -40,6 +82,12 @@ export const FEATURE_FLAGS: { key: string; description: string; enabled?: boolea
   },
   { key: 'google_ads', description: 'Google Ads attribution (optional)' },
   { key: 'maintenance_mode', description: 'Show the maintenance page to staff and clients' },
+  {
+    key: AUTHENTICATOR_FLAG,
+    description:
+      'Ask staff for a Google Authenticator code on each new device (ADR 0008). Off: sign in with email or staff ID and password only (ADR 0043).',
+    enabled: true,
+  },
   // Optional business modules (ADR 0036): created switched on or off per the module's default; a
   // re-run never changes what the Founder has set.
   ...MODULE_KEYS.map((m) => ({
@@ -57,6 +105,9 @@ function required(name: string): string {
 
 async function main(): Promise<void> {
   const prisma = createPrismaClient({ connectionString: required('DATABASE_URL'), max: 2 });
+  const profile = loadProfile(process.env.BUSINESS_PROFILE);
+  const unknown = Object.keys(profile.flags).filter((k) => !FEATURE_FLAGS.some((f) => f.key === k));
+  if (unknown.length) throw new Error(`Profile names unknown flags: ${unknown.join(', ')}`);
   try {
     const orgName = process.env.ORGANIZATION_NAME ?? 'OmniX Global Ai LLC';
     let org = await prisma.organization.findFirst({ where: { name: orgName } });
@@ -110,9 +161,23 @@ async function main(): Promise<void> {
           organizationId: org.id,
           key: f.key,
           description: f.description,
-          enabled: f.enabled ?? false,
+          enabled: profile.flags[f.key] ?? f.enabled ?? false,
         },
       });
+    }
+
+    if (profile.clientStatuses.length) {
+      const has = await prisma.clientStatus.count({ where: { organizationId: org.id } });
+      if (!has)
+        await prisma.clientStatus.createMany({
+          data: profile.clientStatuses.map((st, position) => ({
+            organizationId: org.id,
+            name: st.name,
+            color: st.color,
+            closed: st.closed,
+            position,
+          })),
+        });
     }
 
     const founderEmail = process.env.FOUNDER_EMAIL;
@@ -144,7 +209,11 @@ async function main(): Promise<void> {
           roles: { create: { roleId: founderRole.id } },
         },
       });
-      console.log('Created the Founder account. MFA enrolment is required at first login.');
+      console.log(
+        profile.flags[AUTHENTICATOR_FLAG] === false
+          ? 'Created the Founder account. They choose a new password at first login.'
+          : 'Created the Founder account. MFA enrolment is required at first login.',
+      );
     }
     console.log(`Seed complete for organization ${org.name} (${org.id}).`);
   } finally {

@@ -75,6 +75,8 @@ export const meResponseSchema = z.object({
   level: z.number().int().min(0).max(4),
   permissions: z.array(z.string()),
   mfa: z.object({ totp: z.boolean() }),
+  /** Whether this business asks for an authenticator code on new devices (ADR 0043). */
+  authenticatorRequired: z.boolean(),
   /** Signed in with a one-time password: everything but choosing a new one is blocked. */
   passwordMustChange: z.boolean(),
   preferences: preferencesSchema,

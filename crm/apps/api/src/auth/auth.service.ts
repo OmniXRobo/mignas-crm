@@ -7,12 +7,13 @@ import type {
   SessionSummary,
   TrustedDevice,
 } from '@flydesk/shared';
-import { ALL_PERMISSION_KEYS, authorize } from '@flydesk/shared';
+import { ALL_PERMISSION_KEYS, AUTHENTICATOR_FLAG, authorize } from '@flydesk/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { Problem } from '../common/problem.js';
 import { requestContext } from '../common/request-context.js';
 import { FieldCrypto } from '../prisma/field-crypto.service.js';
+import { ModulesService } from '../prisma/modules.service.js';
 import { OrganizationContext } from '../prisma/organization.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { StaffActor } from './principal.js';
@@ -45,8 +46,14 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly crypto: FieldCrypto,
     private readonly org: OrganizationContext,
+    private readonly modules: ModulesService,
     @Inject(ENV) private readonly env: Env,
   ) {}
+
+  /** Whether this business asks for an authenticator code on new devices (ADR 0043). */
+  authenticatorRequired(organizationId: string): Promise<boolean> {
+    return this.modules.flag(organizationId, AUTHENTICATOR_FLAG, true);
+  }
 
   // ───────────── Password step ─────────────
 
@@ -121,6 +128,13 @@ export class AuthService {
       where: { id: user.id },
       data: { failedLoginCount: 0, lockedUntil: null },
     });
+
+    // A business that switched the authenticator off signs in with the password alone (ADR 0043).
+    if (!(await this.authenticatorRequired(organizationId))) {
+      const tokens = await this.sessions.createStaffSession(user.id, 'active');
+      await this.recordLogin(organizationId, user.id, tokens.sessionId, 'password');
+      return { result: { next: 'done' }, tokens, device: null };
+    }
 
     const enrolled = Boolean(user.totp?.confirmedAt);
     if (enrolled && deviceToken) {
@@ -440,6 +454,7 @@ export class AuthService {
       level: actor.level,
       permissions: ALL_PERMISSION_KEYS.filter((k) => authorize(actor, k).allowed),
       mfa: { totp: Boolean(user.totp?.confirmedAt) },
+      authenticatorRequired: await this.authenticatorRequired(actor.organizationId),
       passwordMustChange: user.passwordMustChange,
       preferences: {
         locale: user.locale === 'ar' ? 'ar' : 'en',

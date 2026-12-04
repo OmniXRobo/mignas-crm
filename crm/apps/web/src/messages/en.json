@@ -153,7 +153,9 @@
     "staffIdHint": "What they type to sign in, e.g. rashid.k. Letters, numbers, dot, dash or underscore.",
     "firstPassword": "First password (optional)",
     "firstPasswordHint": "At least 12 characters. Leave empty and we will make one. They choose their own at first sign-in.",
-    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator."
+    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator.",
+    "tempPasswordHelpSimple": "Give {email} this password. They sign in at soft.omnixglobalai.com with their email or staff ID and choose their own password.",
+    "tempPasswordHelpIdSimple": "Give them this staff ID and password, for example on WhatsApp. They sign in at soft.omnixglobalai.com or in the app and choose their own password."
   },
   "roles": {
     "title": "Roles",
