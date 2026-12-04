@@ -70,6 +70,9 @@ export function useLiveUpdates(enabled: boolean): void {
       es.addEventListener('typing', () => {
         void qc.invalidateQueries({ queryKey: ['inbox', 'typing'] });
       });
+      es.addEventListener('social', () => {
+        void qc.invalidateQueries({ queryKey: ['social'] });
+      });
       es.addEventListener('calls', () => {
         void qc.invalidateQueries({ queryKey: ['calls', 'active'] });
       });
