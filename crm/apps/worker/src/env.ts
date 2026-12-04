@@ -36,6 +36,16 @@ const schema = z.object({
   TRON_API_KEY: z.string().min(1).optional(),
   BSC_RPC_URL: z.url().default('https://bsc-dataseed.bnbchain.org'),
   ETH_RPC_URL: z.url().default('https://ethereum-rpc.publicnode.com'),
+  /**
+   * Social posts (ADR 0047): the public https address of the API (…/api/v1), from which Instagram
+   * fetches post images. Without it Instagram posts fail with that reason.
+   */
+  PUBLIC_API_URL: z.url({ protocol: /^https$/ }).optional(),
+  /** LinkedIn Marketing API version (YYYYMM); supported about a year after release. */
+  LINKEDIN_API_VERSION: z
+    .string()
+    .regex(/^\d{6}$/)
+    .default('202605'),
   /** Accepts the API's Nest level names too, so one LOG_LEVEL can serve both. */
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'log', 'info', 'debug', 'verbose'])

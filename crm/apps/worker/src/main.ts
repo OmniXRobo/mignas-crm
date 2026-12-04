@@ -13,10 +13,19 @@ import {
   processWebhookInbox,
 } from '@flydesk/inbox';
 import { expireLicences, sweepPayments, type SweepDeps } from '@flydesk/store';
+import {
+  type SocialDeps,
+  sweepGenerate,
+  sweepPlans,
+  sweepPoll,
+  sweepProfiles,
+  sweepPublish,
+} from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
 import { prunePushSent, sweepAppointmentAlerts, sweepPush } from './jobs/push.js';
+import { sweepSocialApprovals } from './jobs/social.js';
 import { verifyAuditChains } from './jobs/verify-audit.js';
 import { sweepWebhooks } from './jobs/webhooks.js';
 import { createLog } from './log.js';
@@ -83,6 +92,34 @@ const store: SweepDeps | null =
     : null;
 if (!store) log.warn('payment checks off: FIELD_ENCRYPTION_* not set');
 else if (!env.TRON_API_KEY) log.warn('TRON_API_KEY not set: Tron checks use the keyless limit');
+
+/**
+ * Social media (ADR 0047): drafting, publishing and reading YouTube, X and LinkedIn. Needs the
+ * field key for tokens and AI keys; images need storage too (checked per post).
+ */
+const social: SocialDeps | null =
+  env.FIELD_ENCRYPTION_KEYS && env.FIELD_ENCRYPTION_ACTIVE_KEY
+    ? {
+        prisma,
+        keyring: parseKeyring(env.FIELD_ENCRYPTION_KEYS, env.FIELD_ENCRYPTION_ACTIVE_KEY),
+        store:
+          env.S3_ENDPOINT && env.S3_ACCESS_KEY && env.S3_SECRET_KEY
+            ? new ObjectStore({
+                endpoint: env.S3_ENDPOINT,
+                region: env.S3_REGION,
+                accessKey: env.S3_ACCESS_KEY,
+                secretKey: env.S3_SECRET_KEY,
+                bucket: env.S3_MEDIA_BUCKET,
+              })
+            : null,
+        graphBase: env.META_GRAPH_BASE_URL,
+        graphVersion: env.META_GRAPH_VERSION,
+        linkedinVersion: env.LINKEDIN_API_VERSION,
+        publicApiUrl: env.PUBLIC_API_URL ?? null,
+      }
+    : null;
+if (!social) log.warn('social media off: FIELD_ENCRYPTION_* not set');
+else if (!env.PUBLIC_API_URL) log.warn('PUBLIC_API_URL not set: Instagram posts cannot publish');
 
 /** Phone-app notifications (ADR 0029); off until a Firebase service account is configured. */
 let push: PushSender | null = null;
@@ -157,6 +194,18 @@ await pushQueue.upsertJobScheduler(
   { pattern: '15 3 * * *', tz: env.SCHEDULE_TIMEZONE },
   { name: 'push.prune' },
 );
+
+// Social media calls platforms and AI models, which can be slow, so it has its own queue.
+const socialQueue = new Queue('social', { connection: redis });
+await socialQueue.upsertJobScheduler('social-plans', { every: 60_000 }, { name: 'social.plans' });
+await socialQueue.upsertJobScheduler('social-drafts', { every: 15_000 }, { name: 'social.drafts' });
+await socialQueue.upsertJobScheduler(
+  'social-publish',
+  { every: 30_000 },
+  { name: 'social.publish' },
+);
+await socialQueue.upsertJobScheduler('social-poll', { every: 60_000 }, { name: 'social.poll' });
+await socialQueue.upsertJobScheduler('social-alerts', { every: 15_000 }, { name: 'social.alerts' });
 
 const worker = new Worker(
   MAINTENANCE,
@@ -247,6 +296,56 @@ const storeWorker = new Worker(
   },
   { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
 );
+const socialWorker = new Worker(
+  'social',
+  async (job) => {
+    if (!social) return { off: true };
+    switch (job.name) {
+      case 'social.plans': {
+        const r = await sweepPlans(social);
+        if (r.created) {
+          log.info('social plan posts created', r);
+          live(['social']);
+        }
+        return r;
+      }
+      case 'social.drafts': {
+        const r = await sweepGenerate(social);
+        if (r.drafted || r.failed) {
+          log.info('social drafts made', r);
+          live(['social']);
+        }
+        return r;
+      }
+      case 'social.publish': {
+        const r = await sweepPublish(social);
+        if (r.published || r.failed) {
+          log.info('social posts published', r);
+          live(['social']);
+        }
+        return r;
+      }
+      case 'social.poll': {
+        const r = await sweepPoll(social);
+        const p = await sweepProfiles(social);
+        if (r.messages || r.errors) log.info('social accounts read', r);
+        if (r.messages || p.named) live(['social']);
+        return { ...r, ...p };
+      }
+      case 'social.alerts': {
+        const r = await sweepSocialApprovals(prisma, push);
+        if (r.posts) log.info('social approval alerts', r);
+        return r;
+      }
+      default:
+        throw new Error(`Unknown social job ${job.name}`);
+    }
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+socialWorker.on('failed', (job, err) => {
+  log.error('social job failed', { job: job?.name, id: job?.id, error: err.message });
+});
 storeWorker.on('failed', (job, err) => {
   log.error('store job failed', { job: job?.name, id: job?.id, error: err.message });
 });
@@ -274,6 +373,7 @@ const events = new Worker(
         if (r?.skipped.length) log.warn('webhook partly skipped', { skipped: r.skipped });
         if (r && (r.messages || r.statuses || r.calls || r.templates))
           live(r.calls ? ['inbox', 'calls'] : ['inbox']);
+        if (r?.social) live(['social']);
         return r;
       }
       default:
@@ -310,7 +410,8 @@ const health = createServer((req, res) => {
             mediaWorker.isRunning() &&
             leadsWorker.isRunning() &&
             pushWorker.isRunning() &&
-            storeWorker.isRunning(),
+            storeWorker.isRunning() &&
+            socialWorker.isRunning(),
         }),
       );
     })
@@ -333,6 +434,7 @@ async function shutdown(signal: string): Promise<void> {
     leadsWorker.close(),
     pushWorker.close(),
     storeWorker.close(),
+    socialWorker.close(),
   ]);
   await Promise.all([
     maintenance.close(),
@@ -341,6 +443,7 @@ async function shutdown(signal: string): Promise<void> {
     leadsQueue.close(),
     pushQueue.close(),
     storeQueue.close(),
+    socialQueue.close(),
   ]);
   redis.disconnect();
   await prisma.$disconnect();
