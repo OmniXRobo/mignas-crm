@@ -32,6 +32,6 @@ describe('startChatSchema and labelInputSchema', () => {
       color: 'blue',
     });
     expect(labelInputSchema.safeParse({ name: '', color: 'blue' }).success).toBe(false);
-    expect(labelInputSchema.safeParse({ name: 'x', color: 'purple' }).success).toBe(false);
+    expect(labelInputSchema.safeParse({ name: 'x', color: 'pink' }).success).toBe(false);
   });
 });
