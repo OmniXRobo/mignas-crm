@@ -35,6 +35,11 @@ export const envSchema = z.object({
   ZOOM_API_BASE_URL: z.url().default('https://api.zoom.us/v2'),
   GOOGLE_TOKEN_URL: z.url().default('https://oauth2.googleapis.com/token'),
   GOOGLE_MEET_BASE_URL: z.url().default('https://meet.googleapis.com/v2'),
+  /** LinkedIn Marketing API version (YYYYMM) for social posts and comments (ADR 0047). */
+  LINKEDIN_API_VERSION: z
+    .string()
+    .regex(/^\d{6}$/)
+    .default('202605'),
   /** Public address Meta calls for webhooks; defaults to the staff origin, which routes /api. */
   WEBHOOK_BASE_URL: z.url().optional(),
   /** Chat files (MinIO). Without them, sending files shows "not configured". */

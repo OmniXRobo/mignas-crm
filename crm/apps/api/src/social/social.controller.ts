@@ -1,0 +1,368 @@
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+  UseInterceptors,
+} from '@nestjs/common';
+import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import {
+  socialAccountPatchSchema,
+  type SocialAccountView,
+  socialAiSettingsSchema,
+  type SocialAiSettingsView,
+  socialAssignSchema,
+  socialMetaConnectSchema,
+  socialOAuthAppSchema,
+  socialPlanInputSchema,
+  type SocialPlanView,
+  socialPostDecisionSchema,
+  socialPostInputSchema,
+  socialPostPatchSchema,
+  socialPostQuerySchema,
+  type SocialPostsView,
+  type SocialPostView,
+  socialReplySchema,
+  type SocialSetupView,
+  type SocialThreadDetail,
+  socialThreadQuerySchema,
+  socialThreadStatusSchema,
+  type SocialThreadView,
+  type StaffOption,
+} from '@flydesk/shared';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { Can, Public, RequiresModule, Staff } from '../auth/decorators.js';
+import type { StaffActor } from '../auth/principal.js';
+import { Problem } from '../common/problem.js';
+import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
+import { SocialLiveInterceptor } from './social-live.interceptor.js';
+import { SocialInboxService } from './social-inbox.service.js';
+import { SocialPostsService } from './social-posts.service.js';
+import { SocialSetupService } from './social-setup.service.js';
+
+const versionSchema = z.object({ version: z.number().int().positive() });
+
+/** Settings > Social media (ADR 0047). Record-level checks live in the services. */
+@ApiTags('social')
+@Controller('social/setup')
+@RequiresModule('social')
+@UseInterceptors(SocialLiveInterceptor)
+export class SocialSetupController {
+  constructor(private readonly setup: SocialSetupService) {}
+
+  @Can('social_account.manage')
+  @Get()
+  view(@Staff() actor: StaffActor): Promise<SocialSetupView> {
+    return this.setup.view(actor);
+  }
+
+  @Can('social_account.manage')
+  @Post('meta')
+  @ApiZodBody(socialMetaConnectSchema)
+  connectMeta(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialMetaConnectSchema) body: z.output<typeof socialMetaConnectSchema>,
+  ): Promise<SocialAccountView[]> {
+    return this.setup.connectMeta(actor, body);
+  }
+
+  @Can('social_account.manage')
+  @Put('apps')
+  @HttpCode(204)
+  @ApiZodBody(socialOAuthAppSchema)
+  async saveApp(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialOAuthAppSchema) body: z.output<typeof socialOAuthAppSchema>,
+  ): Promise<void> {
+    await this.setup.saveApp(actor, body);
+  }
+
+  @Can('social_account.manage')
+  @Patch('accounts/:id')
+  @HttpCode(204)
+  @ApiZodBody(socialAccountPatchSchema)
+  async patchAccount(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialAccountPatchSchema) body: z.output<typeof socialAccountPatchSchema>,
+  ): Promise<void> {
+    await this.setup.setEnabled(actor, id, body.enabled);
+  }
+
+  @Can('social_account.manage')
+  @Delete('accounts/:id')
+  @HttpCode(204)
+  async disconnect(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.setup.disconnect(actor, id);
+  }
+
+  @Can('social_account.manage')
+  @Put('ai')
+  @ApiZodBody(socialAiSettingsSchema)
+  saveAi(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialAiSettingsSchema) body: z.output<typeof socialAiSettingsSchema>,
+  ): Promise<SocialAiSettingsView> {
+    return this.setup.saveAi(actor, body);
+  }
+}
+
+/** OAuth sign-in with LinkedIn, X and Google (YouTube). */
+@ApiTags('social')
+@Controller('social/oauth')
+@RequiresModule('social')
+export class SocialOAuthController {
+  constructor(private readonly setup: SocialSetupService) {}
+
+  @Can('social_account.manage')
+  @Post(':platform/start')
+  start(@Staff() actor: StaffActor, @Param('platform') platform: string): Promise<{ url: string }> {
+    return this.setup.oauthStart(actor, platform);
+  }
+
+  /** The platform redirects the browser here (staff cookie is SameSite=Lax, so it comes along). */
+  @Can('social_account.manage')
+  @Get(':platform/callback')
+  @ApiExcludeEndpoint()
+  async callback(
+    @Staff() actor: StaffActor,
+    @Param('platform') platform: string,
+    @Query() q: Record<string, unknown>,
+    @Res() res: Response,
+  ): Promise<void> {
+    res.redirect(303, await this.setup.oauthCallback(actor, platform, q));
+  }
+}
+
+/** The social inbox: DMs and comments from every connected account. */
+@ApiTags('social')
+@Controller('social/threads')
+@RequiresModule('social')
+@UseInterceptors(SocialLiveInterceptor)
+export class SocialInboxController {
+  constructor(private readonly inbox: SocialInboxService) {}
+
+  @Can('social_inbox.read')
+  @Get()
+  list(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(socialThreadQuerySchema)) q: z.output<typeof socialThreadQuerySchema>,
+  ): Promise<SocialThreadView[]> {
+    return this.inbox.list(actor, q);
+  }
+
+  @Can('social_inbox.read')
+  @Get('unread')
+  unread(@Staff() actor: StaffActor): Promise<{ threads: number }> {
+    return this.inbox.unread(actor);
+  }
+
+  @Can('social_inbox.assign')
+  @Get('staff')
+  staff(@Staff() actor: StaffActor): Promise<StaffOption[]> {
+    return this.inbox.staff(actor);
+  }
+
+  @Can('social_inbox.read')
+  @Get(':id')
+  detail(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<SocialThreadDetail> {
+    return this.inbox.detail(actor, id);
+  }
+
+  @Can('social_inbox.reply')
+  @Post(':id/reply')
+  @ApiZodBody(socialReplySchema)
+  reply(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialReplySchema) body: z.output<typeof socialReplySchema>,
+  ): Promise<SocialThreadDetail> {
+    return this.inbox.reply(actor, id, body.text);
+  }
+
+  @Can('social_inbox.assign')
+  @Put(':id/assignees')
+  @HttpCode(204)
+  @ApiZodBody(socialAssignSchema)
+  async assign(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialAssignSchema) body: z.output<typeof socialAssignSchema>,
+  ): Promise<void> {
+    await this.inbox.assign(actor, id, body.userIds);
+  }
+
+  @Can('social_inbox.reply')
+  @Patch(':id/status')
+  @HttpCode(204)
+  @ApiZodBody(socialThreadStatusSchema)
+  async status(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialThreadStatusSchema) body: z.output<typeof socialThreadStatusSchema>,
+  ): Promise<void> {
+    await this.inbox.setStatus(actor, id, body.status);
+  }
+}
+
+/** AI posts, their approval, and posting plans. */
+@ApiTags('social')
+@Controller('social')
+@RequiresModule('social')
+@UseInterceptors(SocialLiveInterceptor)
+export class SocialPostsController {
+  constructor(private readonly posts: SocialPostsService) {}
+
+  @Get('posts')
+  list(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(socialPostQuerySchema)) q: z.output<typeof socialPostQuerySchema>,
+  ): Promise<SocialPostsView> {
+    return this.posts.list(actor, q);
+  }
+
+  @Get('posts/waiting')
+  waiting(@Staff() actor: StaffActor): Promise<{ posts: number }> {
+    return this.posts.waiting(actor);
+  }
+
+  @Can('social_post.create')
+  @Post('posts')
+  @ApiZodBody(socialPostInputSchema)
+  create(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialPostInputSchema) body: z.output<typeof socialPostInputSchema>,
+  ): Promise<SocialPostView> {
+    return this.posts.create(actor, body);
+  }
+
+  @Get('posts/:id')
+  get(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<SocialPostView> {
+    return this.posts.get(actor, id);
+  }
+
+  @Patch('posts/:id')
+  @ApiZodBody(socialPostPatchSchema)
+  patch(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialPostPatchSchema) body: z.output<typeof socialPostPatchSchema>,
+  ): Promise<SocialPostView> {
+    return this.posts.patch(actor, id, body);
+  }
+
+  @Can('social_post.approve')
+  @Post('posts/:id/decision')
+  @ApiZodBody(socialPostDecisionSchema)
+  decide(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialPostDecisionSchema) body: z.output<typeof socialPostDecisionSchema>,
+  ): Promise<SocialPostView> {
+    return this.posts.decide(actor, id, body);
+  }
+
+  @Can('social_post.create')
+  @Post('posts/:id/regenerate')
+  @ApiZodBody(versionSchema)
+  regenerate(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(versionSchema) body: z.output<typeof versionSchema>,
+  ): Promise<SocialPostView> {
+    return this.posts.regenerate(actor, id, body.version);
+  }
+
+  @Can('social_post.create')
+  @Delete('posts/:id')
+  @HttpCode(204)
+  async remove(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.posts.remove(actor, id);
+  }
+
+  @Get('targets/:id/image')
+  async image(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.posts.image(actor, id, res);
+  }
+
+  @Get('plans')
+  plans(@Staff() actor: StaffActor): Promise<SocialPlanView[]> {
+    return this.posts.plans(actor);
+  }
+
+  @Can('social_post.create')
+  @Post('plans')
+  @ApiZodBody(socialPlanInputSchema)
+  createPlan(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialPlanInputSchema) body: z.output<typeof socialPlanInputSchema>,
+  ): Promise<SocialPlanView> {
+    return this.posts.savePlan(actor, null, body);
+  }
+
+  @Can('social_post.create')
+  @Put('plans/:id')
+  @ApiZodBody(socialPlanInputSchema)
+  updatePlan(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(socialPlanInputSchema) body: z.output<typeof socialPlanInputSchema>,
+  ): Promise<SocialPlanView> {
+    return this.posts.savePlan(actor, id, body);
+  }
+
+  @Can('social_post.create')
+  @Delete('plans/:id')
+  @HttpCode(204)
+  async deletePlan(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.posts.deletePlan(actor, id);
+  }
+}
+
+/**
+ * Post images under a short-lived random name, for Instagram to fetch while a post is published.
+ * Public by necessity; the name is 192 random bits and is erased right after publishing.
+ */
+@ApiTags('social')
+@Controller('social/media')
+@Public()
+@SkipThrottle()
+export class SocialMediaController {
+  constructor(private readonly posts: SocialPostsService) {}
+
+  @Get(':file')
+  @ApiExcludeEndpoint()
+  async media(@Param('file') file: string, @Res() res: Response): Promise<void> {
+    const m = /^([A-Za-z0-9_-]{32})\.jpg$/.exec(file);
+    if (!m?.[1]) throw Problem.notFound();
+    await this.posts.publicImage(m[1], res);
+  }
+}
