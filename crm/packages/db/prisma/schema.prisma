@@ -38,6 +38,7 @@ model Organization {
   clientFields        ClientField[]
   appointments        Appointment[]
   appointmentSettings AppointmentSettings?
+  meetingProviders    MeetingProvider[]
   libraryFolders      LibraryFolder[]
   libraryFiles        LibraryFile[]
   leadPages           LeadPage[]
@@ -1583,4 +1584,22 @@ model AppointmentSettings {
   organization Organization @relation(fields: [organizationId], references: [id])
 
   @@map("appointment_settings")
+}
+
+/// A business's own Zoom or Google Meet account for making meeting links (ADR 0046).
+model MeetingProvider {
+  organizationId String   @map("organization_id") @db.Uuid
+  /// zoom or google_meet.
+  provider       String
+  /// Non-secret settings (account and client ids, host, options).
+  settings       Json     @default("{}")
+  /// Zoom client secret or Google private key, encrypted with FieldCrypto.
+  secretEnc      Bytes    @map("secret_enc")
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@id([organizationId, provider])
+  @@map("meeting_providers")
 }

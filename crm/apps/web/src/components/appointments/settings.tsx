@@ -1,9 +1,13 @@
 'use client';
 
-import type { AppointmentSettingsInput, AppointmentSettingsView } from '@flydesk/shared';
+import type {
+  AppointmentSettingsInput,
+  AppointmentSettingsView,
+  MeetingProvidersView,
+} from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '../toast';
 import { Button } from '../ui/button';
@@ -241,6 +245,357 @@ export function AppointmentSettingsCard() {
             <p className="text-sm text-muted">{t('settingsReadOnly')}</p>
           )}
         </form>
+      ) : null}
+    </Card>
+  );
+}
+
+function Check({
+  checked,
+  onChange,
+  label,
+  help,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  help?: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 text-sm">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => {
+          onChange(e.target.checked);
+        }}
+        className="mt-0.5 size-4 shrink-0 accent-[var(--fd-primary)]"
+      />
+      <span>
+        <span className="font-medium">{label}</span>
+        {help ? <span className="block text-muted">{help}</span> : null}
+      </span>
+    </label>
+  );
+}
+
+function ProviderSection({
+  title,
+  connected,
+  status,
+  setup,
+  children,
+}: {
+  title: string;
+  connected: boolean;
+  status: string;
+  setup: ReactNode;
+  children: ReactNode;
+}) {
+  const t = useTranslations('appointments');
+  return (
+    <section className="flex flex-col gap-3 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-semibold">{title}</h3>
+        <span
+          className={
+            connected
+              ? 'rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary'
+              : 'rounded-full bg-surface2 px-2 py-0.5 text-xs font-medium text-muted'
+          }
+        >
+          {connected ? t('connected') : t('notConnected')}
+        </span>
+      </div>
+      {connected ? <p className="text-sm text-muted">{status}</p> : null}
+      {setup}
+      {children}
+    </section>
+  );
+}
+
+/** The business's own Zoom and Google Meet accounts for making meeting links (ADR 0046). */
+export function MeetingLinksCard() {
+  const t = useTranslations('appointments');
+  const toast = useToast();
+  const qc = useQueryClient();
+  const view = useQuery({
+    queryKey: ['meeting-providers'],
+    queryFn: () => api<MeetingProvidersView>('/appointments/meeting-providers'),
+  });
+  const v = view.data;
+  const [zoom, setZoom] = useState({
+    accountId: '',
+    clientId: '',
+    clientSecret: '',
+    hostUser: 'me',
+    perConsultant: false,
+  });
+  const [meet, setMeet] = useState({
+    serviceAccountKey: '',
+    hostEmail: '',
+    perConsultant: false,
+    openAccess: true,
+  });
+  useEffect(() => {
+    if (v?.zoom)
+      setZoom({
+        accountId: v.zoom.accountId,
+        clientId: v.zoom.clientId,
+        clientSecret: '',
+        hostUser: v.zoom.hostUser,
+        perConsultant: v.zoom.perConsultant,
+      });
+    if (v?.googleMeet)
+      setMeet({
+        serviceAccountKey: '',
+        hostEmail: v.googleMeet.hostEmail,
+        perConsultant: v.googleMeet.perConsultant,
+        openAccess: v.googleMeet.openAccess,
+      });
+  }, [v]);
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ['meeting-providers'] });
+  };
+  const saveZoom = useMutation({
+    mutationFn: () =>
+      api<MeetingProvidersView>('/appointments/meeting-providers', {
+        method: 'PUT',
+        body: { provider: 'zoom', ...zoom, hostUser: zoom.hostUser.trim() || 'me' },
+      }),
+    onSuccess: () => {
+      toast(t('zoomSaved'), 'success');
+      done();
+    },
+  });
+  const saveMeet = useMutation({
+    mutationFn: () =>
+      api<MeetingProvidersView>('/appointments/meeting-providers', {
+        method: 'PUT',
+        body: { provider: 'google_meet', ...meet },
+      }),
+    onSuccess: () => {
+      toast(t('meetSaved'), 'success');
+      setMeet((m) => ({ ...m, serviceAccountKey: '' }));
+      done();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (provider: 'zoom' | 'google_meet') =>
+      api(`/appointments/meeting-providers/${provider}`, { method: 'DELETE' }),
+    onSuccess: done,
+  });
+  const zErr = saveZoom.error instanceof ApiError ? saveZoom.error.fieldErrors() : {};
+  const mErr = saveMeet.error instanceof ApiError ? saveMeet.error.fieldErrors() : {};
+  const edit = v?.can.edit ?? false;
+  const textarea =
+    'w-full rounded-lg border border-line bg-surface px-3 py-2 font-mono text-xs focus:border-primary focus:outline-none';
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <div>
+        <h2 className="text-lg font-semibold">{t('linksTitle')}</h2>
+        <p className="text-sm text-muted">{t('linksHelp')}</p>
+      </div>
+      {view.isPending ? (
+        <Spinner />
+      ) : view.error ? (
+        <ProblemNote error={view.error} />
+      ) : v ? (
+        <>
+          <ProviderSection
+            title="Zoom"
+            connected={Boolean(v.zoom)}
+            status={t('zoomStatus', {
+              host: v.zoom?.hostUser === 'me' ? t('linkHostOwner') : (v.zoom?.hostUser ?? ''),
+            })}
+            setup={edit ? <p className="text-sm text-muted">{t('zoomSetup')}</p> : null}
+          >
+            {edit ? (
+              <form
+                className="flex max-w-xl flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveZoom.mutate();
+                }}
+              >
+                <Field label={t('zoomAccountId')} error={zErr.accountId}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      value={zoom.accountId}
+                      onChange={(e) => {
+                        setZoom({ ...zoom, accountId: e.target.value });
+                      }}
+                      autoComplete="off"
+                      dir="ltr"
+                    />
+                  )}
+                </Field>
+                <Field label={t('zoomClientId')} error={zErr.clientId}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      value={zoom.clientId}
+                      onChange={(e) => {
+                        setZoom({ ...zoom, clientId: e.target.value });
+                      }}
+                      autoComplete="off"
+                      dir="ltr"
+                    />
+                  )}
+                </Field>
+                <Field
+                  label={t('zoomClientSecret')}
+                  error={zErr.clientSecret}
+                  hint={v.zoom ? t('secretKept') : undefined}
+                >
+                  {(p) => (
+                    <Input
+                      {...p}
+                      type="password"
+                      value={zoom.clientSecret}
+                      onChange={(e) => {
+                        setZoom({ ...zoom, clientSecret: e.target.value });
+                      }}
+                      autoComplete="new-password"
+                      dir="ltr"
+                    />
+                  )}
+                </Field>
+                <Field label={t('zoomHost')} error={zErr.hostUser} hint={t('zoomHostHint')}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      value={zoom.hostUser}
+                      onChange={(e) => {
+                        setZoom({ ...zoom, hostUser: e.target.value });
+                      }}
+                      placeholder="me"
+                      dir="ltr"
+                    />
+                  )}
+                </Field>
+                <Check
+                  checked={zoom.perConsultant}
+                  onChange={(perConsultant) => {
+                    setZoom({ ...zoom, perConsultant });
+                  }}
+                  label={t('perConsultant')}
+                  help={t('zoomPerConsultantHelp')}
+                />
+                {Object.keys(zErr).length ? null : <ProblemNote error={saveZoom.error} />}
+                <div className="flex gap-2">
+                  <Button type="submit" busy={saveZoom.isPending}>
+                    {v.zoom ? t('save') : t('connect')}
+                  </Button>
+                  {v.zoom ? (
+                    <Button
+                      variant="ghost"
+                      busy={remove.isPending && remove.variables === 'zoom'}
+                      onClick={() => {
+                        remove.mutate('zoom');
+                      }}
+                    >
+                      {t('disconnect')}
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            ) : null}
+          </ProviderSection>
+
+          <ProviderSection
+            title="Google Meet"
+            connected={Boolean(v.googleMeet)}
+            status={t('meetStatus', {
+              host: v.googleMeet?.hostEmail ?? '',
+              account: v.googleMeet?.clientEmail ?? '',
+            })}
+            setup={edit ? <p className="text-sm text-muted">{t('meetSetup')}</p> : null}
+          >
+            {edit ? (
+              <form
+                className="flex max-w-xl flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveMeet.mutate();
+                }}
+              >
+                <Field
+                  label={t('meetKey')}
+                  error={mErr.serviceAccountKey}
+                  hint={v.googleMeet ? t('secretKept') : t('meetKeyHint')}
+                >
+                  {(p) => (
+                    <textarea
+                      {...p}
+                      value={meet.serviceAccountKey}
+                      onChange={(e) => {
+                        setMeet({ ...meet, serviceAccountKey: e.target.value });
+                      }}
+                      rows={4}
+                      spellCheck={false}
+                      autoComplete="off"
+                      dir="ltr"
+                      placeholder={'{ "type": "service_account", … }'}
+                      className={textarea}
+                    />
+                  )}
+                </Field>
+                <Field label={t('meetHost')} error={mErr.hostEmail} hint={t('meetHostHint')}>
+                  {(p) => (
+                    <Input
+                      {...p}
+                      type="email"
+                      value={meet.hostEmail}
+                      onChange={(e) => {
+                        setMeet({ ...meet, hostEmail: e.target.value });
+                      }}
+                      placeholder="meetings@yourcompany.com"
+                      dir="ltr"
+                    />
+                  )}
+                </Field>
+                <Check
+                  checked={meet.perConsultant}
+                  onChange={(perConsultant) => {
+                    setMeet({ ...meet, perConsultant });
+                  }}
+                  label={t('perConsultant')}
+                  help={t('meetPerConsultantHelp')}
+                />
+                <Check
+                  checked={meet.openAccess}
+                  onChange={(openAccess) => {
+                    setMeet({ ...meet, openAccess });
+                  }}
+                  label={t('meetOpen')}
+                  help={t('meetOpenHelp')}
+                />
+                {Object.keys(mErr).length ? null : <ProblemNote error={saveMeet.error} />}
+                <div className="flex gap-2">
+                  <Button type="submit" busy={saveMeet.isPending}>
+                    {v.googleMeet ? t('save') : t('connect')}
+                  </Button>
+                  {v.googleMeet ? (
+                    <Button
+                      variant="ghost"
+                      busy={remove.isPending && remove.variables === 'google_meet'}
+                      onClick={() => {
+                        remove.mutate('google_meet');
+                      }}
+                    >
+                      {t('disconnect')}
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            ) : null}
+          </ProviderSection>
+          <ProblemNote error={remove.error} />
+          <p className="text-sm text-muted">{t('linksConcurrency')}</p>
+        </>
       ) : null}
     </Card>
   );

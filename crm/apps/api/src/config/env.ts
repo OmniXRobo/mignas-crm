@@ -27,6 +27,14 @@ export const envSchema = z.object({
     .regex(/^v\d+\.\d$/)
     .default('v25.0'),
   META_GRAPH_BASE_URL: z.url().default('https://graph.facebook.com'),
+  /**
+   * Zoom and Google Meet links (docs/integrations/meeting-links.md). Each business enters its own
+   * account in Settings; only tests point these addresses elsewhere.
+   */
+  ZOOM_OAUTH_URL: z.url().default('https://zoom.us/oauth/token'),
+  ZOOM_API_BASE_URL: z.url().default('https://api.zoom.us/v2'),
+  GOOGLE_TOKEN_URL: z.url().default('https://oauth2.googleapis.com/token'),
+  GOOGLE_MEET_BASE_URL: z.url().default('https://meet.googleapis.com/v2'),
   /** Public address Meta calls for webhooks; defaults to the staff origin, which routes /api. */
   WEBHOOK_BASE_URL: z.url().optional(),
   /** Chat files (MinIO). Without them, sending files shows "not configured". */

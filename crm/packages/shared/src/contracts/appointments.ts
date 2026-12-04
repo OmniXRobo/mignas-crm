@@ -235,3 +235,76 @@ export function timeZoneForPhone(phone: string | null | undefined): string | nul
     if (digits.startsWith(z[0]) && (!best || z[0].length > best[0].length)) best = z;
   return best?.[1] ?? null;
 }
+
+// ───────────── Meeting links from the business's own Zoom or Google account (ADR 0046) ─────────────
+
+export const MEETING_PROVIDERS = ['zoom', 'google_meet'] as const;
+export type MeetingProvider = (typeof MEETING_PROVIDERS)[number];
+
+const hostEmail = z.email('Use an email address.').trim().toLowerCase().max(254);
+
+export const zoomSetupSchema = z.object({
+  provider: z.literal('zoom'),
+  accountId: z.string().trim().min(5).max(100),
+  clientId: z.string().trim().min(5).max(100),
+  /** Left empty to keep the saved secret. */
+  clientSecret: z.string().trim().max(200).optional(),
+  /** The Zoom user who hosts meetings: an email, or "me" for the app's owner. */
+  hostUser: z.union([z.literal('me'), hostEmail]).default('me'),
+  /** Host each meeting as the consultant's own Zoom user (their email), when they have one. */
+  perConsultant: z.boolean().default(false),
+});
+
+export const googleMeetSetupSchema = z.object({
+  provider: z.literal('google_meet'),
+  /** The service account's JSON key file; left empty to keep the saved key. */
+  serviceAccountKey: z.string().trim().max(10_000).optional(),
+  /** The Workspace user the service account acts as. */
+  hostEmail,
+  perConsultant: z.boolean().default(false),
+  /** Clients join without knocking (Meet access type OPEN); otherwise TRUSTED. */
+  openAccess: z.boolean().default(true),
+});
+
+export const meetingProviderSetupSchema = z.discriminatedUnion('provider', [
+  zoomSetupSchema,
+  googleMeetSetupSchema,
+]);
+export type MeetingProviderSetup = z.input<typeof meetingProviderSetupSchema>;
+
+export interface MeetingProvidersView {
+  zoom: {
+    accountId: string;
+    clientId: string;
+    hostUser: string;
+    perConsultant: boolean;
+    updatedAt: string;
+  } | null;
+  googleMeet: {
+    clientEmail: string;
+    hostEmail: string;
+    perConsultant: boolean;
+    openAccess: boolean;
+    updatedAt: string;
+  } | null;
+  can: { edit: boolean };
+}
+
+export const meetingLinkSchema = z.object({
+  conversationId: z.uuid(),
+  provider: z.enum(MEETING_PROVIDERS),
+  startsAt: z.iso.datetime({ offset: true }),
+  durationMin: z.number().int().min(5).max(480).default(30),
+  customerTimeZone: timeZone,
+  /** The appointment being changed, left out of the overlap count. */
+  appointmentId: z.uuid().optional(),
+});
+export type MeetingLinkInput = z.input<typeof meetingLinkSchema>;
+
+export interface MeetingLinkView {
+  joinUrl: string;
+  /** Who hosts it: an email, or "me" for the Zoom app's owner. */
+  host: string;
+  /** Other meetings of this kind that overlap it under the same host. */
+  overlapping: number;
+}

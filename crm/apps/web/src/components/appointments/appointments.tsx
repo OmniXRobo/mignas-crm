@@ -6,6 +6,8 @@ import {
   type AppointmentPerson,
   type AppointmentView,
   LINK_KINDS,
+  type MeetingLinkView,
+  type MeetingProvidersView,
   type ReminderState,
   timeZoneForPhone,
 } from '@flydesk/shared';
@@ -17,6 +19,7 @@ import {
   MessageCircle,
   Phone,
   Plus,
+  Sparkles,
   UserRound,
   Video,
 } from 'lucide-react';
@@ -471,6 +474,17 @@ export function AppointmentDialog({
             )}
           </Field>
         ) : null}
+        {kind === 'zoom' || kind === 'google_meet' ? (
+          <MakeLink
+            conversationId={conversationId}
+            provider={kind}
+            startsAt={startsAt}
+            durationMin={duration}
+            customerTimeZone={zone}
+            appointmentId={existing?.id}
+            onLink={setJoinUrl}
+          />
+        ) : null}
         {kind === 'in_person' ? (
           <Field label={t('place')} error={errors.place}>
             {(p) => (
@@ -612,6 +626,75 @@ function useRinging(on: boolean) {
       clearInterval(h);
     };
   }, [on]);
+}
+
+/** Makes a Zoom or Google Meet link with the business's own account (ADR 0046). */
+function MakeLink({
+  conversationId,
+  provider,
+  startsAt,
+  durationMin,
+  customerTimeZone,
+  appointmentId,
+  onLink,
+}: {
+  conversationId: string;
+  provider: 'zoom' | 'google_meet';
+  startsAt: string;
+  durationMin: number;
+  customerTimeZone: string;
+  appointmentId: string | undefined;
+  onLink: (url: string) => void;
+}) {
+  const t = useTranslations('appointments');
+  const providers = useQuery({
+    queryKey: ['meeting-providers'],
+    queryFn: () => api<MeetingProvidersView>('/appointments/meeting-providers'),
+    staleTime: 60_000,
+  });
+  const make = useMutation({
+    mutationFn: () =>
+      api<MeetingLinkView>('/appointments/meeting-link', {
+        body: { conversationId, provider, startsAt, durationMin, customerTimeZone, appointmentId },
+      }),
+    onSuccess: (v) => {
+      onLink(v.joinUrl);
+    },
+  });
+  const connected = provider === 'zoom' ? providers.data?.zoom : providers.data?.googleMeet;
+  const name = provider === 'zoom' ? 'Zoom' : 'Google Meet';
+  if (providers.isPending) return null;
+  if (!connected)
+    return <p className="-mt-2 text-sm text-muted">{t('linkNotConnected', { name })}</p>;
+  return (
+    <div className="-mt-2 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          busy={make.isPending}
+          disabled={!startsAt}
+          onClick={() => {
+            make.mutate();
+          }}
+        >
+          <Sparkles className="size-4" aria-hidden />
+          {t('makeLink', { name })}
+        </Button>
+        {make.data ? (
+          <span className="text-sm text-muted">
+            {t('linkHost', { host: make.data.host === 'me' ? t('linkHostOwner') : make.data.host })}
+          </span>
+        ) : null}
+      </div>
+      {make.data?.overlapping ? (
+        <p role="status" className="text-sm text-warning">
+          {t('linkOverlap', { count: make.data.overlapping })}
+        </p>
+      ) : null}
+      <ProblemNote error={make.error} />
+    </div>
+  );
 }
 
 /**
