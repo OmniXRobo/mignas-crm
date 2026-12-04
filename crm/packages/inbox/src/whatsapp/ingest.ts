@@ -13,6 +13,7 @@ import {
 } from './payload.js';
 import { autoAssignee, recordAutoAssign } from './assign.js';
 import { ingestPageWebhook } from '../leads/leads.js';
+import { ingestSocialWebhook } from '@flydesk/social';
 import { ingestCallsValue } from './calls.js';
 import { ingestTemplateStatus } from './templates.js';
 import { resolveContact, type Tx, waTime } from './contacts.js';
@@ -43,6 +44,8 @@ export interface IngestResult {
   contacts: number;
   /** Instant Form leads recorded from a Page webhook (ADR 0041). */
   leads: number;
+  /** Facebook and Instagram DMs and comments filed in the social inbox (ADR 0047). */
+  social: number;
   /** Changes we could not file, with the reason (unknown number, unreadable item…). */
   skipped: string[];
 }
@@ -66,15 +69,26 @@ export async function processWebhookInbox(
     templates: 0,
     contacts: 0,
     leads: 0,
+    social: 0,
     skipped: [],
   };
   try {
     const parsed = waWebhookSchema.safeParse(row.payload);
-    if (parsed.success && parsed.data.object === 'page') {
+    // Page and Instagram webhooks may carry only `messaging` (no `changes`), so route on `object`.
+    const object = (row.payload as { object?: unknown } | null)?.object;
+    if (object === 'page') {
       // Facebook Page webhooks carry Instant Form leads (ADR 0041).
       const pageResult = await ingestPageWebhook(prisma, row.payload);
       result.leads += pageResult.leads;
       result.skipped.push(...pageResult.skipped);
+      // …and Messenger messages and Page comments for the social inbox (ADR 0047).
+      const social = await ingestSocialWebhook(prisma, row.payload);
+      result.social += social.messages;
+      result.skipped.push(...social.skipped);
+    } else if (object === 'instagram') {
+      const social = await ingestSocialWebhook(prisma, row.payload);
+      result.social += social.messages;
+      result.skipped.push(...social.skipped);
     } else if (!parsed.success || parsed.data.object !== 'whatsapp_business_account') {
       result.skipped.push('not a WhatsApp Business Account webhook');
     } else {
