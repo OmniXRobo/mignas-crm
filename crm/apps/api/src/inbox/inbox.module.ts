@@ -7,6 +7,7 @@ import { CallsService } from './calls.service.js';
 import { InboxController } from './inbox.controller.js';
 import { ChatExportService } from './export.service.js';
 import { ChatExportImportService } from './export-import.service.js';
+import { ClientFieldsService } from './client-fields.service.js';
 import { ClientStatusesService } from './client-statuses.service.js';
 import { DashboardService } from './dashboard.service.js';
 import { InboxService } from './inbox.service.js';
@@ -27,6 +28,7 @@ import { TypingController } from './typing.controller.js';
   ],
   providers: [
     ClientStatusesService,
+    ClientFieldsService,
     DashboardService,
     ChatExportService,
     ChatExportImportService,

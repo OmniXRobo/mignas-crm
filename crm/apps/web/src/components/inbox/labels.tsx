@@ -17,14 +17,17 @@ import { Spinner } from '../ui/spinner';
 import { useRefreshInbox } from './hooks';
 
 /** Dot colours readable on both light and dark surfaces; the label text keeps the theme's colour. */
-const DOT: Record<LabelColor, string> = {
+export const LABEL_SWATCH: Record<LabelColor, string> = {
   green: '#25A244',
   blue: '#2F80ED',
   amber: '#E2A400',
   red: '#E5484D',
   teal: '#0FA3A3',
   gray: '#8696A0',
+  purple: '#8E4EC6',
+  orange: '#F2711C',
 };
+const DOT = LABEL_SWATCH;
 
 export function useLabels() {
   return useQuery({

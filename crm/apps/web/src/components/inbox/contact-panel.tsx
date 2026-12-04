@@ -24,6 +24,7 @@ import { Avatar } from './chat-list';
 import { fileUrl, formatSize } from './files';
 import { useNotes, useRefreshInbox } from './hooks';
 import { LeadRow } from '../pages/leads';
+import { ClientDetails } from './client-fields';
 import { ChatClientStatus } from './client-status';
 import { ChatLabels } from './labels';
 
@@ -127,6 +128,14 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
           ))}
         </dl>
         <ChatClientStatus conversationId={c.id} status={c.contact.status} canEdit={c.can.reply} />
+        <div className="border-b border-line p-4 empty:hidden">
+          <ClientDetails
+            conversationId={c.id}
+            values={c.contact.fields}
+            canEdit={c.can.reply}
+            headingId="cdetails-h"
+          />
+        </div>
         <ChatLabels conversationId={c.id} labels={c.labels} canEdit={c.can.reply} />
         <LeadAnswers id={c.id} />
         <Files id={c.id} />

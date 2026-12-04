@@ -132,7 +132,16 @@ export const messageViewSchema = z.object({
 });
 export type MessageView = z.infer<typeof messageViewSchema>;
 
-export const LABEL_COLORS = ['green', 'blue', 'amber', 'red', 'teal', 'gray'] as const;
+export const LABEL_COLORS = [
+  'green',
+  'blue',
+  'amber',
+  'red',
+  'teal',
+  'gray',
+  'purple',
+  'orange',
+] as const;
 export type LabelColor = (typeof LABEL_COLORS)[number];
 
 export const conversationSummarySchema = z.object({
@@ -435,6 +444,8 @@ export interface ConversationDetail extends ConversationSummary {
     bsuid: string | null;
     profileName: string | null;
     preferredLanguage: string | null;
+    /** Client details by field id (ADR 0044). */
+    fields: Record<string, string>;
   };
   department: { key: string; name: string } | null;
   /** What the viewer may do here. */
@@ -566,6 +577,11 @@ export const updateChatContactSchema = z
     preferredLanguage: z.enum(CONTACT_LANGUAGES).nullable().optional(),
     /** One of the client statuses, or null to clear it (ADR 0037). */
     statusId: z.uuid().nullable().optional(),
+    /** Client details by field id (ADR 0044); null or an empty text clears one. Others are kept. */
+    fields: z
+      .record(z.uuid(), z.string().trim().max(200).nullable())
+      .refine((v) => Object.keys(v).length <= 50, 'Too many fields')
+      .optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 
@@ -609,6 +625,73 @@ export interface ClientStatusView {
 
 /** The whole list in its new order. */
 export const clientStatusOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(50) });
+
+// ───────────── Client details and the client board (ADR 0044) ─────────────
+
+export const CLIENT_FIELD_KINDS = ['text', 'choice'] as const;
+export type ClientFieldKind = (typeof CLIENT_FIELD_KINDS)[number];
+
+export const clientFieldInputSchema = z
+  .object({
+    label: z.string().trim().min(1).max(40),
+    kind: z.enum(CLIENT_FIELD_KINDS).default('text'),
+    /** The choices, for a choice field. */
+    options: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    /** Shown on the board's cards; every field shows in the full details. */
+    onCard: z.boolean().default(true),
+  })
+  .superRefine((v, ctx) => {
+    if (v.kind !== 'choice') return;
+    if (v.options.length < 2)
+      ctx.addIssue({ code: 'custom', path: ['options'], message: 'Give at least two choices.' });
+    const lower = v.options.map((o) => o.toLowerCase());
+    if (new Set(lower).size !== lower.length)
+      ctx.addIssue({ code: 'custom', path: ['options'], message: 'Each choice only once.' });
+  });
+export type ClientFieldInput = z.input<typeof clientFieldInputSchema>;
+
+export interface ClientFieldView {
+  id: string;
+  label: string;
+  kind: ClientFieldKind;
+  options: string[];
+  onCard: boolean;
+  position: number;
+}
+
+export const clientFieldOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(50) });
+
+export const clientBoardQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  /** A consultant's id, or "none" for clients nobody holds. */
+  assigneeId: z.union([z.uuid(), z.literal('none')]).optional(),
+  /** Include clients whose status is closed (won or lost). */
+  closed: z.enum(['true', 'false']).default('true'),
+});
+
+export interface ClientCard {
+  /** The client's latest chat the viewer can see; opening the card opens its details. */
+  conversationId: string;
+  contactId: string;
+  name: string;
+  phone: string | null;
+  status: { id: string; name: string; color: LabelColor; closed: boolean } | null;
+  statusChangedAt: string | null;
+  consultant: { id: string; name: string } | null;
+  /** Held by the hidden Founder, shown as "Management" (ADR 0015). */
+  heldByManagement: boolean;
+  /** Values by field id. */
+  fields: Record<string, string>;
+  lastMessageAt: string | null;
+}
+
+export interface ClientBoard {
+  statuses: ClientStatusView[];
+  fields: ClientFieldView[];
+  cards: ClientCard[];
+  /** More clients match than the board shows; narrow the search. */
+  truncated: boolean;
+}
 
 // ───────────── Importing WhatsApp "Export chat" files (ADR 0035) ─────────────
 

@@ -43,6 +43,7 @@ import { Problem } from '../common/problem.js';
 import { FieldCrypto } from '../prisma/field-crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { visibleUsers } from '../users/founder-privacy.js';
+import { fieldValues, toFieldView } from './client-fields.js';
 import { GraphClient } from '../whatsapp/graph.client.js';
 import { MediaService } from '../media/media.service.js';
 
@@ -321,6 +322,7 @@ export class InboxService {
         bsuid: wa?.bsuid ?? null,
         profileName: wa?.profileName ?? null,
         preferredLanguage: row.contact.preferredLanguage,
+        fields: fieldValues(row.contact.fields),
       },
       department: dept,
       can: {
@@ -1039,6 +1041,9 @@ export class InboxService {
       }
       diff.statusId = { from: c.statusId, to: input.statusId };
     }
+    const fields = input.fields
+      ? await this.mergeFields(actor, c.fields, input.fields, diff)
+      : null;
     if (!Object.keys(diff).length) return;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.contact.update({
@@ -1048,6 +1053,7 @@ export class InboxService {
           ...(diff.type ? { type: input.type } : {}),
           ...(diff.preferredLanguage ? { preferredLanguage: input.preferredLanguage } : {}),
           ...(diff.statusId ? { statusId: input.statusId, statusChangedAt: new Date() } : {}),
+          ...(fields ? { fields } : {}),
           version: { increment: 1 },
         },
       });
@@ -1062,6 +1068,46 @@ export class InboxService {
         metadata: { conversationId: row.id },
       });
     });
+  }
+
+  /**
+   * Applies client detail changes (ADR 0044): each id must be one of the business's fields and a
+   * choice must be one of its choices. Adds `field:<label>` entries to the diff; null when nothing
+   * changed.
+   */
+  private async mergeFields(
+    actor: StaffActor,
+    current: Prisma.JsonValue,
+    changes: Record<string, string | null>,
+    diff: Record<string, { from: string | null; to: string | null }>,
+  ): Promise<Record<string, string> | null> {
+    const ids = Object.keys(changes);
+    if (!ids.length) return null;
+    const defs = await this.prisma.db.clientField.findMany({
+      where: { id: { in: ids }, organizationId: actor.organizationId, deletedAt: null },
+    });
+    const byId = new Map(defs.map((d) => [d.id, toFieldView(d)]));
+    const values = new Map(Object.entries(fieldValues(current)));
+    let changed = false;
+    for (const [id, raw] of Object.entries(changes)) {
+      const def = byId.get(id);
+      if (!def)
+        throw Problem.validation([
+          { path: `fields.${id}`, message: 'This detail no longer exists.' },
+        ]);
+      const to = raw?.trim() ? raw.trim() : null;
+      if (to && def.kind === 'choice' && !def.options.includes(to))
+        throw Problem.validation([
+          { path: `fields.${id}`, message: `Choose one of the choices for ${def.label}.` },
+        ]);
+      const from = values.get(id) ?? null;
+      if (from === to) continue;
+      changed = true;
+      diff[`field:${def.label}`] = { from, to };
+      if (to) values.set(id, to);
+      else values.delete(id);
+    }
+    return changed ? Object.fromEntries(values) : null;
   }
 
   // ───────────── New chats ─────────────

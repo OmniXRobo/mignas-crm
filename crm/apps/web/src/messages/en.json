@@ -75,7 +75,8 @@
     "accounts": "MT5 accounts",
     "files": "Files",
     "templates": "Templates",
-    "leads": "Lead forms"
+    "leads": "Lead forms",
+    "board": "Client board"
   },
   "home": {
     "greeting": "Welcome, {name}",
@@ -659,7 +660,9 @@
     "allClientStatuses": "All client statuses",
     "attachProducts": "Products",
     "kind_products": "Products",
-    "kind_order": "Order"
+    "kind_order": "Order",
+    "color_purple": "Purple",
+    "color_orange": "Orange"
   },
   "calls": {
     "voiceCall": "WhatsApp voice call",
@@ -1453,5 +1456,48 @@
     "linked": "Linked",
     "notReadable": "Could not read",
     "productCount": "{count, plural, one {# product} other {# products}}"
+  },
+  "board": {
+    "title": "Client board",
+    "help": "Every client you can see, as a card in the colour of their status. Open a card for the full details.",
+    "search": "Search by name or phone",
+    "consultant": "Consultant",
+    "allConsultants": "All consultants",
+    "showClosed": "Show closed (won and lost)",
+    "loading": "Loading…",
+    "filterByStatus": "Filter by status",
+    "allStatuses": "All",
+    "truncated": "Showing the first 500 clients. Search to find others.",
+    "noMatches": "No clients match.",
+    "empty": "No clients yet. They appear here once they write to you.",
+    "clients": "{count, plural, one {# client} other {# clients}}",
+    "since": "since {when}",
+    "detailsHelp": "Status, consultant and the client's details.",
+    "lastMessage": "Last message {when}",
+    "statusSince": "In this status since {when}",
+    "openChat": "Open chat",
+    "details": "Client details",
+    "manageFields": "Edit list",
+    "noFieldsYet": "No client details set up yet.",
+    "notSet": "Not set",
+    "detailsSaved": "Details saved",
+    "manageFieldsHelp": "The details your team keeps about each client. Those marked for the card show on the client board.",
+    "fieldDeleted": "Detail removed",
+    "kind_text": "Text",
+    "kind_choice": "Choice",
+    "onCardTag": "on the card",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "editField": "Edit {name}",
+    "deleteField": "Remove {name}",
+    "confirmDeleteField": "Remove “{name}”? Clients keep what was entered, but it is no longer shown.",
+    "addField": "Add detail",
+    "fieldLabel": "Name",
+    "fieldLabelHint": "For example: Business interested in",
+    "fieldKind": "Type",
+    "fieldOptions": "Choices",
+    "fieldOptionsHint": "One per line, for example New business and Existing business.",
+    "onCard": "Show on the card",
+    "onCardHint": "Shown on the client board. Every detail shows when the card is opened."
   }
 }

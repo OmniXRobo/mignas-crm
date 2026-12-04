@@ -35,6 +35,7 @@ model Organization {
   templates       MessageTemplate[]
   labels          Label[]
   clientStatuses  ClientStatus[]
+  clientFields    ClientField[]
   libraryFolders  LibraryFolder[]
   libraryFiles    LibraryFile[]
   leadPages       LeadPage[]
@@ -530,6 +531,8 @@ model Contact {
   /// Where the client stands in the business's own list of statuses (ADR 0037).
   statusId          String?     @map("status_id") @db.Uuid
   statusChangedAt   DateTime?   @map("status_changed_at") @db.Timestamptz(3)
+  /// The business's own client details, by client field id (ADR 0044), e.g. { "<id>": "Factory" }.
+  fields            Json        @default("{}")
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(3)
@@ -949,7 +952,7 @@ model Label {
   id             String    @id @default(uuid(7)) @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid
   name           String
-  /// One of the app's label colours: green, blue, amber, red, teal, gray.
+  /// One of the app's label colours: green, blue, amber, red, teal, gray, purple, orange.
   color          String
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -968,7 +971,7 @@ model ClientStatus {
   id             String    @id @default(uuid(7)) @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid
   name           String
-  /// One of the app's label colours: green, blue, amber, red, teal, gray.
+  /// One of the app's label colours: green, blue, amber, red, teal, gray, purple, orange.
   color          String
   /// Lower comes first.
   position       Int       @default(0)
@@ -984,6 +987,30 @@ model ClientStatus {
 
   @@index([organizationId, position])
   @@map("client_statuses")
+}
+
+/// A detail the business keeps about each client, e.g. business interested in (ADR 0044).
+model ClientField {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  label          String
+  /// text or choice.
+  kind           String    @default("text")
+  /// The choices, for kind choice.
+  options        Json      @default("[]")
+  /// Shown on the client board's cards; every field shows in the client's full details.
+  onCard         Boolean   @default(true) @map("on_card")
+  /// Lower comes first.
+  position       Int       @default(0)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, position])
+  @@map("client_fields")
 }
 
 model ConversationLabel {

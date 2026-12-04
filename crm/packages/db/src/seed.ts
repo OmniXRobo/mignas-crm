@@ -17,6 +17,7 @@ import {
   ALL_PERMISSION_KEYS,
   AUTHENTICATOR_FLAG,
   buildDefaultRoles,
+  LABEL_COLORS,
   MODULE_KEYS,
   MODULES,
   moduleFlagKey,
@@ -24,15 +25,16 @@ import {
 import { createPrismaClient } from './client.js';
 import { hashPassword } from './password.js';
 
-const STATUS_COLORS = ['green', 'blue', 'amber', 'red', 'teal', 'gray'] as const;
+const STATUS_COLORS = LABEL_COLORS;
 
 interface BusinessProfile {
   flags: Record<string, boolean>;
   clientStatuses: { name: string; color: string; closed: boolean }[];
+  clientFields: { label: string; kind: 'text' | 'choice'; options: string[]; onCard: boolean }[];
 }
 
 function loadProfile(ref: string | undefined): BusinessProfile {
-  if (!ref) return { flags: {}, clientStatuses: [] };
+  if (!ref) return { flags: {}, clientStatuses: [], clientFields: [] };
   const here = dirname(fileURLToPath(import.meta.url));
   const file =
     ref.endsWith('.json') || isAbsolute(ref)
@@ -41,6 +43,7 @@ function loadProfile(ref: string | undefined): BusinessProfile {
   const raw = JSON.parse(readFileSync(file, 'utf8')) as {
     flags?: Record<string, unknown>;
     clientStatuses?: { name?: unknown; color?: unknown; closed?: unknown }[];
+    clientFields?: { label?: unknown; kind?: unknown; options?: unknown; onCard?: unknown }[];
   };
   const flags: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(raw.flags ?? {})) {
@@ -55,7 +58,24 @@ function loadProfile(ref: string | undefined): BusinessProfile {
       throw new Error(`Profile status ${name}: colour must be one of ${STATUS_COLORS.join(', ')}`);
     return { name, color, closed: st.closed === true };
   });
-  return { flags, clientStatuses };
+  const clientFields = (raw.clientFields ?? []).map((f, i) => {
+    const label = typeof f.label === 'string' ? f.label.trim() : '';
+    if (!label || label.length > 40)
+      throw new Error(`Profile detail ${i + 1} needs a label (≤ 40)`);
+    const kind = f.kind === 'choice' ? 'choice' : 'text';
+    const options = Array.isArray(f.options)
+      ? f.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+      : [];
+    if (kind === 'choice' && options.length < 2)
+      throw new Error(`Profile detail ${label} needs at least two choices`);
+    return {
+      label,
+      kind,
+      options: kind === 'choice' ? options : [],
+      onCard: f.onCard !== false,
+    } as const;
+  });
+  return { flags, clientStatuses, clientFields };
 }
 
 const DEPARTMENTS: { key: string; name: string }[] = [
@@ -175,6 +195,21 @@ async function main(): Promise<void> {
             name: st.name,
             color: st.color,
             closed: st.closed,
+            position,
+          })),
+        });
+    }
+
+    if (profile.clientFields.length) {
+      const has = await prisma.clientField.count({ where: { organizationId: org.id } });
+      if (!has)
+        await prisma.clientField.createMany({
+          data: profile.clientFields.map((f, position) => ({
+            organizationId: org.id,
+            label: f.label,
+            kind: f.kind,
+            options: f.options,
+            onCard: f.onCard,
             position,
           })),
         });

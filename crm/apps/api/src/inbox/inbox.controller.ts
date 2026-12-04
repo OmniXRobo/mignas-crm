@@ -28,6 +28,11 @@ import {
   type ChannelOption,
   type InboxCounts,
   labelInputSchema,
+  type ClientBoard,
+  clientBoardQuerySchema,
+  clientFieldInputSchema,
+  clientFieldOrderSchema,
+  type ClientFieldView,
   clientStatusInputSchema,
   clientStatusOrderSchema,
   type ClientStatusView,
@@ -69,6 +74,7 @@ import { Problem } from '../common/problem.js';
 import { sendTextFile } from '../common/send-file.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { InboxService } from './inbox.service.js';
+import { ClientFieldsService } from './client-fields.service.js';
 import { ClientStatusesService } from './client-statuses.service.js';
 import { DashboardService } from './dashboard.service.js';
 import { LabelsService } from './labels.service.js';
@@ -96,6 +102,7 @@ export class InboxController {
     private readonly quick: QuickRepliesService,
     private readonly labels: LabelsService,
     private readonly statuses: ClientStatusesService,
+    private readonly fields: ClientFieldsService,
     private readonly dashboard: DashboardService,
     private readonly exporter: ChatExportService,
     private readonly importer: ChatExportImportService,
@@ -203,6 +210,66 @@ export class InboxController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<void> {
     await this.statuses.remove(actor, id);
+  }
+
+  // ───────────── Client details and board (ADR 0044) ─────────────
+
+  @Can('conversation.read')
+  @Get('client-fields')
+  fieldList(@Staff() actor: StaffActor): Promise<ClientFieldView[]> {
+    return this.fields.list(actor);
+  }
+
+  @Can('conversation.assign')
+  @Post('client-fields')
+  @ApiZodBody(clientFieldInputSchema)
+  addField(
+    @Staff() actor: StaffActor,
+    @ZodBody(clientFieldInputSchema) body: z.output<typeof clientFieldInputSchema>,
+  ): Promise<{ id: string }> {
+    return this.fields.create(actor, body);
+  }
+
+  @Can('conversation.assign')
+  @Put('client-fields/order')
+  @HttpCode(204)
+  @ApiZodBody(clientFieldOrderSchema)
+  async orderFields(
+    @Staff() actor: StaffActor,
+    @ZodBody(clientFieldOrderSchema) body: z.output<typeof clientFieldOrderSchema>,
+  ): Promise<void> {
+    await this.fields.reorder(actor, body.ids);
+  }
+
+  @Can('conversation.assign')
+  @Put('client-fields/:id')
+  @HttpCode(204)
+  @ApiZodBody(clientFieldInputSchema)
+  async updateField(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(clientFieldInputSchema) body: z.output<typeof clientFieldInputSchema>,
+  ): Promise<void> {
+    await this.fields.update(actor, id, body);
+  }
+
+  @Can('conversation.assign')
+  @Delete('client-fields/:id')
+  @HttpCode(204)
+  async deleteField(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.fields.remove(actor, id);
+  }
+
+  @Can('conversation.read')
+  @Get('client-board')
+  board(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(clientBoardQuerySchema)) q: z.output<typeof clientBoardQuerySchema>,
+  ): Promise<ClientBoard> {
+    return this.fields.board(actor, q);
   }
 
   @Can('conversation.reply')

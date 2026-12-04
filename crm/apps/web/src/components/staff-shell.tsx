@@ -8,6 +8,7 @@ import {
   Contact,
   Flag,
   FolderOpen,
+  LayoutGrid,
   LayoutTemplate,
   House,
   KeyRound,
@@ -47,6 +48,7 @@ export interface NavItem {
     | 'home'
     | 'inbox'
     | 'clients'
+    | 'board'
     | 'files'
     | 'templates'
     | 'leads'
@@ -68,6 +70,7 @@ const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
   'home',
   'inbox',
   'clients',
+  'board',
   'store',
   'settings',
 ]);
@@ -93,6 +96,7 @@ export const NAV: NavItem[] = [
   { href: '/', label: 'home', icon: House },
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
+  { href: '/board', label: 'board', icon: LayoutGrid, permission: 'conversation.read' },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },

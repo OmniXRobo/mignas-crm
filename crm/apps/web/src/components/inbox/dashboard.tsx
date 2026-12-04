@@ -1,6 +1,6 @@
 'use client';
 
-import type { DashboardView, LabelColor } from '@flydesk/shared';
+import type { DashboardView } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useFormatter, useNow, useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -10,15 +10,9 @@ import { Card } from '../ui/card';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
 import { StatusChip } from './client-status';
+import { LABEL_SWATCH } from './labels';
 
-const SWATCH: Record<LabelColor, string> = {
-  green: '#25A244',
-  blue: '#2F80ED',
-  amber: '#E2A400',
-  red: '#E5484D',
-  teal: '#0FA3A3',
-  gray: '#8696A0',
-};
+const SWATCH = LABEL_SWATCH;
 
 /** Chats by status and by consultant, over what the viewer may see (ADR 0038). */
 export function ChatDashboard() {

@@ -15,17 +15,10 @@ import { Field, Input } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
 import { useRefreshInbox } from './hooks';
-import { LabelDot } from './labels';
+import { LABEL_SWATCH, LabelDot } from './labels';
 
 /** Same palette as labels, so the colours read the same in light and dark. */
-const SWATCH: Record<LabelColor, string> = {
-  green: '#25A244',
-  blue: '#2F80ED',
-  amber: '#E2A400',
-  red: '#E5484D',
-  teal: '#0FA3A3',
-  gray: '#8696A0',
-};
+const SWATCH = LABEL_SWATCH;
 
 /** The business's own list of client statuses, in order (ADR 0037). */
 export function useClientStatuses() {

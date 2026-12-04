@@ -75,7 +75,8 @@
     "accounts": "حسابات MT5",
     "files": "الملفات",
     "templates": "القوالب",
-    "leads": "نماذج العملاء"
+    "leads": "نماذج العملاء",
+    "board": "لوحة العملاء"
   },
   "home": {
     "greeting": "مرحباً، {name}",
@@ -659,7 +660,9 @@
     "allClientStatuses": "كل حالات العملاء",
     "attachProducts": "منتجات",
     "kind_products": "منتجات",
-    "kind_order": "طلب"
+    "kind_order": "طلب",
+    "color_purple": "بنفسجي",
+    "color_orange": "برتقالي"
   },
   "calls": {
     "voiceCall": "مكالمة واتساب صوتية",
@@ -1453,5 +1456,48 @@
     "linked": "مرتبط",
     "notReadable": "تعذّرت القراءة",
     "productCount": "{count, plural, one {منتج واحد} two {منتجان} few {# منتجات} many {# منتجًا} other {# منتج}}"
+  },
+  "board": {
+    "title": "لوحة العملاء",
+    "help": "كل عميل يمكنك رؤيته كبطاقة بلون حالته. افتح البطاقة لرؤية كل التفاصيل.",
+    "search": "ابحث بالاسم أو الهاتف",
+    "consultant": "المستشار",
+    "allConsultants": "كل المستشارين",
+    "showClosed": "إظهار المغلقة (الناجحة والخاسرة)",
+    "loading": "جارٍ التحميل…",
+    "filterByStatus": "تصفية حسب الحالة",
+    "allStatuses": "الكل",
+    "truncated": "تظهر أول 500 عميل. ابحث للعثور على غيرهم.",
+    "noMatches": "لا يوجد عملاء مطابقون.",
+    "empty": "لا يوجد عملاء بعد. يظهرون هنا عندما يراسلونك.",
+    "clients": "{count, plural, one {عميل واحد} two {عميلان} few {# عملاء} other {# عميلاً}}",
+    "since": "منذ {when}",
+    "detailsHelp": "الحالة والمستشار وتفاصيل العميل.",
+    "lastMessage": "آخر رسالة {when}",
+    "statusSince": "في هذه الحالة منذ {when}",
+    "openChat": "فتح المحادثة",
+    "details": "تفاصيل العميل",
+    "manageFields": "تعديل القائمة",
+    "noFieldsYet": "لم تُعدّ تفاصيل العملاء بعد.",
+    "notSet": "غير محدد",
+    "detailsSaved": "حُفظت التفاصيل",
+    "manageFieldsHelp": "التفاصيل التي يحتفظ بها فريقك عن كل عميل. ما يُعلَّم للبطاقة يظهر في لوحة العملاء.",
+    "fieldDeleted": "أُزيل التفصيل",
+    "kind_text": "نص",
+    "kind_choice": "اختيار",
+    "onCardTag": "على البطاقة",
+    "moveUp": "نقل {name} للأعلى",
+    "moveDown": "نقل {name} للأسفل",
+    "editField": "تعديل {name}",
+    "deleteField": "إزالة {name}",
+    "confirmDeleteField": "إزالة «{name}»؟ يبقى ما أُدخل لدى العملاء لكنه لن يظهر.",
+    "addField": "إضافة تفصيل",
+    "fieldLabel": "الاسم",
+    "fieldLabelHint": "مثلاً: النشاط التجاري المهتم به",
+    "fieldKind": "النوع",
+    "fieldOptions": "الخيارات",
+    "fieldOptionsHint": "خيار في كل سطر، مثلاً نشاط جديد ونشاط قائم.",
+    "onCard": "إظهار على البطاقة",
+    "onCardHint": "يظهر في لوحة العملاء. كل التفاصيل تظهر عند فتح البطاقة."
   }
 }
