@@ -11,7 +11,7 @@ import { ENV, type Env } from '../config/env.js';
 
 type Listener = (topics: LiveTopic[]) => void;
 
-const TOPICS: ReadonlySet<string> = new Set<LiveTopic>(['inbox', 'calls', 'typing']);
+const TOPICS: ReadonlySet<string> = new Set<LiveTopic>(['inbox', 'calls', 'typing', 'social']);
 
 /** How long "is replying" lasts after the last keystroke ping. */
 export const TYPING_TTL_MS = 6_000;

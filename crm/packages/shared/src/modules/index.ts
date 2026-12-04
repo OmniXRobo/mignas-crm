@@ -20,6 +20,17 @@ export const MODULES = {
     description:
       'EA store: products, USDT payments, licences, MT5 accounts, live trading and the client portal',
   },
+  /** Social media accounts, the social inbox and AI-drafted posts (ADR 0047). */
+  social: {
+    resources: [
+      'social_inbox',
+      'social_post',
+      'social_account',
+    ] as const satisfies readonly Resource[],
+    defaultEnabled: true,
+    description:
+      'Social media: Facebook, Instagram, LinkedIn, X and YouTube inbox, and AI posts with approval',
+  },
 } as const;
 
 export type ModuleKey = keyof typeof MODULES;

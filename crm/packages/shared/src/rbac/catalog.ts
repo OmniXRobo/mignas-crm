@@ -34,6 +34,11 @@ export const RESOURCES = {
   payment: ['read', 'verify'],
   trading_account: ['read', 'manage'],
   ai_agent: ['manage'],
+
+  // Social media (ADR 0047)
+  social_inbox: ['read', 'reply', 'assign'],
+  social_post: ['create', 'approve'],
+  social_account: ['manage'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;

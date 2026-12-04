@@ -1,0 +1,46 @@
+import type { Fetch } from '../http.js';
+import type { AccountRow, InboundEvent, SocialDeps, ThreadRow } from '../types.js';
+
+export interface AdapterContext {
+  deps: SocialDeps;
+  fetch: Fetch;
+  account: AccountRow;
+  /** The parent account for Instagram (its Facebook Page). */
+  parent: AccountRow | null;
+  token: string;
+}
+
+export interface PublishInput {
+  caption: string;
+  /** JPEG bytes cut to the platform's size, and the public address of the same image. */
+  image: { bytes: Uint8Array; publicUrl: string | null } | null;
+}
+
+export interface PublishResult {
+  externalId: string;
+  url: string | null;
+}
+
+export interface PollResult {
+  events: InboundEvent[];
+  /** Saved as the account's poll state for next time. */
+  state: Record<string, unknown>;
+}
+
+/** What the CRM can do on one platform; missing methods mean the platform's API does not allow it. */
+export interface SocialAdapter {
+  replyDm?(ctx: AdapterContext, thread: ThreadRow, text: string): Promise<{ externalId: string }>;
+  replyComment?(
+    ctx: AdapterContext,
+    thread: ThreadRow,
+    /** The latest comment from the other person in the thread (X replies to that one). */
+    lastInboundExternalId: string | null,
+    text: string,
+  ): Promise<{ externalId: string }>;
+  publish?(ctx: AdapterContext, input: PublishInput): Promise<PublishResult>;
+  poll?(ctx: AdapterContext): Promise<PollResult>;
+  /** Minutes between polls. */
+  pollEveryMin?: number;
+  /** Why a DM reply cannot go now (e.g. a closed 24-hour window), or null. */
+  dmBlocked?(thread: ThreadRow, now: Date): string | null;
+}

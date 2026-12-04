@@ -6,6 +6,7 @@ import {
   type PrismaClient,
   recordAssignment,
 } from '@flydesk/db';
+import { SOCIAL_PAGE_FIELDS } from '@flydesk/social';
 import { z } from 'zod';
 import { autoAssignee } from '../whatsapp/assign.js';
 import { resolveContact, type Tx } from '../whatsapp/contacts.js';
@@ -57,7 +58,9 @@ export async function ingestPageWebhook(
   for (const entry of parsed.data.entry) {
     for (const change of entry.changes) {
       if (change.field !== 'leadgen') {
-        out.skipped.push(`Page field ${change.field} is not handled`);
+        // Comments (feed) belong to the social inbox (ADR 0047).
+        if (!SOCIAL_PAGE_FIELDS.has(change.field))
+          out.skipped.push(`Page field ${change.field} is not handled`);
         continue;
       }
       const v = leadgenValueSchema.safeParse(change.value);

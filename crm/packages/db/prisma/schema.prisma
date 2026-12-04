@@ -44,6 +44,9 @@ model Organization {
   leadPages           LeadPage[]
   leadForms           LeadForm[]
   leads               Lead[]
+  socialAccounts      SocialAccount[]
+  socialPosts         SocialPost[]
+  socialPlans         SocialPlan[]
 
   @@map("organizations")
 }
@@ -1602,4 +1605,229 @@ model MeetingProvider {
 
   @@id([organizationId, provider])
   @@map("meeting_providers")
+}
+
+// ───────────────────────────── Social media (ADR 0047) ─────────────────────────────
+
+enum SocialPlatform {
+  facebook
+  instagram
+  tiktok
+  snapchat
+  youtube
+  linkedin
+  x
+}
+
+/// A business's own developer app on a platform that signs in with OAuth (LinkedIn, X, YouTube),
+/// entered in Settings > Social media. Facebook and Instagram use the business's Page token instead.
+model SocialOAuthApp {
+  organizationId String         @map("organization_id") @db.Uuid
+  platform       SocialPlatform
+  clientId       String         @map("client_id")
+  /// Client secret, AES-256-GCM (context `social_app.<platform>`).
+  secretEnc      Bytes          @map("secret_enc")
+  updatedBy      String?        @map("updated_by") @db.Uuid
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([organizationId, platform])
+  @@map("social_oauth_apps")
+}
+
+/// One connected page, profile or channel (a Facebook Page, its Instagram account, a LinkedIn page,
+/// an X account, a YouTube channel).
+model SocialAccount {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  platform       SocialPlatform
+  /// The platform's own id (Page id, Instagram user id, X user id, channel id, organization id).
+  externalId     String         @map("external_id")
+  name           String
+  handle         String?
+  pictureUrl     String?        @map("picture_url")
+  /// An Instagram account reached through a Facebook Page: that Page's account.
+  parentId       String?        @map("parent_id") @db.Uuid
+  /// Tokens as JSON { accessToken, refreshToken?, expiresAt? }, AES-256-GCM
+  /// (context `social_account.credentials`). Null once disconnected.
+  credentialsEnc Bytes?         @map("credentials_enc")
+  tokenExpiresAt DateTime?      @map("token_expires_at") @db.Timestamptz(3)
+  /// Non-secret platform details (e.g. LinkedIn organization URN).
+  settings       Json           @default("{}")
+  enabled        Boolean        @default(true)
+  /// The platform sends this account's messages and comments to our webhook.
+  subscribedAt   DateTime?      @map("subscribed_at") @db.Timestamptz(3)
+  /// Accounts read by asking the platform (YouTube, X, LinkedIn): when, and where we got to.
+  lastPolledAt   DateTime?      @map("last_polled_at") @db.Timestamptz(3)
+  pollState      Json           @default("{}") @map("poll_state")
+  lastError      String?        @map("last_error")
+  lastErrorAt    DateTime?      @map("last_error_at") @db.Timestamptz(3)
+  connectedBy    String?        @map("connected_by") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  threads      SocialThread[]
+  targets      SocialPostTarget[]
+
+  @@unique([organizationId, platform, externalId])
+  @@index([platform, externalId])
+  @@map("social_accounts")
+}
+
+/// One private conversation (kind `dm`) or one comment with its replies (kind `comment`).
+model SocialThread {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  kind              String
+  /// DM: the person's id on the platform; comment: the top comment's id.
+  externalId        String    @map("external_id")
+  postExternalId    String?   @map("post_external_id")
+  postUrl           String?   @map("post_url")
+  postPreview       String?   @map("post_preview")
+  participantId     String?   @map("participant_id")
+  participantName   String?   @map("participant_name")
+  participantHandle String?   @map("participant_handle")
+  /// open or resolved.
+  status            String    @default("open")
+  /// Consultants who hold and can answer it (one or more); empty = only managers see it.
+  assigneeIds       String[]  @default([]) @map("assignee_ids") @db.Uuid
+  lastMessageAt     DateTime? @map("last_message_at") @db.Timestamptz(3)
+  lastInboundAt     DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  lastPreview       String?   @map("last_preview")
+  lastDirection     String?   @map("last_direction")
+  unreadCount       Int       @default(0) @map("unread_count")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  account  SocialAccount   @relation(fields: [accountId], references: [id])
+  messages SocialMessage[]
+
+  @@unique([accountId, kind, externalId])
+  @@index([organizationId, lastMessageAt(sort: Desc)])
+  @@map("social_threads")
+}
+
+model SocialMessage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  threadId       String   @map("thread_id") @db.Uuid
+  /// inbound or outbound.
+  direction      String
+  /// The platform's message or comment id; unique per thread.
+  externalId     String?  @map("external_id")
+  authorName     String?  @map("author_name")
+  text           String   @default("")
+  /// [{ type, url }] as the platform gave it.
+  media          Json     @default("[]")
+  sentByUserId   String?  @map("sent_by_user_id") @db.Uuid
+  /// received, sending, sent or failed.
+  status         String
+  error          String?
+  sentAt         DateTime @map("sent_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  thread SocialThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, externalId])
+  @@index([threadId, sentAt])
+  @@map("social_messages")
+}
+
+/// A post the AI drafts, people approve, and the worker publishes at its time.
+model SocialPost {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// generating, draft_failed, awaiting_approval, scheduled, publishing, published,
+  /// partly_published, failed or rejected.
+  status         String    @default("generating")
+  /// manual or plan.
+  source         String    @default("manual")
+  planId         String?   @map("plan_id") @db.Uuid
+  brief          String
+  caption        String?
+  imagePrompt    String?   @map("image_prompt")
+  /// With an image (AI-made) or text only.
+  withImage      Boolean   @default(true) @map("with_image")
+  scheduledFor   DateTime  @map("scheduled_for") @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  error          String?
+  /// Approvers were told it is ready (phone notification).
+  notifiedAt     DateTime? @map("notified_at") @db.Timestamptz(3)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
+  rejectReason   String?   @map("reject_reason")
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  plan         SocialPlan?        @relation(fields: [planId], references: [id])
+  targets      SocialPostTarget[]
+
+  @@index([organizationId, scheduledFor])
+  @@index([status, scheduledFor])
+  @@map("social_posts")
+}
+
+/// The post on one account: its own caption and an image cut to that platform's size.
+model SocialPostTarget {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  postId         String         @map("post_id") @db.Uuid
+  accountId      String         @map("account_id") @db.Uuid
+  platform       SocialPlatform
+  caption        String         @default("")
+  imageKey       String?        @map("image_key")
+  width          Int?
+  height         Int?
+  /// pending, published or failed.
+  status         String         @default("pending")
+  externalId     String?        @map("external_id")
+  url            String?
+  error          String?
+  attempts       Int            @default(0)
+  /// Random name under which the image is served publicly while Instagram fetches it.
+  publicToken    String?        @unique @map("public_token")
+  publishedAt    DateTime?      @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  post    SocialPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account SocialAccount @relation(fields: [accountId], references: [id])
+
+  @@unique([postId, accountId])
+  @@map("social_post_targets")
+}
+
+/// A posting plan: on these weekdays at this time the AI drafts a post on the next topic, this
+/// many hours ahead, for approval.
+model SocialPlan {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  enabled        Boolean   @default(true)
+  /// 0 = Sunday … 6 = Saturday.
+  weekdays       Int[]
+  /// "HH:MM" in `timeZone`.
+  timeOfDay      String    @map("time_of_day")
+  timeZone       String    @map("time_zone")
+  accountIds     String[]  @map("account_ids") @db.Uuid
+  /// Briefs used in turn.
+  topics         String[]
+  nextTopic      Int       @default(0) @map("next_topic")
+  withImage      Boolean   @default(true) @map("with_image")
+  /// The last slot a draft was made for.
+  lastSlotAt     DateTime? @map("last_slot_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  posts        SocialPost[]
+
+  @@index([organizationId])
+  @@map("social_plans")
 }

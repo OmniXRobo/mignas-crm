@@ -1,0 +1,451 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { INestApplication } from '@nestjs/common';
+import { createPrismaClient, hashPassword, parseKeyring, type PrismaClient } from '@flydesk/db';
+import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
+import { sweepPublish } from '@flydesk/social';
+import type {
+  SocialPlanView,
+  SocialPostsView,
+  SocialSetupView,
+  SocialThreadDetail,
+  SocialThreadView,
+} from '@flydesk/shared';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { createApp } from '../src/bootstrap.js';
+import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
+
+/**
+ * The social inbox and AI posts over real HTTP (ADR 0047): a Social Media Manager connects a
+ * Facebook Page (and its Instagram) with a Page token against a stand-in for graph.facebook.com,
+ * Page webhooks file DMs and comments, managers give a thread to two consultants who then see
+ * and answer it, the 24-hour rule holds, and a post goes out only after approval.
+ */
+const PASSWORD = 'a long enough password 1';
+const APP_ID = '2234567890123';
+const APP_SECRET = 'bbcdef0123456789abcdef0123456789';
+const PAGE = '777000999111';
+const IG = '178400000000001';
+const PAGE_TOKEN = 'EAAG-social-page-token-000000000000';
+const ANTHROPIC_KEY = 'sk-ant-test-key-000000000000';
+
+let app: INestApplication;
+let db: PrismaClient;
+let graph: Server;
+let graphUrl = '';
+let founder: Agent;
+let manager: Agent;
+let consultant: Agent;
+let other: Agent;
+let consultantId = '';
+let colleagueId = '';
+const subscribed: string[] = [];
+const sent: unknown[] = [];
+const published: unknown[] = [];
+
+function startGraph(): Promise<string> {
+  graph = createServer((req, res) => {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    };
+    const url = new URL(req.url ?? '/', 'http://graph.test');
+    let body = '';
+    req.on('data', (c: Buffer) => (body += c.toString()));
+    req.on('end', () => {
+      if (req.headers.authorization !== `Bearer ${PAGE_TOKEN}`) {
+        send(400, { error: { message: 'Invalid OAuth access token', code: 190 } });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}` && req.method === 'GET') {
+        send(200, {
+          id: PAGE,
+          name: 'Mignas Business Investment',
+          instagram_business_account: { id: IG, username: 'mignas.biz' },
+        });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/subscribed_apps` && req.method === 'POST') {
+        subscribed.push(url.searchParams.get('subscribed_fields') ?? '');
+        send(200, { success: true });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/messages` && req.method === 'POST') {
+        sent.push(JSON.parse(body));
+        send(200, { recipient_id: 'PSID1', message_id: `mid.out.${String(sent.length)}` });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/feed` && req.method === 'POST') {
+        published.push(JSON.parse(body));
+        send(200, { id: `${PAGE}_555` });
+        return;
+      }
+      send(404, { error: { message: 'Unknown path', code: 100 } });
+    });
+  });
+  return new Promise((resolve) => {
+    graph.listen(0, '127.0.0.1', () => {
+      resolve(`http://127.0.0.1:${String((graph.address() as AddressInfo).port)}`);
+    });
+  });
+}
+
+async function staff(email: string, roleKey: string) {
+  const org = await db.organization.findFirstOrThrow();
+  const branch = await db.branch.findFirstOrThrow();
+  const role = await db.role.findFirstOrThrow({ where: { key: roleKey } });
+  const user = await db.user.upsert({
+    where: { organizationId_email: { organizationId: org.id, email } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      branchId: branch.id,
+      email,
+      displayName: email.split('@')[0] ?? email,
+      status: 'active',
+      passwordHash: await hashPassword(PASSWORD),
+      roles: { create: { roleId: role.id } },
+    },
+  });
+  return { id: user.id, agent: (await signInAndEnroll(app, email, PASSWORD)).agent };
+}
+
+async function webhook(payload: unknown): Promise<void> {
+  const raw = JSON.stringify(payload);
+  await request(app.getHttpServer() as never)
+    .post('/api/v1/webhooks/meta')
+    .set('Content-Type', 'application/json')
+    .set('X-Hub-Signature-256', signMetaPayload(raw, APP_SECRET))
+    .send(raw)
+    .expect(200);
+  const rows = await db.webhookInbox.findMany({ where: { processedAt: null } });
+  for (const r of rows) await processWebhookInbox(db, r.id);
+}
+
+const threads = async (a: Agent, q = '') =>
+  (await a.get(`/api/v1/social/threads${q}`).expect(200)).body as SocialThreadView[];
+
+beforeAll(async () => {
+  graphUrl = await startGraph();
+  applyTestEnv({ META_GRAPH_BASE_URL: graphUrl, WEBHOOK_BASE_URL: undefined });
+  app = await createApp({ logger: false });
+  await app.init();
+  db = createPrismaClient({ connectionString: inject('databaseUrl'), max: 2 });
+  founder = (await staff('so.founder@demo.test', 'founder')).agent;
+  manager = (await staff('so.manager@demo.test', 'social_manager')).agent;
+  const c = await staff('so.consultant@demo.test', 'staff');
+  consultant = c.agent;
+  consultantId = c.id;
+  other = (await staff('so.other@demo.test', 'staff')).agent;
+  colleagueId = (await staff('so.colleague@demo.test', 'staff')).id;
+  await founder
+    .put('/api/v1/whatsapp/app')
+    .send({ appId: APP_ID, appSecret: APP_SECRET })
+    .expect(204);
+});
+
+afterAll(async () => {
+  await db.$disconnect();
+  await app.close();
+  await new Promise((r) => graph.close(r));
+});
+
+describe('social accounts', () => {
+  it('a Social Media Manager connects a Page and its Instagram; staff cannot', async () => {
+    await consultant
+      .post('/api/v1/social/setup/meta')
+      .send({ pageId: PAGE, accessToken: PAGE_TOKEN })
+      .expect(403);
+    const bad = await manager
+      .post('/api/v1/social/setup/meta')
+      .send({ pageId: PAGE, accessToken: 'EAAG-wrong-token-000000000000000' })
+      .expect(400);
+    expect(JSON.stringify(bad.body)).toContain('Invalid OAuth access token');
+    const ok = await manager
+      .post('/api/v1/social/setup/meta')
+      .send({ pageId: PAGE, accessToken: PAGE_TOKEN })
+      .expect(201);
+    expect((ok.body as { platform: string }[]).map((a) => a.platform)).toEqual([
+      'facebook',
+      'instagram',
+    ]);
+    expect(subscribed).toEqual(['messages,message_echoes,feed']);
+    const row = await db.socialAccount.findFirstOrThrow({ where: { externalId: PAGE } });
+    expect(Buffer.from(row.credentialsEnc ?? []).toString()).not.toContain(PAGE_TOKEN);
+    const setup = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    expect(setup.redirectUrls.x).toBe('http://crm.demo.test/api/v1/social/oauth/x/callback');
+    expect(setup.ai.ready).toEqual({ text: false, image: false });
+  });
+
+  it('OAuth needs the business’s own developer app first', async () => {
+    const r = await manager.post('/api/v1/social/oauth/x/start').expect(503);
+    expect(JSON.stringify(r.body)).toContain('client id and secret');
+    await manager
+      .put('/api/v1/social/setup/apps')
+      .send({ platform: 'x', clientId: 'x-client-id', clientSecret: 'x-secret-value' })
+      .expect(204);
+    const start = (await manager.post('/api/v1/social/oauth/x/start').expect(201)).body as {
+      url: string;
+    };
+    const url = new URL(start.url);
+    expect(url.origin + url.pathname).toBe('https://x.com/i/oauth2/authorize');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('state')).toBeTruthy();
+    // A state from someone else's sign-in is refused.
+    const cb = await consultant
+      .get(`/api/v1/social/oauth/x/callback?code=abc&state=${url.searchParams.get('state') ?? ''}`)
+      .expect(403);
+    expect(cb.status).toBe(403);
+  });
+});
+
+describe('social inbox', () => {
+  it('files Messenger messages and Page comments; staff see none until given them', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await webhook({
+      object: 'page',
+      entry: [
+        {
+          id: PAGE,
+          time: now,
+          messaging: [
+            {
+              sender: { id: 'PSID1' },
+              recipient: { id: PAGE },
+              timestamp: now * 1000,
+              message: { mid: 'mid.in.1', text: 'Is the restaurant still for sale?' },
+            },
+          ],
+        },
+        {
+          id: PAGE,
+          time: now,
+          changes: [
+            {
+              field: 'feed',
+              value: {
+                item: 'comment',
+                verb: 'add',
+                comment_id: `${PAGE}_1_C1`,
+                post_id: `${PAGE}_1`,
+                parent_id: `${PAGE}_1`,
+                message: 'Price please',
+                from: { id: 'U9', name: 'Sara' },
+                created_time: now,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    // The same webhook again files nothing twice.
+    await webhook({
+      object: 'page',
+      entry: [
+        {
+          id: PAGE,
+          messaging: [
+            {
+              sender: { id: 'PSID1' },
+              recipient: { id: PAGE },
+              timestamp: now * 1000,
+              message: { mid: 'mid.in.1', text: 'Is the restaurant still for sale?' },
+            },
+          ],
+        },
+      ],
+    });
+    const all = await threads(manager);
+    expect(all.map((t) => [t.kind, t.platform, t.unreadCount]).sort()).toEqual([
+      ['comment', 'facebook', 1],
+      ['dm', 'facebook', 1],
+    ]);
+    expect(await threads(consultant)).toEqual([]);
+  });
+
+  it('a manager gives a chat to two consultants; they see and answer it, others do not', async () => {
+    const dm = (await threads(manager, '?kind=dm'))[0];
+    expect(dm).toBeTruthy();
+    await consultant
+      .put(`/api/v1/social/threads/${dm?.id ?? ''}/assignees`)
+      .send({ userIds: [consultantId] })
+      .expect(403);
+    await manager
+      .put(`/api/v1/social/threads/${dm?.id ?? ''}/assignees`)
+      .send({ userIds: [consultantId, colleagueId] })
+      .expect(204);
+    const mine = await threads(consultant);
+    expect(mine.map((t) => t.id)).toEqual([dm?.id]);
+    expect(mine[0]?.assignees.map((a) => a.id).sort()).toEqual([consultantId, colleagueId].sort());
+    expect(await threads(other)).toEqual([]);
+    await other.get(`/api/v1/social/threads/${dm?.id ?? ''}`).expect(404);
+
+    const r = (
+      await consultant
+        .post(`/api/v1/social/threads/${dm?.id ?? ''}/reply`)
+        .send({ text: 'Yes, it is. Shall we call you?' })
+        .expect(201)
+    ).body as SocialThreadDetail;
+    expect(r.messages.at(-1)).toMatchObject({ direction: 'outbound', status: 'sent' });
+    expect(sent.at(-1)).toEqual({
+      recipient: { id: 'PSID1' },
+      messaging_type: 'RESPONSE',
+      message: { text: 'Yes, it is. Shall we call you?' },
+    });
+    // Meta's echo of the same message is not filed twice.
+    await webhook({
+      object: 'page',
+      entry: [
+        {
+          id: PAGE,
+          messaging: [
+            {
+              sender: { id: PAGE },
+              recipient: { id: 'PSID1' },
+              timestamp: Date.now(),
+              message: { mid: 'mid.out.1', text: 'Yes, it is. Shall we call you?', is_echo: true },
+            },
+          ],
+        },
+      ],
+    });
+    const after = (await consultant.get(`/api/v1/social/threads/${dm?.id ?? ''}`).expect(200))
+      .body as SocialThreadDetail;
+    expect(after.messages.filter((m) => m.direction === 'outbound')).toHaveLength(1);
+    const audit = await db.auditLog.findFirst({ where: { action: 'social_inbox.assigned' } });
+    expect(audit?.diff).toMatchObject({ after: [consultantId, colleagueId] });
+  });
+
+  it('refuses a Messenger reply after the 24-hour window', async () => {
+    const dm = (await threads(manager, '?kind=dm'))[0];
+    await db.socialThread.update({
+      where: { id: dm?.id ?? '' },
+      data: { lastInboundAt: new Date(Date.now() - 25 * 3_600_000) },
+    });
+    const d = (await manager.get(`/api/v1/social/threads/${dm?.id ?? ''}`).expect(200))
+      .body as SocialThreadDetail;
+    expect(d.replyBlocked).toMatch(/24 hours/);
+    await manager
+      .post(`/api/v1/social/threads/${dm?.id ?? ''}/reply`)
+      .send({ text: 'Hello again' })
+      .expect(400);
+  });
+});
+
+describe('AI posts', () => {
+  it('needs the AI keys, stores them encrypted, and keeps staff out', async () => {
+    const fb = await db.socialAccount.findFirstOrThrow({ where: { externalId: PAGE } });
+    const body = {
+      brief: 'A profitable cafe in JLT is for sale',
+      accountIds: [fb.id],
+      scheduledFor: new Date(Date.now() + 3_600_000).toISOString(),
+      withImage: false,
+    };
+    await manager.post('/api/v1/social/posts').send(body).expect(503);
+    await manager
+      .put('/api/v1/social/setup/ai')
+      .send({
+        textProvider: 'anthropic',
+        textModel: 'claude-sonnet-5-5',
+        imageModel: 'gpt-image-2',
+        anthropicKey: ANTHROPIC_KEY,
+        language: 'both',
+      })
+      .expect(200);
+    const setting = await db.appSetting.findFirstOrThrow({ where: { key: 'social.ai' } });
+    expect(JSON.stringify(setting.value)).not.toContain(ANTHROPIC_KEY);
+    await consultant.post('/api/v1/social/posts').send(body).expect(403);
+    await consultant.get('/api/v1/social/posts').expect(403);
+    const created = await manager.post('/api/v1/social/posts').send(body).expect(201);
+    expect(created.body).toMatchObject({ status: 'generating', withImage: false });
+  });
+
+  it('publishes only after approval, at its time', async () => {
+    const post = await db.socialPost.findFirstOrThrow({ where: { status: 'generating' } });
+    // What the worker's drafting step leaves behind.
+    await db.socialPostTarget.updateMany({
+      where: { postId: post.id },
+      data: { caption: 'Cafe for sale in JLT. Message us for details.' },
+    });
+    await db.socialPost.update({
+      where: { id: post.id },
+      data: { status: 'awaiting_approval', scheduledFor: new Date(Date.now() - 1000), version: 2 },
+    });
+    const deps = {
+      prisma: db,
+      keyring: parseKeyring(`1:${inject('encryptionKey')}`, 1),
+      store: null,
+      graphBase: graphUrl,
+      graphVersion: 'v25.0',
+      linkedinVersion: '202605',
+      publicApiUrl: null,
+    };
+    expect(await sweepPublish(deps)).toEqual({ published: 0, failed: 0 });
+    const waiting = (await manager.get('/api/v1/social/posts?status=waiting').expect(200))
+      .body as SocialPostsView;
+    expect(waiting.posts[0]).toMatchObject({ id: post.id, status: 'awaiting_approval' });
+    expect((await manager.get('/api/v1/social/posts/waiting').expect(200)).body).toEqual({
+      posts: 1,
+    });
+    await manager
+      .post(`/api/v1/social/posts/${post.id}/decision`)
+      .send({ version: 1, decision: 'approve' })
+      .expect(409);
+    await manager
+      .post(`/api/v1/social/posts/${post.id}/decision`)
+      .send({ version: 2, decision: 'approve' })
+      .expect(201);
+    expect(await sweepPublish(deps)).toEqual({ published: 1, failed: 0 });
+    expect(published).toEqual([{ message: 'Cafe for sale in JLT. Message us for details.' }]);
+    const done = await db.socialPost.findUniqueOrThrow({
+      where: { id: post.id },
+      include: { targets: true },
+    });
+    expect(done.status).toBe('published');
+    expect(done.targets[0]?.url).toBe(`https://www.facebook.com/${PAGE}_555`);
+    const actions = (
+      await db.auditLog.findMany({ where: { entityId: post.id }, orderBy: { seq: 'asc' } })
+    ).map((a) => a.action);
+    expect(actions).toEqual([
+      'social_post.requested',
+      'social_post.approved',
+      'social_post.published',
+    ]);
+  });
+
+  it('keeps posting plans', async () => {
+    const fb = await db.socialAccount.findFirstOrThrow({ where: { externalId: PAGE } });
+    const plan = (
+      await manager
+        .post('/api/v1/social/plans')
+        .send({
+          name: 'Weekly listings',
+          weekdays: [1, 4],
+          timeOfDay: '10:00',
+          timeZone: 'Asia/Dubai',
+          accountIds: [fb.id],
+          topics: ['New businesses for sale', 'How we value a business'],
+        })
+        .expect(201)
+    ).body as SocialPlanView;
+    expect(plan.nextSlotAt).toBeTruthy();
+    const ig = await db.socialAccount.findFirstOrThrow({ where: { externalId: IG } });
+    await manager
+      .post('/api/v1/social/plans')
+      .send({
+        name: 'Bad',
+        weekdays: [1],
+        timeOfDay: '10:00',
+        timeZone: 'Asia/Dubai',
+        accountIds: [ig.id, '0190a5d2-7c4e-7b1a-9b3c-1234567890ab'],
+        topics: ['x x x'],
+      })
+      .expect(400);
+  });
+
+  it('serves no image under an unknown public name', async () => {
+    await request(app.getHttpServer() as never)
+      .get(`/api/v1/social/media/${'a'.repeat(32)}.jpg`)
+      .expect(404);
+  });
+});

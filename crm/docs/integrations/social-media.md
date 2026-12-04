@@ -1,0 +1,139 @@
+# Social media pages, comments, messages and posts (ADR 0047)
+
+Read 2026-12-04 from each platform's official developer documentation. Every business connects
+its own pages and its own developer apps in **Settings → Social media**; the CRM ships no app keys.
+App secrets, page tokens, OAuth tokens and AI keys are encrypted with `FieldCrypto` and never
+returned to the browser.
+
+## What each platform allows
+
+| Platform  | Comments in the inbox | Private messages           | Auto-publishing photo posts        | How it connects                          |
+| --------- | --------------------- | -------------------------- | ---------------------------------- | ---------------------------------------- |
+| Facebook  | Yes (webhook `feed`)  | Yes, 24 hours after theirs | Yes                                | Page access token (same Meta app as WA)  |
+| Instagram | Yes (webhook)         | Yes, 24 hours after theirs | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
+| X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE   |
+| LinkedIn  | On our own posts      | No API for Page messages   | Yes                                | Business's own app, Community Mgmt API   |
+| YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client       |
+| TikTok    | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
+| Snapchat  | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
+
+## Meta: Facebook Pages and Instagram (Graph API, `META_GRAPH_VERSION`, default v25.0)
+
+Sources: Messenger Platform (developers.facebook.com/docs/messenger-platform), Send API and the
+24-hour standard messaging window; Pages API posts (`/docs/pages-api/posts`); Webhooks for Pages
+(`/docs/graph-api/webhooks/reference/page`, field `feed`); Instagram Platform with Facebook Login
+(`/docs/instagram-platform/instagram-api-with-facebook-login`): messaging, comment moderation and
+content publishing.
+
+- **Connect:** the admin pastes a long-lived Page access token. The CRM reads
+  `GET /{page-id}?fields=id,name,username,picture{url},instagram_business_account{id,username,name,profile_picture_url}`,
+  saves the Page and, when one is linked, its Instagram professional account as a child account
+  that uses the Page token. Then `POST /{page-id}/subscribed_apps` with
+  `subscribed_fields=messages,message_echoes,feed` (plus `leadgen` when the Page is a lead-forms Page,
+  ADR 0041, so that subscription is not lost).
+- **Permissions the Page token needs:** `pages_show_list`, `pages_manage_metadata`,
+  `pages_messaging`, `pages_read_engagement`, `pages_manage_engagement`, `pages_manage_posts`,
+  `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
+  `instagram_content_publish`. Advanced access for each needs Meta App Review.
+- **Webhooks:** the same signed endpoint as WhatsApp (`/api/v1/webhooks/meta`, `X-Hub-Signature-256`
+  with the app secret), stored in `webhook_inbox` and filed by the worker. `object: "page"` with
+  `messaging[]` is a Messenger message, `changes[].field = "feed"` with `item: "comment"` a Page
+  comment; `object: "instagram"` with `messaging[]` or `field = "comments"` the Instagram ones.
+  Echoes of our own sends are matched by message id and not filed twice.
+- **Replies:** Messenger `POST /{page-id}/messages` with `recipient.id` and
+  `messaging_type: RESPONSE`; Instagram DMs the same call on the Page. Outside 24 hours after the
+  customer's last message the CRM blocks the reply with a clear message (no message tags are used).
+  Facebook comment: `POST /{comment-id}/comments`; Instagram comment: `POST /{comment-id}/replies`.
+- **Posts:** Facebook photo `POST /{page-id}/photos` (multipart `source` + `message`), text only
+  `POST /{page-id}/feed`. Instagram: `POST /{ig-id}/media` with `image_url` + `caption` (a JPEG at a
+  public URL), wait for `status_code = FINISHED`, then `POST /{ig-id}/media_publish`, then read
+  `permalink`. The image URL is `PUBLIC_API_URL/social/media/<32-char random token>.jpg`, valid
+  only while that target is publishing or published.
+- **Limits:** Instagram allows 100 API-published posts per 24 hours per account; captions up to
+  2,200 characters and 30 hashtags. Facebook allows 63,206 characters; the CRM keeps drafts to
+  5,000 so they stay readable.
+
+## X (API v2)
+
+Sources: docs.x.com: OAuth 2.0 Authorization Code with PKCE, Create Post (`POST /2/tweets`),
+Media upload (`POST /2/media/upload`), Direct Messages lookup and manage, User mention timeline,
+and the pricing page (pay per use since 2026).
+
+- **Connect:** the business creates an app in the X developer console with OAuth 2.0 on, type
+  "Web App", callback `https://STAFF_HOST/api/v1/social/oauth/x/callback`, and pastes the Client ID
+  and Secret in the CRM. Sign-in uses scopes `tweet.read tweet.write users.read dm.read dm.write
+media.write offline.access`; access tokens last 2 hours and are refreshed with the refresh token.
+- **Inbox:** every 15 minutes (to keep pay-per-use reads low) `GET /2/users/{id}/mentions` (since the last id) and
+  `GET /2/dm_events` (newest first, until the last seen id). Replies: `POST /2/tweets` with
+  `reply.in_reply_to_tweet_id`, `POST /2/dm_conversations/{id}/messages`.
+- **Posts:** `POST /2/media/upload` (multipart `media`, `media_category=tweet_image`), then
+  `POST /2/tweets` with `media.media_ids`. 280 characters for standard accounts.
+- **Cost:** pay per use, billed to the business's X developer account. On 2026-12-04: creating a post
+  $0.015, reading a DM or a post $0.010 each. Polling cost grows with message volume.
+
+## LinkedIn (REST, `LinkedIn-Version` header, `LINKEDIN_API_VERSION`, default 202605)
+
+Sources: learn.microsoft.com/linkedin: Community Management API overview and access, Posts API,
+Images API, Comments API (socialActions), Organization access control, OAuth 2.0 authorization
+code flow.
+
+- **Access:** the business's LinkedIn app must be approved for the **Community Management API**
+  (development tier first, then standard). Scopes: `r_organization_social`,
+  `w_organization_social`, `rw_organization_admin`. Tokens last 60 days; refresh tokens where
+  LinkedIn grants them, otherwise the account shows "Sign in again".
+- **Connect:** after sign-in the CRM lists the Pages the person administers
+  (`GET /rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED`) and saves each.
+- **Posts:** `POST /rest/images?action=initializeUpload`, `PUT` the JPEG to the upload URL, then
+  `POST /rest/posts` with `author: urn:li:organization:{id}`, `commentary`, `content.media.id`,
+  `lifecycleState: PUBLISHED`, `visibility: PUBLIC`, `distribution.feedDistribution: MAIN_FEED`.
+  The post id comes back in `x-restli-id`.
+- **Inbox:** comments on our own posts from the last 30 days (`GET /rest/socialActions/{urn}/comments`),
+  polled every 10 minutes; replies with `POST /rest/socialActions/{urn}/comments` and
+  `parentComment`. LinkedIn has no API for Page messages, so none come in.
+
+## YouTube (Data API v3)
+
+Sources: developers.google.com/youtube/v3: CommentThreads list, Comments insert, Channels list,
+quota cost table; Google OAuth 2.0 for web server apps.
+
+- **Connect:** a Google Cloud OAuth client (Web application) with the YouTube Data API enabled,
+  redirect `https://STAFF_HOST/api/v1/social/oauth/youtube/callback`, scope
+  `https://www.googleapis.com/auth/youtube.force-ssl`, `access_type=offline`, `prompt=consent`.
+- **Inbox:** `GET /commentThreads?allThreadsRelatedToChannelId=…&order=time` every 5 minutes (1
+  quota unit), replies `POST /comments` with `snippet.parentId` (50 units). Default quota 10,000
+  units a day.
+- **No messages, no photo posts:** YouTube has no private messages, and the API uploads videos
+  only (community posts have no API). The posts screen does not offer YouTube.
+
+## TikTok and Snapchat (not built)
+
+- **TikTok:** Business Messaging API is invite/approval only, not offered for accounts in the EEA,
+  UK and Switzerland, with a 48-hour reply window. Content Posting API "Direct Post" needs an
+  audit; unaudited apps can only post privately, and each post must show TikTok's consent screen to
+  the person posting, so it cannot be fully automatic. Photo posts go through the same API.
+- **Snapchat:** the messaging API is allowlisted and only for creators; Public Profile stories
+  can be posted through the Public Profile API after approval.
+- The settings screen shows both as "Not available yet" with these reasons. When a business gets
+  approval, an adapter can be added in `packages/social/src/adapters/`.
+
+## AI drafts
+
+Sources: docs.anthropic.com Messages API; platform.openai.com Responses API and Images API
+(`gpt-image-2`; `gpt-image-1` was retired).
+
+- Captions: Anthropic `POST /v1/messages` (default `claude-sonnet-5-5`) or OpenAI `POST /v1/responses`,
+  asked for JSON with one caption per platform, within each platform's limit, and one image prompt.
+- Photos: OpenAI `POST /v1/images/generations` with `gpt-image-2`, `output_format: jpeg`, any size in
+  multiples of 16. One image is drawn per shape and cut to each platform's size with `sharp`
+  (cover crop): Facebook and Instagram 1080×1350, LinkedIn 1200×1200, X 1600×900. Caption limits used: Instagram 2,200, LinkedIn 3,000, X 280.
+- Keys are the business's own, entered in Settings → Social media → AI, stored encrypted.
+- Drafts are made `prepareHours` (default 48) before the slot, so admins and social media managers
+  are told well before the post time.
+
+## Unverified until first live use
+
+- Instagram comment webhook payload field names for replies to replies (we file by `id` and
+  `parent_id` as documented).
+- LinkedIn's refresh-token grant for Community Management apps (depends on LinkedIn's approval
+  tier); without it the account asks to sign in again after 60 days.
+- X DM event `dm_conversation_id` on events read by the DM lookup (documented, not yet seen live).

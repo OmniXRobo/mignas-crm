@@ -15,7 +15,7 @@ Legend: **A** all · **B** branch · **D** own department · **T** team · **O**
 | L0    | Founder                                                                                                                                                |
 | L1    | Owner                                                                                                                                                  |
 | L2    | Admin (company-wide, ADR 0025), Sales Manager, Visa Ops Manager, Immigration Manager, Bookings Manager, Finance Manager, HR Manager, Marketing Manager |
-| L3    | Sales Executive, Document/Visa Executive, Booking Agent, Recruiter, Accountant                                                                         |
+| L3    | Sales Executive, Document/Visa Executive, Booking Agent, Recruiter, Accountant, Social Media Manager (ADR 0047)                                        |
 | L4    | Client                                                                                                                                                 |
 
 ## Business data
@@ -56,6 +56,19 @@ Chats (Founder, 2026-09-27): every staff role handles chats. A chat assigned to 
 | Automations · edit/publish   | A           | A          | D (ap to publish)                | ✗                              | ✗                             |
 | Reports · dashboards         | A (cockpit) | A          | D                                | own                            | ✗                             |
 | Data export (CSV)            | A (su)(ap)  | A (su)(ap) | D (su)(ap)                       | ✗                              | own data (DSR)                |
+
+## Social media (ADR 0047, module `social`)
+
+| Resource · action                            | Founder / Owner | Admin | Team leader | Social Media Manager | Staff (consultant)           | Client |
+| -------------------------------------------- | --------------- | ----- | ----------- | -------------------- | ---------------------------- | ------ |
+| Social inbox · read / reply                  | A               | A     | A           | A                    | O (threads assigned to them) | ✗      |
+| Social inbox · assign (up to 5 people)       | A               | A     | A           | A                    | ✗                            | ✗      |
+| Social accounts · connect, app keys, AI keys | A               | A     | ✗           | A                    | ✗                            | ✗      |
+| Posts and plans · ask for AI drafts          | A               | A     | ✗           | A                    | ✗                            | ✗      |
+| Posts · approve, reject, edit, publish       | A               | A     | ✗           | A                    | ✗                            | ✗      |
+
+Permissions: `social_inbox.read/reply/assign`, `social_account.manage`, `social_post.create/approve`.
+Approvers get a phone notification when a draft is ready. With the module off every route answers 404.
 
 ## HR domain (sealed)
 

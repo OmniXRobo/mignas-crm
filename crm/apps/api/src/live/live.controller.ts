@@ -31,6 +31,8 @@ export class LiveController {
       allowed.add('typing');
     }
     if (scopeFilter(actor, 'conversation.reply')) allowed.add('calls');
+    if (scopeFilter(actor, 'social_inbox.read') || scopeFilter(actor, 'social_post.create'))
+      allowed.add('social');
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

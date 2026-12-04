@@ -42,6 +42,7 @@ export function SettingsPage() {
   return (
     <Page title={t('title')}>
       {me.can('integration.manage') ? <WhatsAppCard /> : null}
+      {me.can('social_account.manage') ? <SocialCard /> : null}
       <PreferencesCard />
       {me.can('conversation.read') ? <AlertsCard /> : null}
       {me.can('conversation.reply') ? <AppointmentSettingsCard /> : null}
@@ -51,6 +52,24 @@ export function SettingsPage() {
       {me.authenticatorRequired ? <DevicesCard /> : null}
       <SessionsCard />
     </Page>
+  );
+}
+
+function SocialCard() {
+  const t = useTranslations('socialSettings');
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-semibold">{t('title')}</h2>
+        <p className="mt-1 text-sm text-muted">{t('card')}</p>
+      </div>
+      <Link
+        href="/settings/social"
+        className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-fg hover:brightness-90"
+      >
+        {t('open')}
+      </Link>
+    </Card>
   );
 }
 

@@ -407,6 +407,8 @@ erDiagram
 
 `Candidate` and `Employee` never reference `CONTACT`; WhatsApp conversations on the recruitment number are stored in `hr.conversations` / `hr.messages` with the same shape, so client-side queries can never join into them.
 
+**Social media (ADR 0047, migration 0032):** `SOCIAL_OAUTH_APP (organization_id + platform PK, client_id, secret_enc)`; `SOCIAL_ACCOUNT (platform, external_id UK per org, parent_id → Instagram's Facebook Page, credentials_enc, token_expires_at, settings, enabled, poll_state)`; `SOCIAL_THREAD (account_id, kind dm|comment, external_id UK per account, assignee_ids uuid[], status, unread)`; `SOCIAL_MESSAGE (thread_id, external_id UK per thread, direction, author, text, media, status)`; `SOCIAL_POST (status draft…published, brief, image_prompt, scheduled_for, plan_id, decided_by/at, version)` → `SOCIAL_POST_TARGET (account_id, caption, image_key, width, height, public_token UK, status, external_id, url)`; `SOCIAL_PLAN (weekdays, time_of_day, time_zone, account_ids, topics, last_slot_at, deleted_at)`.
+
 ## 7. Platform
 
 `AUTOMATION` → `AUTOMATION_VERSION` → `AUTOMATION_RUN`; `BOT_FLOW`; `TASK`; `CALENDAR_EVENT`; `NOTIFICATION`; `KNOWLEDGE_ARTICLE`; `OUTBOX`; `IMPORT_JOB`; `MIGRATION_RECORD_MAP (source, source_type, source_id → entity_type, entity_id)`; `DATA_SUBJECT_REQUEST`; `API_KEY`; `OUTGOING_WEBHOOK`.

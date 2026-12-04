@@ -14,8 +14,10 @@ import {
   House,
   KeyRound,
   LogOut,
+  Megaphone,
   Menu,
   MessageCircle,
+  MessagesSquare,
   type LucideIcon,
   ScrollText,
   ServerCog,
@@ -55,6 +57,8 @@ export interface NavItem {
     | 'files'
     | 'templates'
     | 'leads'
+    | 'social'
+    | 'socialPosts'
     | 'store'
     | 'payments'
     | 'licences'
@@ -109,6 +113,13 @@ export const NAV: NavItem[] = [
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
+  { href: '/social', label: 'social', icon: MessagesSquare, permission: 'social_inbox.read' },
+  {
+    href: '/social/posts',
+    label: 'socialPosts',
+    icon: Megaphone,
+    permission: ['social_post.create', 'social_post.approve'],
+  },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
   { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
   { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },
@@ -125,6 +136,25 @@ export const NAV: NavItem[] = [
   { href: '/settings', label: 'settings', icon: Settings },
 ];
 
+/** Counts for the social menu items, refreshed by live updates (topic `social`). */
+function useSocialBadges(permissions: readonly string[]): { threads: number; posts: number } {
+  const inbox = permissions.includes('social_inbox.read');
+  const approve = permissions.includes('social_post.approve');
+  const threads = useQuery({
+    queryKey: ['social', 'badge', 'threads'],
+    queryFn: () => api<{ threads: number }>('/social/threads/unread'),
+    enabled: inbox,
+    refetchInterval: 120_000,
+  });
+  const posts = useQuery({
+    queryKey: ['social', 'badge', 'posts'],
+    queryFn: () => api<{ posts: number }>('/social/posts/waiting'),
+    enabled: approve,
+    refetchInterval: 120_000,
+  });
+  return { threads: threads.data?.threads ?? 0, posts: posts.data?.posts ?? 0 };
+}
+
 export function StaffShell({ children }: { children: ReactNode }) {
   const t = useTranslations('nav');
   const tc = useTranslations('common');
@@ -136,6 +166,16 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<MeResponse>('/auth/me') });
   useLiveUpdates(Boolean(me.data));
   const unreadChats = useChatAlerts(Boolean(me.data?.permissions.includes('conversation.read')));
+  const social = useSocialBadges(me.data?.permissions ?? []);
+  /** Unread chats on Chats; unread social threads and posts waiting for approval on theirs. */
+  const badge = (label: NavItem['label']): number =>
+    label === 'inbox'
+      ? unreadChats
+      : label === 'social'
+        ? social.threads
+        : label === 'socialPosts'
+          ? social.posts
+          : 0;
   const ta = useTranslations('alerts');
   const [drawer, setDrawer] = useState(false);
   useEffect(() => {
@@ -237,15 +277,15 @@ export function StaffShell({ children }: { children: ReactNode }) {
             >
               <span className="relative">
                 <n.icon className="size-5" aria-hidden />
-                {n.label === 'inbox' && unreadChats ? (
+                {badge(n.label) ? (
                   <>
                     <span
                       aria-hidden
                       className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
                     >
-                      {unreadChats > 99 ? '99+' : unreadChats}
+                      {badge(n.label) > 99 ? '99+' : badge(n.label)}
                     </span>
-                    <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
+                    <span className="sr-only">{ta('badge', { count: badge(n.label) })}</span>
                   </>
                 ) : null}
               </span>
@@ -336,9 +376,9 @@ export function StaffShell({ children }: { children: ReactNode }) {
                 >
                   <n.icon className="size-5 shrink-0" aria-hidden />
                   {t(n.label)}
-                  {n.label === 'inbox' && unreadChats ? (
+                  {badge(n.label) ? (
                     <span className="ms-auto rounded-full bg-accent px-1.5 text-[11px] font-semibold text-accent-fg">
-                      {unreadChats > 99 ? '99+' : unreadChats}
+                      {badge(n.label) > 99 ? '99+' : badge(n.label)}
                     </span>
                   ) : null}
                 </Link>
@@ -371,15 +411,15 @@ export function StaffShell({ children }: { children: ReactNode }) {
             >
               <span className="relative">
                 <n.icon className="size-5" aria-hidden />
-                {n.label === 'inbox' && unreadChats ? (
+                {badge(n.label) ? (
                   <>
                     <span
                       aria-hidden
                       className="absolute -end-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-fg"
                     >
-                      {unreadChats > 99 ? '99+' : unreadChats}
+                      {badge(n.label) > 99 ? '99+' : badge(n.label)}
                     </span>
-                    <span className="sr-only">{ta('badge', { count: unreadChats })}</span>
+                    <span className="sr-only">{ta('badge', { count: badge(n.label) })}</span>
                   </>
                 ) : null}
               </span>
