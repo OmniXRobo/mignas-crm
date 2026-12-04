@@ -9,3 +9,4 @@ export * from './modules/index.js';
 export * from './contracts/library.js';
 export * from './contracts/leads.js';
 export * from './contracts/catalog.js';
+export * from './contracts/appointments.js';

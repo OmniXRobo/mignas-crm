@@ -199,3 +199,99 @@ export async function prunePushSent(prisma: PrismaClient, now = new Date()): Pro
   });
   return r.count;
 }
+
+const APPOINTMENT_KIND: Record<string, string> = {
+  phone: 'Phone call',
+  whatsapp_voice: 'WhatsApp call',
+  whatsapp_video: 'WhatsApp video call',
+  zoom: 'Zoom meeting',
+  google_meet: 'Google Meet',
+  in_person: 'Meeting',
+};
+
+/**
+ * Appointment alerts on the phone (ADR 0045): when an appointment comes within the business's
+ * reminder time, its consultant and manager get a notification. Claimed in the row first, so it
+ * goes once even with several workers. The open web app rings on its own (the alarms list).
+ */
+export async function sweepAppointmentAlerts(
+  prisma: PrismaClient,
+  sender: PushSender,
+  now = new Date(),
+): Promise<{ appointments: number; sent: number; invalid: number; failed: number }> {
+  const result = { appointments: 0, sent: 0, invalid: 0, failed: 0 };
+  const settings = new Map(
+    (
+      await prisma.appointmentSettings.findMany({
+        select: { organizationId: true, leadMinutes: true },
+      })
+    ).map((s) => [s.organizationId, s.leadMinutes]),
+  );
+  const maxLead = Math.max(30, ...settings.values());
+  const due = (
+    await prisma.appointment.findMany({
+      where: {
+        status: 'scheduled',
+        staffAlertedAt: null,
+        startsAt: { gt: now, lte: new Date(now.getTime() + maxLead * 60_000) },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        conversationId: true,
+        ownerId: true,
+        managerId: true,
+        startsAt: true,
+        kind: true,
+        conversation: { select: { contact: { select: { displayName: true } } } },
+      },
+      take: 100,
+    })
+  ).filter(
+    (a) => a.startsAt.getTime() - now.getTime() <= (settings.get(a.organizationId) ?? 30) * 60_000,
+  );
+  for (const a of due) {
+    const claimed = await prisma.appointment.updateMany({
+      where: { id: a.id, staffAlertedAt: null },
+      data: { staffAlertedAt: now },
+    });
+    if (!claimed.count) continue;
+    result.appointments++;
+    const people = [a.ownerId, a.managerId].filter((x): x is string => Boolean(x));
+    const devices = await prisma.pushDevice.findMany({
+      where: {
+        userId: { in: people },
+        revokedAt: null,
+        session: { revokedAt: null, stage: 'active', expiresAt: { gt: now } },
+        user: { status: 'active', deletedAt: null },
+      },
+      include: { user: { select: { timezone: true } } },
+    });
+    const minutes = Math.max(1, Math.round((a.startsAt.getTime() - now.getTime()) / 60_000));
+    for (const d of devices) {
+      const time = new Intl.DateTimeFormat('en-GB', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: d.user.timezone,
+      }).format(a.startsAt);
+      try {
+        const r = await sender.send({
+          token: d.token,
+          platform: d.platform === 'ios' ? 'ios' : 'android',
+          title: `${APPOINTMENT_KIND[a.kind] ?? 'Appointment'} in ${String(minutes)} min`,
+          body: `With ${a.conversation.contact.displayName} at ${time}`.slice(0, 180),
+          tag: `appointment-${a.id}`,
+          data: { conversationId: a.conversationId, url: `/appointments?open=${a.id}` },
+        });
+        if (r === 'sent') result.sent++;
+        else if (r === 'invalid_token') {
+          result.invalid++;
+          await prisma.pushDevice.update({ where: { id: d.id }, data: { revokedAt: now } });
+        }
+      } catch {
+        result.failed++;
+      }
+    }
+  }
+  return result;
+}

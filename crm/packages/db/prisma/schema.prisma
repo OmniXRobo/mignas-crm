@@ -23,24 +23,26 @@ model Organization {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches        Branch[]
-  departments     Department[]
-  users           User[]
-  roles           Role[]
-  featureFlags    FeatureFlag[]
-  contacts        Contact[]
-  channelAccounts ChannelAccount[]
-  metaApp         MetaApp?
-  quickReplies    QuickReply[]
-  templates       MessageTemplate[]
-  labels          Label[]
-  clientStatuses  ClientStatus[]
-  clientFields    ClientField[]
-  libraryFolders  LibraryFolder[]
-  libraryFiles    LibraryFile[]
-  leadPages       LeadPage[]
-  leadForms       LeadForm[]
-  leads           Lead[]
+  branches            Branch[]
+  departments         Department[]
+  users               User[]
+  roles               Role[]
+  featureFlags        FeatureFlag[]
+  contacts            Contact[]
+  channelAccounts     ChannelAccount[]
+  metaApp             MetaApp?
+  quickReplies        QuickReply[]
+  templates           MessageTemplate[]
+  labels              Label[]
+  clientStatuses      ClientStatus[]
+  clientFields        ClientField[]
+  appointments        Appointment[]
+  appointmentSettings AppointmentSettings?
+  libraryFolders      LibraryFolder[]
+  libraryFiles        LibraryFile[]
+  leadPages           LeadPage[]
+  leadForms           LeadForm[]
+  leads               Lead[]
 
   @@map("organizations")
 }
@@ -142,6 +144,8 @@ model User {
   colorTheme         String     @default("classic-green") @map("color_theme")
   fontScale          FontScale  @default(default) @map("font_scale")
   timezone           String     @default("Asia/Dubai")
+  /// The person's own WhatsApp number for appointment messages (ADR 0045), field-encrypted.
+  alertPhoneEnc      Bytes?     @map("alert_phone_enc")
   failedLoginCount   Int        @default(0) @map("failed_login_count")
   lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(3)
   lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
@@ -662,6 +666,7 @@ model Conversation {
   adSourceId     String?                  @map("ad_source_id") @db.Uuid
   adAt           DateTime?                @map("ad_at") @db.Timestamptz(3)
   adSource       AdSource?                @relation(fields: [adSourceId], references: [id])
+  appointments   Appointment[]
 
   @@unique([channelAccountId, contactId])
   @@index([organizationId, status, lastMessageAt(sort: Desc)])
@@ -1515,4 +1520,67 @@ model Lead {
   @@index([organizationId, submittedAt(sort: Desc)])
   @@index([conversationId])
   @@map("leads")
+}
+
+/// A call or meeting with a client, with reminders before it (ADR 0045).
+model Appointment {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  organizationId        String    @map("organization_id") @db.Uuid
+  conversationId        String    @map("conversation_id") @db.Uuid
+  /// The consultant who holds the appointment.
+  ownerId               String    @map("owner_id") @db.Uuid
+  /// A manager who joins; also reminded.
+  managerId             String?   @map("manager_id") @db.Uuid
+  startsAt              DateTime  @map("starts_at") @db.Timestamptz(3)
+  durationMin           Int       @default(30) @map("duration_min")
+  /// IANA zone the client lives in, for showing their local time.
+  customerTimeZone      String    @map("customer_time_zone")
+  /// phone, whatsapp_voice, whatsapp_video, zoom, google_meet or in_person.
+  kind                  String
+  joinUrl               String?   @map("join_url")
+  place                 String?
+  note                  String?
+  /// scheduled, done or cancelled.
+  status                String    @default("scheduled")
+  remindCustomer        Boolean   @default(true) @map("remind_customer")
+  /// Claimed by whoever sends the client's reminder; the result is in customer_reminder_*.
+  customerReminderAt    DateTime? @map("customer_reminder_at") @db.Timestamptz(3)
+  customerReminderError String?   @map("customer_reminder_error")
+  managerMessageAt      DateTime? @map("manager_message_at") @db.Timestamptz(3)
+  managerMessageError   String?   @map("manager_message_error")
+  /// Phone notifications to the consultant and manager were sent.
+  staffAlertedAt        DateTime? @map("staff_alerted_at") @db.Timestamptz(3)
+  createdBy             String?   @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version               Int       @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([organizationId, startsAt])
+  @@index([conversationId, startsAt])
+  @@index([status, startsAt])
+  @@map("appointments")
+}
+
+/// How a business reminds clients and managers of appointments (ADR 0045).
+model AppointmentSettings {
+  organizationId           String   @id @map("organization_id") @db.Uuid
+  /// Reminders go this many minutes before the start.
+  leadMinutes              Int      @default(30) @map("lead_minutes")
+  /// Template (by name and language, on the chat's own WhatsApp account) for clients whose
+  /// 24-hour window is closed.
+  customerTemplateName     String?  @map("customer_template_name")
+  customerTemplateLanguage String?  @map("customer_template_language")
+  /// Template and number for the message to the manager's own WhatsApp.
+  managerTemplateName      String?  @map("manager_template_name")
+  managerTemplateLanguage  String?  @map("manager_template_language")
+  managerChannelAccountId  String?  @map("manager_channel_account_id") @db.Uuid
+  updatedBy                String?  @map("updated_by") @db.Uuid
+  updatedAt                DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@map("appointment_settings")
 }

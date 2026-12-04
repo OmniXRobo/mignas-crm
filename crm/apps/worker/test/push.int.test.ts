@@ -2,7 +2,7 @@ import { createPrismaClient, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox } from '@flydesk/inbox';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { PushMessage, PushSender, SendResult } from '../src/fcm.js';
-import { prunePushSent, sweepPush } from '../src/jobs/push.js';
+import { prunePushSent, sweepAppointmentAlerts, sweepPush } from '../src/jobs/push.js';
 
 /** New-chat notifications (ADR 0029) on a real database, with Firebase replaced by a recorder. */
 const WABA = '700000000301';
@@ -203,5 +203,56 @@ describe('new-chat notifications', () => {
     expect(rec.sent).toHaveLength(0);
     const future = new Date(Date.now() + 3 * 24 * 60 * 60_000);
     expect(await prunePushSent(prisma, future)).toBeGreaterThan(0);
+  });
+});
+
+describe('appointment alerts (ADR 0045)', () => {
+  it('alerts the consultant and the manager once, when the appointment comes within 30 minutes', async () => {
+    const consultant = await staff('staff', salesId);
+    const boss = await staff('team_leader', salesId);
+    const bystander = await staff('staff', salesId);
+    await inbound('971500000399', { type: 'text', text: { body: 'call me' } });
+    const chat = await prisma.conversation.findFirstOrThrow({
+      where: { contact: { displayName: 'Client 971500000399' } },
+    });
+    const at = (m: number) => new Date(Date.now() + m * 60_000);
+    const later = await prisma.appointment.create({
+      data: {
+        organizationId: orgId,
+        conversationId: chat.id,
+        ownerId: consultant.user.id,
+        managerId: boss.user.id,
+        startsAt: at(90),
+        customerTimeZone: 'Asia/Kolkata',
+        kind: 'google_meet',
+      },
+    });
+    const soon = await prisma.appointment.create({
+      data: {
+        organizationId: orgId,
+        conversationId: chat.id,
+        ownerId: consultant.user.id,
+        managerId: boss.user.id,
+        startsAt: at(25),
+        customerTimeZone: 'Asia/Kolkata',
+        kind: 'phone',
+      },
+    });
+    const rec = new Recorder();
+    const r = await sweepAppointmentAlerts(prisma, rec);
+    expect(r.appointments).toBe(1);
+    expect(rec.sent.map((m) => m.token).sort()).toEqual(
+      [consultant.device.token, boss.device.token].sort(),
+    );
+    expect(rec.sent.map((m) => m.token)).not.toContain(bystander.device.token);
+    expect(rec.sent[0]?.title).toMatch(/^Phone call in 2[45] min$/);
+    expect(rec.sent[0]?.body).toContain('Client 971500000399');
+    expect(rec.sent[0]?.data.url).toBe(`/appointments?open=${soon.id}`);
+    const again = new Recorder();
+    await sweepAppointmentAlerts(prisma, again);
+    expect(again.sent).toEqual([]);
+    expect(
+      (await prisma.appointment.findUniqueOrThrow({ where: { id: later.id } })).staffAlertedAt,
+    ).toBeNull();
   });
 });

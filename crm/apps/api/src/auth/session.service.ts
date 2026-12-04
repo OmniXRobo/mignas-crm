@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Session } from '@flydesk/db';
+import type { Prisma, Session } from '@flydesk/db';
 import { type Grant, grantsWithoutModules } from '@flydesk/shared';
 import { requestContext } from '../common/request-context.js';
 import { Problem } from '../common/problem.js';
@@ -33,6 +33,11 @@ export interface IssuedTokens {
 }
 
 type Stage = StaffActor['stage'];
+
+const STAFF_INCLUDE = {
+  roles: { include: { role: { include: { permissions: true } } } },
+  teams: { include: { team: { select: { id: true, departmentId: true } } } },
+} as const;
 
 @Injectable()
 export class SessionService {
@@ -205,20 +210,34 @@ export class SessionService {
     const now = Date.now();
     const session = await this.prisma.db.session.findUnique({
       where: { accessHash: sha256(accessToken) },
-      include: {
-        user: {
-          include: {
-            roles: { include: { role: { include: { permissions: true } } } },
-            teams: { include: { team: { select: { id: true, departmentId: true } } } },
-          },
-        },
-      },
+      include: { user: { include: STAFF_INCLUDE } },
     });
     if (!session?.user || !this.isLive(session, now, 'staff')) return null;
     const user = session.user;
     if (user.status !== 'active' || user.deletedAt) return null;
     this.touch(session, now);
+    return this.actorOf(user, session.id, session.stage, session.impersonatorId);
+  }
 
+  /**
+   * The rights of an active member of staff, for work the system does on their behalf (an
+   * appointment reminder sent from their chat, ADR 0045). Not a sign-in: no session exists.
+   */
+  async actorForUser(userId: string): Promise<StaffActor | null> {
+    const user = await this.prisma.db.user.findUnique({
+      where: { id: userId },
+      include: STAFF_INCLUDE,
+    });
+    if (user?.status !== 'active' || user.deletedAt) return null;
+    return this.actorOf(user, 'system', 'active', null);
+  }
+
+  private async actorOf(
+    user: Prisma.UserGetPayload<{ include: typeof STAFF_INCLUDE }>,
+    sessionId: string,
+    stage: StaffActor['stage'],
+    impersonatorId: string | null,
+  ): Promise<StaffActor> {
     const roles = user.roles.map((ur) => ur.role);
     // A switched-off module's permissions are dropped here, so every check and menu follows (ADR 0036).
     const grants: Grant[] = grantsWithoutModules(
@@ -242,8 +261,8 @@ export class SessionService {
       departmentIds: [...departmentIds],
       teamIds: user.teams.map((t) => t.team.id),
       grants,
-      sessionId: session.id,
-      stage: session.stage,
+      sessionId,
+      stage,
       email: user.email ?? user.loginId ?? '',
       displayName: user.displayName,
       passwordMustChange: user.passwordMustChange,
@@ -251,7 +270,7 @@ export class SessionService {
       roles: roles
         .map((r) => ({ key: r.key, name: r.name, level: r.level }))
         .sort((a, b) => a.level - b.level),
-      impersonatorId: session.impersonatorId,
+      impersonatorId,
     };
   }
 

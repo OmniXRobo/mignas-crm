@@ -16,7 +16,7 @@ import { expireLicences, sweepPayments, type SweepDeps } from '@flydesk/store';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
-import { prunePushSent, sweepPush } from './jobs/push.js';
+import { prunePushSent, sweepAppointmentAlerts, sweepPush } from './jobs/push.js';
 import { verifyAuditChains } from './jobs/verify-audit.js';
 import { sweepWebhooks } from './jobs/webhooks.js';
 import { createLog } from './log.js';
@@ -148,6 +148,11 @@ await storeQueue.upsertJobScheduler(
 const pushQueue = new Queue('push', { connection: redis });
 await pushQueue.upsertJobScheduler('push-sweep', { every: 2000 }, { name: 'push.sweep' });
 await pushQueue.upsertJobScheduler(
+  'appointment-alerts',
+  { every: 30_000 },
+  { name: 'appointments.alert' },
+);
+await pushQueue.upsertJobScheduler(
   'push-prune',
   { pattern: '15 3 * * *', tz: env.SCHEDULE_TIMEZONE },
   { name: 'push.prune' },
@@ -216,6 +221,11 @@ const pushWorker = new Worker(
   async (job) => {
     if (job.name === 'push.prune') return { pruned: await prunePushSent(prisma) };
     if (!push) return { off: true };
+    if (job.name === 'appointments.alert') {
+      const a = await sweepAppointmentAlerts(prisma, push);
+      if (a.appointments) log.info('appointment alerts sent', { ...a });
+      return a;
+    }
     const r = await sweepPush(prisma, push);
     if (r.messages) log.info('notifications sent', { ...r });
     return r;
