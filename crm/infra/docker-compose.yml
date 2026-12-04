@@ -122,6 +122,7 @@ services:
       STAFF_ORIGIN: https://${STAFF_HOST}
       PORTAL_ORIGIN: https://${PORTAL_HOST}
       TOTP_ISSUER: ${TOTP_ISSUER:-OmniX CRM}
+      LINKEDIN_API_VERSION: ${LINKEDIN_API_VERSION:-202605}
       FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:?set FIELD_ENCRYPTION_KEYS}
       FIELD_ENCRYPTION_ACTIVE_KEY: ${FIELD_ENCRYPTION_ACTIVE_KEY:?set FIELD_ENCRYPTION_ACTIVE_KEY}
       COOKIE_SECURE: 'true'
@@ -185,6 +186,9 @@ services:
       TRON_API_KEY: ${TRON_API_KEY:-}
       BSC_RPC_URL: ${BSC_RPC_URL:-https://bsc-dataseed.bnbchain.org}
       ETH_RPC_URL: ${ETH_RPC_URL:-https://ethereum-rpc.publicnode.com}
+      # Social media (ADR 0047): Instagram fetches post photos from this public address.
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-https://${STAFF_HOST}/api/v1}
+      LINKEDIN_API_VERSION: ${LINKEDIN_API_VERSION:-202605}
     # Only what apps/worker/src/env.ts reads. SMTP is added in the change that starts using it.
     networks: [backend, egress]
     depends_on:

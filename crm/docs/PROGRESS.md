@@ -106,6 +106,10 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M14 | Client board: cards by status with business details      | ✅     | ADR 0044; /board                                                       |
 | M15 | Appointments: client and Dubai time, reminders, ringing  | ✅     | ADR 0045; /appointments, contact panel                                 |
 | M16 | Zoom and Google Meet links from the business's accounts  | ✅     | ADR 0046; Settings → Meeting links, "Make a link" when booking         |
+| M17 | Social pages: one inbox for comments and messages        | ✅     | ADR 0047; /social. Facebook, Instagram, X, LinkedIn, YouTube comments  |
+| M18 | Assign social chats to one or two consultants            | ✅     | ADR 0047; consultants see only their assigned social chats             |
+| M19 | AI post photo and caption per platform, approve, publish | ✅     | ADR 0047; /social/posts, Social Media Manager role, plans              |
+| M20 | TikTok and Snapchat                                      | ⏸      | Need partner approval from TikTok / Snap (docs/integrations)           |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

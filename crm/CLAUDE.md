@@ -42,7 +42,7 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 
 ## Repo Layout
 
-apps/web · apps/api · apps/worker · packages/db · packages/shared (Zod contracts) · packages/ui (tokens, components) · infra/ · docs/ · brand/
+apps/web · apps/api · apps/worker · packages/db · packages/shared (Zod contracts) · packages/inbox (WhatsApp filing) · packages/social (social pages, AI posts; ADR 0047) · packages/ui (tokens, components) · infra/ · docs/ · brand/
 
 ## Commands (keep this list updated as scripts are added)
 
