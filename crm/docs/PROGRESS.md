@@ -104,6 +104,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M12 | Simple sign-in: ID and password, no authenticator        | ✅     | ADR 0043, flag `auth.authenticator` off                                |
 | M13 | Broker statuses set up from a business profile           | ✅     | ADR 0043, `BUSINESS_PROFILE=business-broker`                           |
 | M14 | Client board: cards by status with business details      | ✅     | ADR 0044; /board                                                       |
+| M15 | Appointments: client and Dubai time, reminders, ringing  | ✅     | ADR 0045; /appointments, contact panel                                 |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

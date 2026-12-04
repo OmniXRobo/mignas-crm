@@ -27,6 +27,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
 import { Field, Select } from '../ui/field';
+import { AppointmentSettingsCard, MyWhatsAppCard } from '../appointments/settings';
 import { AlertsCard } from '../inbox/alerts';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
@@ -39,6 +40,8 @@ export function SettingsPage() {
       {me.can('integration.manage') ? <WhatsAppCard /> : null}
       <PreferencesCard />
       {me.can('conversation.read') ? <AlertsCard /> : null}
+      {me.can('conversation.reply') ? <AppointmentSettingsCard /> : null}
+      <MyWhatsAppCard />
       <PasswordCard />
       {me.authenticatorRequired ? <DevicesCard /> : null}
       <SessionsCard />

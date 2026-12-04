@@ -21,24 +21,25 @@ const SERVICE_WINDOW_MS = 24 * 60 * 60_000;
 const EVERY_MS = 30_000;
 const BATCH = 50;
 
-const KIND: Record<'en' | 'ar', Record<AppointmentKind, string>> = {
-  en: {
-    phone: 'phone call',
-    whatsapp_voice: 'WhatsApp call',
-    whatsapp_video: 'WhatsApp video call',
-    zoom: 'Zoom meeting',
-    google_meet: 'Google Meet',
-    in_person: 'meeting',
-  },
-  ar: {
-    phone: 'مكالمة هاتفية',
-    whatsapp_voice: 'مكالمة واتساب',
-    whatsapp_video: 'مكالمة فيديو واتساب',
-    zoom: 'اجتماع Zoom',
-    google_meet: 'اجتماع Google Meet',
-    in_person: 'اجتماع',
-  },
-};
+const KIND: Record<'en' | 'ar', Partial<Record<string, string>> & Record<AppointmentKind, string>> =
+  {
+    en: {
+      phone: 'phone call',
+      whatsapp_voice: 'WhatsApp call',
+      whatsapp_video: 'WhatsApp video call',
+      zoom: 'Zoom meeting',
+      google_meet: 'Google Meet',
+      in_person: 'meeting',
+    },
+    ar: {
+      phone: 'مكالمة هاتفية',
+      whatsapp_voice: 'مكالمة واتساب',
+      whatsapp_video: 'مكالمة فيديو واتساب',
+      zoom: 'اجتماع Zoom',
+      google_meet: 'اجتماع Google Meet',
+      in_person: 'اجتماع',
+    },
+  };
 
 /** "Fri 5 Dec, 10:00 am (India Standard Time)" in the given zone and language. */
 export function whenIn(at: Date, timeZone: string, lang: 'en' | 'ar'): string {
@@ -227,7 +228,7 @@ export class AppointmentRemindersService implements OnApplicationBootstrap, OnMo
     const chat = await this.inbox.load(actor, a.conversationId).catch(() => null);
     if (!chat) return 'The consultant can no longer see this chat.';
     const lang = chat.contact.preferredLanguage === 'ar' ? 'ar' : 'en';
-    const kind = KIND[lang][a.kind as AppointmentKind] ?? KIND[lang].phone;
+    const kind = KIND[lang][a.kind] ?? KIND[lang].phone;
     const when = whenIn(a.startsAt, a.customerTimeZone, lang);
     const where = a.joinUrl ?? a.place ?? null;
     const name = chat.contact.displayName;
@@ -334,7 +335,7 @@ export class AppointmentRemindersService implements OnApplicationBootstrap, OnMo
     const values = [
       chat?.contact.displayName ?? '',
       whenIn(a.startsAt, manager.timezone, 'en'),
-      KIND.en[a.kind as AppointmentKind] ?? KIND.en.phone,
+      KIND.en[a.kind] ?? KIND.en.phone,
       await this.ownerName(a.ownerId),
     ];
     if (form.body.params.length > values.length)

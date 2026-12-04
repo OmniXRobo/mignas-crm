@@ -4,6 +4,7 @@ import type { MeResponse, PermissionKey } from '@flydesk/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
+  CalendarClock,
   ClipboardList,
   Contact,
   Flag,
@@ -34,6 +35,7 @@ import { applyPrefs } from '@/lib/prefs';
 import { ChangePasswordForm } from './auth/change-password';
 import { LanguageToggle } from './language-toggle';
 import { useChatAlerts } from './inbox/alerts';
+import { AppointmentAlarm } from './appointments/appointments';
 import { CallCenter } from './inbox/calls';
 import { useLiveUpdates } from '@/lib/live';
 import { Logo } from './logo';
@@ -49,6 +51,7 @@ export interface NavItem {
     | 'inbox'
     | 'clients'
     | 'board'
+    | 'appointments'
     | 'files'
     | 'templates'
     | 'leads'
@@ -97,6 +100,12 @@ export const NAV: NavItem[] = [
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
   { href: '/board', label: 'board', icon: LayoutGrid, permission: 'conversation.read' },
+  {
+    href: '/appointments',
+    label: 'appointments',
+    icon: CalendarClock,
+    permission: 'conversation.read',
+  },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
@@ -281,6 +290,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
             )}
           >
             <CallCenter>{children}</CallCenter>
+            <AppointmentAlarm />
           </main>
         </div>
 
