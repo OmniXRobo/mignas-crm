@@ -215,14 +215,23 @@ async function main(): Promise<void> {
         });
     }
 
-    const founderEmail = process.env.FOUNDER_EMAIL;
-    const email = founderEmail?.trim().toLowerCase();
-    const founderExists = email
+    // FOUNDER_EMAIL is an e-mail, or a staff ID for a Founder without one (ADR 0025).
+    const founderLogin = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
+    const isEmail = founderLogin?.includes('@') ?? false;
+    if (founderLogin && !isEmail && !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(founderLogin))
+      throw new Error(
+        'FOUNDER_EMAIL must be an e-mail or a staff ID of 3 to 32 letters or numbers',
+      );
+    const email = isEmail ? founderLogin : undefined;
+    const loginId = founderLogin && !isEmail ? founderLogin : undefined;
+    const founderExists = founderLogin
       ? await prisma.user.findUnique({
-          where: { organizationId_email: { organizationId: org.id, email } },
+          where: email
+            ? { organizationId_email: { organizationId: org.id, email } }
+            : { organizationId_loginId: { organizationId: org.id, loginId: founderLogin } },
         })
       : null;
-    if (!email) {
+    if (!founderLogin) {
       console.log('FOUNDER_EMAIL not set: skipping Founder account creation.');
     } else if (!founderExists) {
       const password = required('FOUNDER_INITIAL_PASSWORD');
@@ -236,7 +245,8 @@ async function main(): Promise<void> {
           organizationId: org.id,
           branchId: branch.id,
           departmentId: departments.get('management') ?? null,
-          email,
+          email: email ?? null,
+          loginId: loginId ?? null,
           displayName: required('FOUNDER_NAME'),
           passwordMustChange: true,
           passwordHash: await hashPassword(password),
