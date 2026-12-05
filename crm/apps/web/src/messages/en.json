@@ -96,7 +96,14 @@
     "storeCard": "The EAs you sell, their plans, files and guides.",
     "paymentsCard": "USDT payments to check and confirm.",
     "licencesCard": "Licence keys issued to clients.",
-    "accountsCard": "Clients' MT5 accounts and the live screens."
+    "accountsCard": "Clients' MT5 accounts and the live screens.",
+    "boardCard": "Clients as cards, grouped and coloured by status.",
+    "appointmentsCard": "Calls and meetings booked with clients, with reminders.",
+    "filesCard": "Folders of brochures, photos, voice notes and videos to share.",
+    "templatesCard": "Write WhatsApp templates and send them to Meta for approval.",
+    "leadsCard": "Facebook and Instagram lead forms and who gets their chats.",
+    "socialCard": "Messages and comments from your social pages, shared out to the team.",
+    "socialPostsCard": "AI-drafted posts to approve and schedule."
   },
   "users": {
     "title": "Users",

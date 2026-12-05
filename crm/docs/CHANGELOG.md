@@ -35,6 +35,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at user.omnixglobalai.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
 - Temporary passwords (ADR 0023): Users → Add staff makes an account with a temporary password shown once (no expiry; replaced at first sign-in), "New temporary password" for a forgotten one, and a server script that creates many logins from a list.
 
+### Fixed (full test, 2026-12-05)
+
+- Home: the shortcut cards for Client board, Appointments, Files, Templates, Lead forms, Social inbox and Social posts showed the word "home" under their name and logged a missing-text error; each now says what the page is for, in English and Arabic, and a new menu item without its line no longer compiles.
+- With the EA store switched off (`module.ea_store`), the staff store pages (EAs, Payments, Licences, MT5 accounts, Store settings) are "not found" instead of opening empty screens with errors.
+- Security updates: Next.js 16.4.6 (7 advisories fixed in 16.4.5), zod 4.6.6, nodemailer 10.1.4, fflate 0.8.3, sharp 0.35.5, and same-major floors for multer, qs, fast-uri, effect, source-map-js and mysql2. Left for later: cross-spawn 7.1.1 (Windows only, inside Prisma's CLI) is younger than the repo's one-week release-age rule until 2026-12-05 23:09 UTC, and deepmerge-ts 8 is a major version inside Prisma's config loader.
+
 ### Changed (chats)
 
 - Respond.io import `--until`: a customer message after the cut-off is imported when FlyDesk did not receive it from WhatsApp itself, and left out only when FlyDesk has the same message (same chat, kind and text, within 10 minutes). Re-runs pair it again instead of adding it twice.

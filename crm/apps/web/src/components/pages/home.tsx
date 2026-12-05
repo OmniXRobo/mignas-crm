@@ -4,13 +4,21 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMe } from '@/lib/me';
 import { ChatDashboard } from '../inbox/dashboard';
-import { NAV, navAllowed } from '../staff-shell';
+import { NAV, type NavItem, navAllowed } from '../staff-shell';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 
+/** One line under each shortcut; every menu item needs one, so a new page cannot show a blank. */
 const CARD_TEXT = {
   inbox: 'inboxCard',
   clients: 'clientsCard',
+  board: 'boardCard',
+  appointments: 'appointmentsCard',
+  files: 'filesCard',
+  templates: 'templatesCard',
+  leads: 'leadsCard',
+  social: 'socialCard',
+  socialPosts: 'socialPostsCard',
   store: 'storeCard',
   payments: 'paymentsCard',
   licences: 'licencesCard',
@@ -20,7 +28,7 @@ const CARD_TEXT = {
   audit: 'auditCard',
   flags: 'flagsCard',
   settings: 'settingsCard',
-} as const;
+} as const satisfies Record<Exclude<NavItem['label'], 'home'>, string>;
 
 export function HomePage() {
   const t = useTranslations('home');
@@ -61,7 +69,7 @@ export function HomePage() {
                 <div>
                   <p className="font-medium">{tn(n.label)}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {t(CARD_TEXT[n.label as keyof typeof CARD_TEXT])}
+                    {n.label !== 'home' && t(CARD_TEXT[n.label])}
                   </p>
                 </div>
               </Card>
