@@ -244,7 +244,7 @@ services:
   postgres:
     <<: [*restart, *logging, *hardening]
     # POSTGRES_IMAGE switches to the pgBackRest-enabled build (infra/pgbackrest/Dockerfile).
-    image: ${POSTGRES_IMAGE:-postgres:16-bookworm}
+    image: ${POSTGRES_IMAGE:-postgres:19-bookworm}
     shm_size: 1g
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flydesk}
@@ -624,7 +624,7 @@ services:
   glitchtip-postgres:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: glitchtip
       POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD}
