@@ -57,6 +57,8 @@ COPY --from=build --chown=node:node /out/db/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/db/prisma ./prisma
 COPY --from=build --chown=node:node /out/db/src ./src
 COPY --from=build --chown=node:node /out/db/generated ./generated
+# Business profiles for the seed's BUSINESS_PROFILE (ADR 0043)
+COPY --from=build --chown=node:node /out/db/profiles ./profiles
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 

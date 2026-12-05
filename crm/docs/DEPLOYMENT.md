@@ -101,7 +101,8 @@ Do this for staging first, then production.
    `ADMIN_BIND_IP=127.0.0.1` and use SSH tunnels (§5).
 5. **Create `/srv/flydesk/.env`** from `.env.example` (as `deploy`): replace every `CHANGE-ME`,
    set the host names, `GHCR_OWNER` (lower-case GitHub owner), `COMPOSE_PROFILES=observability` on
-   production, then `chmod 600 /srv/flydesk/.env`. `deploy.sh` refuses to run if the file is
+   production, `BUSINESS_PROFILE` if the business uses one (it only counts on the first
+   deploy, whose seed creates the feature flags), then `chmod 600 /srv/flydesk/.env`. `deploy.sh` refuses to run if the file is
    readable by anyone else.
 6. **GitHub** (Settings → Environments): create `staging` and `production`; give `production`
    required reviewers (the Founder). Secrets:
@@ -114,6 +115,10 @@ Do this for staging first, then production.
    Add the CI public key to `/home/deploy/.ssh/authorized_keys` (re-run the hardening script with
    both keys in `DEPLOY_SSH_PUBKEY`). Image pulls use the workflow's short-lived `GITHUB_TOKEN`;
    no registry password is stored on the server.
+
+   **One server only:** skip the `staging` environment and set the repository variable
+   `SKIP_STAGING=true` (Settings → Secrets and variables → Actions → Variables); releases then go
+   straight to the `production` approval.
 
 7. **First release**: push a tag (`git tag v0.1.0 && git push origin v0.1.0`). The release
    workflow builds and pushes `ghcr.io/<owner>/flydesk-{api,web,worker,migrate}:v0.1.0`, deploys
