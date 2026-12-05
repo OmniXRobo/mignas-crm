@@ -1,5 +1,5 @@
 /*
- * OmniX Global Ai client app layer. Injected by the Android shell into every portal page. It only
+ * Mignas client app layer. Injected by the Android shell into every portal page. It only
  * adds phone behaviour (back button, haptics, system-bar colour, full-screen live view, touch
  * polish, notification sign-up); it never changes what the portal shows. Safe to run twice.
  */

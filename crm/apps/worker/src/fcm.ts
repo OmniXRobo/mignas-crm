@@ -54,7 +54,7 @@ export function fcmBody(m: PushMessage): unknown {
           channel_id: 'chats',
           sound: 'default',
           tag: m.tag,
-          color: '#008069',
+          color: '#0B2A5B',
           icon: 'ic_stat_notify',
           default_vibrate_timings: true,
           notification_priority: 'PRIORITY_HIGH',

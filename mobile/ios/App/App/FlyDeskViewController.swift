@@ -2,7 +2,7 @@ import UIKit
 import WebKit
 import Capacitor
 
-/// OmniX CRM shell for iPhone. Adds the shared app layer (public/flydesk-app.js: haptics,
+/// Mignas CRM shell for iPhone. Adds the shared app layer (public/flydesk-app.js: haptics,
 /// status-bar colour, touch polish) to every CRM page, and keeps sign-in cookies on the device.
 class FlyDeskViewController: CAPBridgeViewController {
 

@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "OmniX CRM",
+    "appName": "Mignas CRM",
     "loading": "Loading…",
     "save": "Save",
     "saved": "Saved",
@@ -27,14 +27,14 @@
     "darkMode": "Dark mode"
   },
   "auth": {
-    "welcome": "Sign in to OmniX CRM",
+    "welcome": "Sign in to Mignas CRM",
     "tagline": "EA licences, client chats and live trading in one place.",
     "email": "Email",
     "password": "Password",
     "signIn": "Sign in",
     "signingIn": "Signing in…",
     "codeTitle": "Enter your code",
-    "codeHelp": "This device is new. Open Google Authenticator and enter the 6-digit code for OmniX CRM. You only need to do this once on this device.",
+    "codeHelp": "This device is new. Open Google Authenticator and enter the 6-digit code for Mignas CRM. You only need to do this once on this device.",
     "code": "6-digit code",
     "verify": "Verify",
     "enrollTitle": "Set up Google Authenticator",
@@ -151,7 +151,7 @@
     "method_invite": "Send an invite link",
     "method_invite_help": "They choose their own password from a link. The link works for 30 days.",
     "tempPassword": "Temporary password",
-    "tempPasswordHelp": "Give {email} this password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator.",
+    "tempPasswordHelp": "Give {email} this password. They sign in at crm.mignasllc.com, choose their own password and set up Google Authenticator.",
     "tempPasswordOnce": "Copy it now. It is not shown again; if it is lost, use \"New temporary password\".",
     "newPassword": "New temporary password",
     "newPasswordConfirm": "Give {name} a new temporary password? Their current password stops working and they are signed out everywhere. Their authenticator stays as it is.",
@@ -164,9 +164,9 @@
     "staffIdHint": "What they type to sign in, e.g. rashid.k. Letters, numbers, dot, dash or underscore.",
     "firstPassword": "First password (optional)",
     "firstPasswordHint": "At least 12 characters. Leave empty and we will make one. They choose their own at first sign-in.",
-    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at soft.omnixglobalai.com, choose their own password and set up Google Authenticator.",
-    "tempPasswordHelpSimple": "Give {email} this password. They sign in at soft.omnixglobalai.com with their email or staff ID and choose their own password.",
-    "tempPasswordHelpIdSimple": "Give them this staff ID and password, for example on WhatsApp. They sign in at soft.omnixglobalai.com or in the app and choose their own password."
+    "tempPasswordHelpId": "Give them this staff ID and password. They sign in at crm.mignasllc.com, choose their own password and set up Google Authenticator.",
+    "tempPasswordHelpSimple": "Give {email} this password. They sign in at crm.mignasllc.com with their email or staff ID and choose their own password.",
+    "tempPasswordHelpIdSimple": "Give them this staff ID and password, for example on WhatsApp. They sign in at crm.mignasllc.com or in the app and choose their own password."
   },
   "roles": {
     "title": "Roles",
@@ -216,7 +216,7 @@
     "mode_dark": "Dark",
     "mode_system": "Match device",
     "colorTheme": "Colour theme",
-    "theme_classic-green": "Classic Green",
+    "theme_classic-green": "Mignas Navy and Gold",
     "theme_green-gold": "Green and Gold",
     "theme_emerald-amber": "Emerald and Amber",
     "theme_teal-coral": "Teal and Coral",
@@ -237,13 +237,13 @@
     "started": "Started {when}"
   },
   "portal": {
-    "title": "OmniX Global Ai client portal",
+    "title": "Mignas client portal",
     "help": "Enter your email and we will send you a sign-in code.",
     "sendCode": "Send code",
     "codeSent": "If {email} has a portal account, a code is on its way. It expires in 10 minutes.",
     "welcome": "Welcome, {name}",
     "intro": "Your EA licences, MT5 accounts and our live trading are here.",
-    "contact": "Questions? Email support@omnixglobalai.com or call +44 7456 041344.",
+    "contact": "Questions? Email info.mignas@gmail.com or call +971 58 543 4383.",
     "newClient": "New here?",
     "createAccount": "Create your account",
     "heroTitle": "AI trading robots for MT5",
@@ -270,7 +270,7 @@
   },
   "whatsapp": {
     "title": "WhatsApp connection",
-    "card": "Connect your WhatsApp Business number to OmniX CRM.",
+    "card": "Connect your WhatsApp Business number to Mignas CRM.",
     "open": "Open WhatsApp connection",
     "step1": "1. Your Meta app",
     "step1Help": "From developers.facebook.com, open your app, then App settings > Basic.",
@@ -288,7 +288,7 @@
     "noNumbers": "No number connected yet.",
     "addNumber": "Add number",
     "editNumber": "Edit number",
-    "name": "Name shown in OmniX CRM",
+    "name": "Name shown in Mignas CRM",
     "wabaId": "WhatsApp Business Account ID",
     "phoneNumberId": "Phone number ID",
     "accessToken": "Access token",
@@ -301,7 +301,7 @@
     "step_token": "Access token",
     "step_number": "Phone number",
     "step_subscription": "Receiving messages",
-    "allGood": "Connected. New WhatsApp messages now reach OmniX CRM.",
+    "allGood": "Connected. New WhatsApp messages now reach Mignas CRM.",
     "someFailed": "Not connected yet. Fix the item marked with a cross, then check again.",
     "lastMessage": "Last message from Meta {when}",
     "noMessageYet": "No message from Meta yet",
@@ -405,7 +405,7 @@
     "kind_document": "Document",
     "kind_sticker": "Sticker",
     "kind_location": "Location",
-    "kind_unsupported": "A message type OmniX CRM cannot show yet.",
+    "kind_unsupported": "A message type Mignas CRM cannot show yet.",
     "status_received": "Received",
     "status_queued": "Sending",
     "status_sent": "Sent",
@@ -559,7 +559,7 @@
     "templateBodyPart": "Message",
     "templateCoupon": "Coupon code",
     "templateButtonLink": "End of the link for “{button}”",
-    "templateMarketingNote": "Send marketing templates only to customers who agreed to hear from OmniX Global Ai. WhatsApp charges for each template sent.",
+    "templateMarketingNote": "Send marketing templates only to customers who agreed to hear from Mignas. WhatsApp charges for each template sent.",
     "allTemplates": "All templates",
     "newChat": "New chat",
     "newChatHelp": "Type the customer's WhatsApp number to open a chat with them. The chat will be yours.",
@@ -568,7 +568,7 @@
     "newChatPhone": "Customer's WhatsApp number",
     "newChatPhoneHint": "Start with + and the country code, for example +971 50 123 4567.",
     "newChatName": "Name (optional)",
-    "newChatNameHint": "Used only if this person is new to OmniX CRM.",
+    "newChatNameHint": "Used only if this person is new to Mignas CRM.",
     "newChatStart": "Open chat",
     "labels": "Labels",
     "editLabels": "Change",
@@ -598,7 +598,7 @@
     "labelFilter": "Filter by label",
     "allLabels": "All labels",
     "editContact": "Edit details",
-    "editContactHelp": "Change how this person shows across OmniX CRM.",
+    "editContactHelp": "Change how this person shows across Mignas CRM.",
     "contactName": "Name",
     "contactType": "Kind of contact",
     "contactType_lead": "Lead",
@@ -699,11 +699,11 @@
     "card": "Chat alerts",
     "help": "For new customer messages in your chats and the waiting queue. These choices are for this device.",
     "sound": "Play a sound",
-    "desktop": "Show a desktop notification when OmniX CRM is in the background",
+    "desktop": "Show a desktop notification when Mignas CRM is in the background",
     "desktopUnsupported": "This browser cannot show notifications.",
-    "desktopBlocked": "Notifications are blocked for OmniX CRM in this browser. Allow them in the browser's site settings (the lock icon next to the address).",
+    "desktopBlocked": "Notifications are blocked for Mignas CRM in this browser. Allow them in the browser's site settings (the lock icon next to the address).",
     "title": "New WhatsApp message",
-    "body": "{count, plural, one {# chat is waiting for you in OmniX CRM.} other {# chats are waiting for you in OmniX CRM.}}",
+    "body": "{count, plural, one {# chat is waiting for you in Mignas CRM.} other {# chats are waiting for you in Mignas CRM.}}",
     "badge": "{count, plural, one {# unread chat} other {# unread chats}}"
   },
   "autoAssign": {
@@ -739,8 +739,8 @@
   "privacy": {
     "title": "Privacy policy",
     "updated": "Last updated: 8 October 2026",
-    "intro": "OmniX Global Ai LLC (Dubai, UAE) sells Expert Advisors (automatic trading robots for MetaTrader 5) and runs them for clients. This policy explains what personal information we keep when you use our client portal or contact us, including on WhatsApp, and how we use it.",
-    "footer": "OmniX Global Ai LLC · Dubai, UAE · support@omnixglobalai.com",
+    "intro": "Mignas LLC (Dubai, UAE) sells Expert Advisors (automatic trading robots for MetaTrader 5) and runs them for clients. This policy explains what personal information we keep when you use our client portal or contact us, including on WhatsApp, and how we use it.",
+    "footer": "Mignas LLC · Dubai, UAE · info.mignas@gmail.com",
     "collect": {
       "title": "What we collect",
       "body": "• Your name, email address, WhatsApp number, country and preferred language.\n• The messages, photos, documents, voice notes and calls you send us on WhatsApp or other channels, and our replies.\n• Your orders, licences and payments, including the crypto transaction IDs and receipts you give us.\n• MetaTrader 5 accounts you link (broker, server, account number and password), so we can run the EA you chose on our server.\n• Records of the licence checks our EAs make (licence key and MT5 account number)."
@@ -767,7 +767,7 @@
     },
     "contact": {
       "title": "Contact us",
-      "body": "OmniX Global Ai LLC, Dubai, United Arab Emirates\nEmail: support@omnixglobalai.com\nPhone and WhatsApp: +44 7456 041344"
+      "body": "Mignas LLC, Dubai, United Arab Emirates\nEmail: info.mignas@gmail.com\nPhone and WhatsApp: +971 58 543 4383"
     }
   },
   "adsAssign": {
@@ -806,7 +806,7 @@
     "noLicences": "Choose an EA in the store to get started.",
     "accounts": "{count, plural, =0 {No MT5 accounts linked} one {# MT5 account} other {# MT5 accounts}}",
     "running": "{count, plural, =0 {No EA running yet} one {EA running on # account} other {EA running on # accounts}}",
-    "heroTag": "Your OmniX client portal",
+    "heroTag": "Your Mignas client portal",
     "intro": "Your EA licences, MT5 accounts and our live trading, all in one place.",
     "explore": "Explore the EA store"
   },

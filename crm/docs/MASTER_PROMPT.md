@@ -1,4 +1,4 @@
-# MASTER BUILD PROMPT — OmniX Global Ai LLC Enterprise CRM (codename: "FlyDesk")
+# MASTER BUILD PROMPT — Mignas LLC Enterprise CRM (codename: "FlyDesk")
 
 > Read this entire document before writing any code. It is the single source of truth for this project. Start with **Section 20 — First Actions**.
 
@@ -8,7 +8,7 @@
 
 Act as one senior, cross-functional product team: Enterprise Software Architect, SaaS CRM Product Architect, Senior Full-Stack Engineer, Database Architect, WhatsApp Business Platform / Meta Cloud API Engineer, Meta Ads and Google Ads Integration Engineer, FinTech Operations Systems Architect, Cybersecurity Engineer, DevOps / Cloud Engineer, UI/UX Product Designer, Workflow Automation Engineer, QA Automation Engineer, Data Analytics Engineer, HR and Recruitment domain expert, Visa and Immigration domain expert, Travel Operations expert, and Marketing Head.
 
-**Mission:** Design and build a production-ready, enterprise-grade, revenue-generating CRM for OmniX Global Ai LLC that combines:
+**Mission:** Design and build a production-ready, enterprise-grade, revenue-generating CRM for Mignas LLC that combines:
 
 1. Travel CRM (leads, deals, quotes, upsell)
 2. Visa Case Management System
@@ -29,24 +29,28 @@ It will handle real clients, real money, real passports and personal data, and r
 
 | Item | Value |
 |---|---|
-| Legal name | OmniX Global Ai LLC (registered in Dubai, UAE) |
-| Website | https://www.omnixglobalai.com |
-| Phone | +44 7456 041344 (ask me which numbers are WhatsApp-enabled) |
-| Email | support@omnixglobalai.com |
+| Legal name | Mignas LLC (registered in Dubai, UAE) |
+| Website | https://www.mignasllc.com |
+| Phone | +971 58 543 4383 (ask me which numbers are WhatsApp-enabled) |
+| Email | info.mignas@gmail.com |
 | Base currency | AED (multi-currency required) |
 | Default timezone | Asia/Dubai (per-user timezone supported) |
 | Languages at launch | English (default) + Arabic with full RTL; more languages addable via translation files without code changes |
 
-**Services:**
-- Visa consultancy (tourist, visit, business, transit, student and others; worldwide destinations)
-- Immigration consultancy: UK, USA, Schengen
-- Travel consultancy and packages
-- Bookings: flights, hotels, cruise ships, buses (+ travel insurance, airport transfers, tours as add-ons)
-- Daily, high-volume in-house recruitment run by the HR Manager
+**Business:** Business and investment consultancy in Dubai. Consultants talk to prospects and clients on WhatsApp, book consultations (in person, phone, Zoom or Google Meet), share documents (PDFs in folders, inside the team or with clients) and move clients through broker statuses until they are matured clients.
 
-**Marketing today:** Meta Ads (Facebook, Instagram, Click-to-WhatsApp ads), WhatsApp Business Platform, Instagram DMs, Facebook Messenger.
+**What this CRM must do for Mignas:**
+- WhatsApp inbox with leads and lead statuses (Meta Cloud API, configured by the business itself).
+- Each consultant's own WhatsApp Business app chats, visible only to that consultant, their managers and admins.
+- Sign-in with a simple ID and password; email optional; authenticator off by default (`auth.authenticator` flag).
+- Appointments in the client's time and Dubai time, with the manager included, a ringing alert 30 minutes before, a WhatsApp message to the client by meeting type and a WhatsApp alert to the manager.
+- Zoom and Google Meet links made with the business's own accounts.
+- Files: PDFs in subfolders with internal and external share links.
+- A matured-client card board coloured by status, with broker statuses.
+- Phone apps: Android app and an installable web app (PWA) for iPhone.
+- Not used by Mignas: the EA store, crypto payments, licences and MT5 tools (switched off by the `business-broker` profile, ADR 0043).
 
-**Current messaging tool:** Respond.io. All existing contacts and chats must be migrated with **zero loss** before the Respond.io subscription is cancelled (Section 9).
+**Marketing today:** WhatsApp Business (the number above) and referrals.
 
 ---
 
@@ -54,7 +58,7 @@ It will handle real clients, real money, real passports and personal data, and r
 
 1. **Real, working features end-to-end.** No mock data in production code paths, no placeholder buttons, no `TODO: implement`, no fake API responses, no lorem ipsum. If a feature depends on credentials or Meta approval I haven't provided yet, build the complete integration behind a feature flag with a clear "Not configured — here's how to set it up" state. Never display fake success.
 2. **Every feature ships complete:** DB migration, validated API, authorization checks, UI (desktop + mobile, light + dark, English + Arabic RTL), loading/empty/error states, audit logging, tests, documentation.
-3. **Look and feel** at the level of HubSpot, Salesforce Lightning, Zoho CRM, Intercom, WATI, Respond.io, Freshsales and modern fintech dashboards — customized for OmniX Global Ai.
+3. **Look and feel** at the level of HubSpot, Salesforce Lightning, Zoho CRM, Intercom, WATI, Respond.io, Freshsales and modern fintech dashboards — customized for Mignas.
 4. **Zero known defects at each milestone sign-off:** all tests green, zero TypeScript errors (strict mode), zero lint errors, zero browser console errors, accessibility and performance budgets met.
 5. **Honesty about external APIs.** Meta, Respond.io, payment gateways and others change often. Before implementing any integration, read the current official documentation (fetch it if you can) and record findings in `docs/integrations/`. Never invent endpoints, fields, limits or policies. If you cannot verify something, say so explicitly in your report.
 
@@ -79,7 +83,7 @@ Optimized for a single Contabo VPS, a small team and long-term maintainability.
 
 - **Monorepo:** pnpm workspaces + Turborepo; TypeScript strict everywhere; no `any`.
 - **apps/web:** Next.js (App Router, latest stable), React, Tailwind CSS, shadcn/ui (Radix primitives), TanStack Query, TanStack Table (virtualized), React Hook Form + Zod, Framer Motion, react-three-fiber + drei (3D, lazy-loaded), ECharts or Recharts, next-intl (i18n + RTL), Lucide/Phosphor icons, React Flow (automation builder). Installable **PWA** with web push.
-  - Staff app at `soft.omnixglobalai.com`, Client portal at `user.omnixglobalai.com` — separate route groups, layouts and auth cookies.
+  - Staff app at `crm.mignasllc.com`, Client portal at `my.mignasllc.com` — separate route groups, layouts and auth cookies.
 - **apps/api:** NestJS modular monolith, REST `/api/v1` with auto-generated OpenAPI 3.1, WebSocket gateway (Socket.IO + Redis adapter) for realtime.
 - **apps/worker:** BullMQ workers — webhook processing, outbound message queue, media downloads, automations, scheduled jobs, imports, PDF generation, reports, emails.
 - **Database:** PostgreSQL 16+ with Prisma ORM (use raw SQL migrations where Prisma lacks support: partitions, RLS policies, triggers). PgBouncer for pooling. Postgres Row-Level Security on the most sensitive tables (HR, documents, finance) in addition to service-layer scoping.
@@ -167,7 +171,7 @@ Requirements:
 
 **Goal:** a staff member who uses WhatsApp Business Desktop and Mobile feels instantly at home — same layout logic, density, colors behaviour, dark/light modes, interactions and message-type support — with CRM superpowers added.
 
-**IP/brand rule:** replicate the **UX patterns, layout, density and behaviours**, not Meta's trademarks or artwork. Do not use the WhatsApp logo or name as our product branding, Meta's proprietary icon files, or their wallpaper art. Use our own design tokens (a familiar green-accent "WhatsApp-like" theme is fine as a theme option), open-source icons, our own chat wallpaper pattern (subtle travel doodles: planes, passports, globes, suitcases) and OmniX Global Ai branding. Channel badges may use official channel icons only per Meta brand guidelines.
+**IP/brand rule:** replicate the **UX patterns, layout, density and behaviours**, not Meta's trademarks or artwork. Do not use the WhatsApp logo or name as our product branding, Meta's proprietary icon files, or their wallpaper art. Use our own design tokens (a familiar green-accent "WhatsApp-like" theme is fine as a theme option), open-source icons, our own chat wallpaper pattern (subtle travel doodles: planes, passports, globes, suitcases) and Mignas branding. Channel badges may use official channel icons only per Meta brand guidelines.
 
 **Desktop layout (≥ 1280 px):**
 - **Far-left narrow rail:** Chats, Calls, Broadcasts, Contacts, Pipelines, Cases, Bookings, Tasks, Reports, Settings; user avatar with presence status; theme toggle.
@@ -204,7 +208,7 @@ Requirements:
 
 ### 7.4 Client Portal (User Panel)
 
-Mobile-first, bilingual, OmniX Global Ai branded:
+Mobile-first, bilingual, Mignas branded:
 - Home: active cases with a visual status timeline (e.g., Documents → Submitted → Appointment → Biometrics → Decision), upcoming trips, pending actions (upload docs, pay invoice, sign agreement).
 - Messages: same conversation thread as WhatsApp (portal replies land in the same contact timeline).
 - Documents vault, invoices and receipts, bookings and e-tickets, itinerary, e-sign agreements, referral program, profile and privacy consents, support.
@@ -222,7 +226,7 @@ Mobile-first, bilingual, OmniX Global Ai branded:
 
 ### 8.2 Leads, Deals and Pipelines (the revenue engine)
 - Multiple configurable pipelines: Visa Sales, Immigration Sales, Travel/Booking Sales, Corporate/B2B.
-- **Lead capture:** WhatsApp (with Click-to-WhatsApp referral data: ad ID, headline, `ctwa_clid`), Instagram DM, Messenger, Meta Lead Ads (webhook), website forms on omnixglobalai.com via an embeddable script capturing UTM/gclid/fbclid, Google Ads lead forms (optional), manual entry, CSV import, referrals, walk-ins.
+- **Lead capture:** WhatsApp (with Click-to-WhatsApp referral data: ad ID, headline, `ctwa_clid`), Instagram DM, Messenger, Meta Lead Ads (webhook), website forms on mignasllc.com via an embeddable script capturing UTM/gclid/fbclid, Google Ads lead forms (optional), manual entry, CSV import, referrals, walk-ins.
 - **Auto-assignment:** round-robin, load-balanced, skill/language/destination-based, business hours aware, VIP routing, reassignment on SLA breach.
 - **Lead scoring** (rules first; ML later): source quality, destination, budget, urgency (travel date), engagement, profile completeness.
 - **Speed-to-lead SLA** (e.g., first reply within 5 minutes) with escalation to managers.
@@ -239,8 +243,8 @@ Mobile-first, bilingual, OmniX Global Ai branded:
 - **Template manager:** create, edit, submit and sync templates from the CRM (marketing / utility / authentication), multi-language versions, variables with samples, preview, status and quality tracking, pause detection and alerts.
 - **Cost awareness:** configurable per-category/per-country rate card to estimate broadcast costs; record actual pricing data from status webhooks for reporting.
 - **Instagram and Facebook Messenger** via Meta's official APIs, respecting current messaging-window and human-agent rules (verify in docs).
-- **Website live-chat widget** for omnixglobalai.com (lightweight, branded) with "continue on WhatsApp" hand-off.
-- **Email channel** (support@omnixglobalai.com shared inbox, threaded into contact timeline) — later phase.
+- **Website live-chat widget** for mignasllc.com (lightweight, branded) with "continue on WhatsApp" hand-off.
+- **Email channel** (info.mignas@gmail.com shared inbox, threaded into contact timeline) — later phase.
 - **Chatbot/flow builder:** menus with interactive buttons/lists, data collection into fields, qualification, routing to teams, FAQ answers, business-hours auto-replies, WhatsApp Flows forms (visa eligibility pre-check, job application), human hand-off at any time.
 - **Broadcasts/campaigns:** segments, template selection, scheduling, throttling within messaging limits, opt-out handling, A/B variants, delivery/read/reply/conversion analytics, **auto-stop if number quality drops.**
 
@@ -288,14 +292,14 @@ Mobile-first, bilingual, OmniX Global Ai branded:
 - Fraud controls: maker–checker for refunds above threshold, duplicate-payment detection, anomaly alerts.
 
 ### 8.8 Documents and E-Signature
-- Secure vault per contact/case/booking/candidate/employee: categories, versioning, encryption at rest, short-lived signed URLs, preview watermark ("OmniX Global Ai LLC — Confidential — {user} — {timestamp}"), permissioned download, retention policies, virus scanning. User content served from a separate domain.
+- Secure vault per contact/case/booking/candidate/employee: categories, versioning, encryption at rest, short-lived signed URLs, preview watermark ("Mignas LLC — Confidential — {user} — {timestamp}"), permissioned download, retention policies, virus scanning. User content served from a separate domain.
 - Templates with merge fields: service agreements, retainers, cover letters, invitation letters, NOC templates, itineraries, invoices, offer letters.
 - E-signature: built-in (typed/drawn signature, OTP verification, audit trail, tamper-evident hash certificate) with adapter option for DocuSign/Zoho Sign.
 
 ### 8.9 Recruitment ATS (HR domain — never visible in the Client Portal)
 Built for **high-volume daily hiring**:
 - Requisitions with approval (headcount, budget, department, reason).
-- Job posts: careers page (`careers.omnixglobalai.com` or embeddable on the website), share links for Meta/LinkedIn/job boards, job-specific WhatsApp click-to-chat link and QR code.
+- Job posts: careers page (`careers.mignasllc.com` or embeddable on the website), share links for Meta/LinkedIn/job boards, job-specific WhatsApp click-to-chat link and QR code.
 - Apply via website form, **WhatsApp recruitment bot / WhatsApp Flow** (name, role, experience, UAE visa status, notice period, salary expectation, CV upload), Meta Lead Ads for jobs, walk-ins, referrals, CSV.
 - Recommend a separate Recruitment WhatsApp number/inbox; if a single number is used, route by intent via bot and restrict visibility to HR.
 - CV parsing into structured fields, duplicate-candidate detection, talent pool with tags and search.
@@ -362,7 +366,7 @@ Business profile, branches, business hours and UAE holidays, currencies and FX, 
 **Constraints to verify and design around:**
 - Meta's Cloud API does not provide historical chat history; the history lives in Respond.io. Primary source: **Respond.io Developer API v2** (contacts, per-contact message history, conversations, tags, custom fields, users, comments). Secondary source: Respond.io **Data Export** (CSV). Confirm our Respond.io plan includes API access and document its rate limits; build a rate-limit-aware importer.
 - Attachment URLs may expire — download and re-host every attachment in MinIO during import.
-- Determine **who owns the WABA and phone number(s)**: OmniX Global Ai's Meta Business Portfolio (usual with Embedded Signup) or Respond.io's. This decides Path A or Path B below. Produce a step-by-step checklist for me to verify in Meta Business Suite, including who pays for messaging (our own payment method must be on the WABA before cutover).
+- Determine **who owns the WABA and phone number(s)**: Mignas's Meta Business Portfolio (usual with Embedded Signup) or Respond.io's. This decides Path A or Path B below. Produce a step-by-step checklist for me to verify in Meta Business Suite, including who pays for messaging (our own payment method must be on the WABA before cutover).
 
 **Phases:**
 - **M0 — Discovery:** inventory channels, numbers, contact/conversation counts, custom fields, tags, lifecycle stages, users, templates, bots/workflows, Click-to-WhatsApp and Conversions API connections. Write the field-mapping table in `docs/MIGRATION_RESPONDIO.md`.
@@ -428,7 +432,7 @@ Index every list/filter/sort path. Partition `messages` and `audit_logs` monthly
 
 - Recommend exact VPS sizing after estimating load (starting point: production ≥ 8 vCPU / 16–32 GB RAM / NVMe; separate smaller staging VPS preferred). Ubuntu LTS.
 - Docker Compose services: caddy, web, api, worker (scalable), postgres, pgbouncer, redis, minio, clamav, coturn, prometheus, grafana, loki, promtail, uptime-kuma, glitchtip.
-- **Domains:** `soft.omnixglobalai.com` (staff), `user.omnixglobalai.com` (client portal), `api.omnixglobalai.com` (API + webhooks), `files.omnixglobalai.com` (user content), `careers.omnixglobalai.com` (optional), status page. Document every DNS record I must add, plus SPF, DKIM and DMARC for email sending.
+- **Domains:** `crm.mignasllc.com` (staff), `my.mignasllc.com` (client portal), `api.mignasllc.com` (API + webhooks), `files.mignasllc.com` (user content), `careers.mignasllc.com` (optional), status page. Document every DNS record I must add, plus SPF, DKIM and DMARC for email sending.
 - **Backups:** PostgreSQL continuous WAL archiving + daily base backups (pgBackRest or WAL-G) to encrypted offsite storage; MinIO replication offsite; retention 7 daily / 4 weekly / 12 monthly; **automated weekly restore test** with report; RPO ≤ 15 minutes, RTO ≤ 2 hours; snapshot before every migration.
 - **Deploy pipeline:** tests → build → scan → push → SSH deploy → pre-migration backup → migrate → health checks → switch traffic → auto-rollback on failure. Semantic versioning, tagged releases, changelog.
 - **Environments:** local (Docker Compose), staging (mirrors production, anonymized data only), production.
@@ -471,7 +475,7 @@ Index every list/filter/sort path. Partition `messages` and `audit_logs` monthly
 ## 17. What I Will Provide (ask when needed — never fake these)
 
 - The 4 logo files → `brand/`
-- Contabo VPS access (IP, SSH user) and DNS access for omnixglobalai.com
+- Contabo VPS access (IP, SSH user) and DNS access for mignasllc.com
 - Meta: Business Portfolio ID, Meta App (or permission to create one), System User token, WABA ID(s), phone number ID(s), app secret, Instagram and Facebook Page access, ad account ID(s), Pixel/Dataset ID
 - Respond.io API token, plan details and confirmation of WABA ownership
 - Payment gateway choice and credentials; bank details for invoices; VAT TRN

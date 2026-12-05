@@ -1,4 +1,4 @@
-# Installing the OmniX CRM app
+# Installing the Mignas CRM app
 
 ## Android (any phone, Android 7 or newer)
 
@@ -15,7 +15,7 @@ Google Play Protect may say the app is "unrecognised" because it is not from the
 
 Apple only allows apps outside the App Store in these ways:
 
-1. **Home-screen app (works today, free).** Open https://soft.omnixglobalai.com in Safari → Share →
+1. **Home-screen app (works today, free).** Open https://crm.mignasllc.com in Safari → Share →
    Add to Home Screen. It opens full-screen with the company icon and stays signed in.
 2. **Ad Hoc install of the real app (no App Store review).** Needs an Apple Developer account
    (USD 99 a year) and a Mac. Each iPhone's ID (UDID) is registered once (up to 100 per year);

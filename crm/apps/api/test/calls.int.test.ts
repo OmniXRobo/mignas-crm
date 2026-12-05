@@ -58,7 +58,7 @@ function startGraph(): Promise<string> {
         send(200, {
           id: PHONE_ID,
           display_phone_number: '+971 4 555 0133',
-          verified_name: 'OmniX Global Ai',
+          verified_name: 'Mignas',
         });
         return;
       }

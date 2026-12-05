@@ -1,21 +1,20 @@
-# CLAUDE.md — OmniX Global Ai LLC Enterprise CRM (codename "FlyDesk")
+# CLAUDE.md — Mignas LLC Enterprise CRM (codename "FlyDesk")
 
 > **White-label kit.** This code base is a rebrandable copy of a CRM already running in production for another company. Company names, domains, phone, email, Arabic names and the mobile app id come from `../brand.json` and are applied with `node ../rebrand.mjs --apply` (see `../CUSTOMIZE.md`). Never hard-code a company name, domain or contact detail anywhere else. "FlyDesk" is only the internal codename of the software (package names `@flydesk/*`, server paths, logs); users never see it.
 
 ## Project
 
-Production-ready (NOT a prototype) CRM for OmniX Global Ai LLC, Dubai, UAE ("Omnix CRM_3"):
-we sell subscriptions to our MT5 trading robots (EAs) for USDT, run clients' EAs on our own MT5
-server, and sell through a WhatsApp-style omnichannel inbox (Meta Cloud API). EA store, crypto
-payments, licences, MT5 accounts, IB link and live trading: ADR 0031. No recruitment, HR, visa or
-immigration modules.
-Omnix CRM_3 is the upgraded version of Omnix CRM_2, not a separate CRM: it takes over CRM_2's
-addresses (staff `soft.omnixglobalai.com`, clients `user.omnixglobalai.com`) and its data (item 21).
+Production-ready (NOT a prototype) CRM for Mignas LLC, Dubai, UAE, a business and investment
+consultancy. Consultants sell through a WhatsApp-style omnichannel inbox (Meta Cloud API), book
+appointments with Zoom/Meet links, share files and track clients on a broker-status board.
+The first run uses the `business-broker` profile (ADR 0043): EA store, crypto payments, licences
+and MT5 tools stay in the code but are switched off. No recruitment, HR, visa or immigration modules.
+Staff address `crm.mignasllc.com`, clients `my.mignasllc.com`, API `api.mignasllc.com`.
 Self-hosted on a Contabo VPS.
 
 Full specification: `docs/MASTER_PROMPT.md`. Read the relevant section before starting any task. The spec wins over assumptions.
 
-Company: https://www.omnixglobalai.com | +44 7456 041344 | support@omnixglobalai.com
+Company: https://www.mignasllc.com | +971 58 543 4383 | info.mignas@gmail.com
 Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages: English + Arabic (full RTL).
 
 ## Portals & Roles
@@ -32,7 +31,7 @@ Base currency AED (multi-currency) | Timezone Asia/Dubai (store UTC) | Languages
 
 - Monorepo: pnpm + Turborepo, TypeScript strict, no `any`.
 - apps/web: Next.js App Router, Tailwind, shadcn/ui, TanStack Query/Table, RHF + Zod, Framer Motion, react-three-fiber (lazy 3D), next-intl (RTL), React Flow, PWA.
-  Staff: soft.omnixglobalai.com | Clients: user.omnixglobalai.com
+  Staff: crm.mignasllc.com | Clients: my.mignasllc.com
 - apps/api: NestJS modular monolith, REST /api/v1 + OpenAPI 3.1, Socket.IO (Redis adapter).
 - apps/worker: BullMQ (webhooks, outbound queue, media, automations, imports, PDFs, reports).
 - PostgreSQL 16+ + Prisma (raw SQL for partitions/RLS/triggers), PgBouncer, Redis 7, MinIO, ClamAV, ffmpeg, sharp, coturn (WebRTC calls).
@@ -83,13 +82,13 @@ apps/web · apps/api · apps/worker · packages/db · packages/shared (Zod contr
 ## Workspace UI
 
 - Must feel like WhatsApp Business Desktop/Mobile: left rail, chat list, conversation, collapsible contact-info pane; same density, ticks, voice notes, documents, photos/videos, location, contacts, reactions, replies, search, dark/light.
-- Copy UX patterns only — NOT WhatsApp logo, name, icon files or artwork. Use OmniX Global Ai branding, own tokens, open-source icons, own wallpaper.
+- Copy UX patterns only — NOT WhatsApp logo, name, icon files or artwork. Use Mignas branding, own tokens, open-source icons, own wallpaper.
 - Internal notes, assignment, collision indicator, SLA timers, templates, quick replies, CRM side panel.
 
 ## Brand
 
 Logo: brand/logo-transparent.png (square PNG with a clear background, 1024 px or more). One file serves light and dark mode, the web header and login, favicons, and the phone home-screen icon. `pnpm icons` builds the web sizes; `npm run assets` in ../mobile builds the app icons.
-Theme: default = "Classic Green" until the company's own colours are applied (../CUSTOMIZE.md step 5) (WhatsApp-like: #008069 actions, #D9FDD3 outbound, #EFEAE2 wallpaper); 3 alternates (Green and Gold, Emerald and Amber, Teal and Coral) ship as user-selectable themes. All tokens + contrast checks: docs/ui/DESIGN_TOKENS.md → packages/ui/tokens.
+Theme: default = "Mignas Navy and Gold" (key `classic-green`; #0B2A5B actions, #C9A24A badges, #E3EAF6 outbound, #F2EEE4 wallpaper); 3 alternates (Green and Gold, Emerald and Amber, Teal and Coral) ship as user-selectable themes. All tokens + contrast checks: docs/ui/DESIGN_TOKENS.md → packages/ui/tokens.
 The logo keeps its own colours; never recolour it.
 Never distort or recolor. Tokens must pass WCAG AA in light and dark.
 3D only on login/landing and Founder cockpit, lazy-loaded, reduced-motion aware, never in inbox/forms/tables.
@@ -120,4 +119,4 @@ docs/UNDERSTANDING.md (scope summary, risks, assumptions) · docs/ARCHITECTURE.m
 
 ## Current Status
 
-WhatsApp inbox (Phase 1 WhatsApp half), EA store with USDT payments, licences, MT5 accounts, IB and live trading, chat export and the MT5 tools in `ea-tools/` are done. Open: CRM_2 data move, server install, phone app. The owner's 24 needs and their status: docs/PROGRESS.md, "New company".
+Copied from the OmniX CRM with everything built there (inbox, leads, appointments, meeting links, files, consultants' WhatsApp app chats, broker board). Open for Mignas: server install on the Contabo VPS, Meta app and webhooks, phone app.

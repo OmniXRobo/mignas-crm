@@ -100,7 +100,7 @@ jobs:
       PORTAL_ORIGIN: http://my.localhost:3000
       PORTAL_HOST: my.localhost
       API_INTERNAL_URL: http://localhost:4000
-      TOTP_ISSUER: OmniX CRM
+      TOTP_ISSUER: Mignas CRM
       # CI-only throwaway key, generated below; never a real secret.
       FIELD_ENCRYPTION_ACTIVE_KEY: '1'
       COOKIE_SECURE: 'false'

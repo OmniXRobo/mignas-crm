@@ -259,8 +259,8 @@ export class UsersService {
       // Signed by the company, not the inviter, so a Founder's name never reaches anyone (ADR 0015).
       await this.mail.send({
         to: email,
-        subject: 'You have been invited to the OmniX CRM',
-        text: `Hello ${input.displayName},\n\nOmniX Global Ai LLC invited you to the OmniX CRM.\nSet your password here (valid for 30 days):\n${inviteUrl}\n\nThe first time you sign in on a device you will enter a code from Google Authenticator.\n`,
+        subject: 'You have been invited to the Mignas CRM',
+        text: `Hello ${input.displayName},\n\nMignas LLC invited you to the Mignas CRM.\nSet your password here (valid for 30 days):\n${inviteUrl}\n\nThe first time you sign in on a device you will enter a code from Google Authenticator.\n`,
       });
       emailSent = true;
     }

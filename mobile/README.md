@@ -1,12 +1,12 @@
-# OmniX CRM phone app
+# Mignas CRM phone app
 
-Android APK and iPhone app for https://soft.omnixglobalai.com, built with Capacitor 8. The app opens
+Android APK and iPhone app for https://crm.mignasllc.com, built with Capacitor 8. The app opens
 the live CRM inside a native shell, so every server update shows up in the app with no new
 install. Private distribution only: no Play Store or App Store submission.
 
 ## What the shell adds
 
-- OmniX Global Ai logo as the home-screen icon (adaptive on Android) and splash screen, light and dark.
+- Mignas logo as the home-screen icon (adaptive on Android) and splash screen, light and dark.
 - Fastest screen refresh the phone has (90/120 Hz) on Android.
 - Light system haptic on every tap and a firmer one on long-press (follows the phone's
   touch-feedback setting).
@@ -18,7 +18,7 @@ install. Private distribution only: no Play Store or App Store submission.
   the API patch `sliding-sessions.patch`.)
 - File downloads (CVs, chat documents) go to the phone's Downloads with a notification.
 - Microphone and camera for voice notes, calls and photos, asked the first time they are used.
-- Branded "Can't reach OmniX CRM" screen with automatic retry when the phone is offline.
+- Branded "Can't reach Mignas CRM" screen with automatic retry when the phone is offline.
 - New-chat notifications with sound while the app is closed (Android, ADR 0029 in the CRM): a
   "New chats" channel that pops up, rings and vibrates, a plane status-bar icon, one notification
   per chat that updates with the newest message, and a tap opens that chat. Needs

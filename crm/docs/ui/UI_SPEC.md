@@ -46,7 +46,7 @@ Notes:
 ```
  List                     Chat                      Contact info
 ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
-│ OmniX Global Ai   [🔍][⋮]   │ │ ← (●) Ahmed   [📞][⋮]│ │ ←  Contact info      │
+│ Mignas   [🔍][⋮]   │ │ ← (●) Ahmed   [📞][⋮]│ │ ←  Contact info      │
 │ (All)(Unread)(Mine)… │ │  Last message 14:02  │ │     ( photo )        │
 │──────────────────────│ │──────────────────────│ │ Ahmed Al-Mansoori    │
 │ (●) Ahmed      14:02 │ │ ┌──────────────┐     │ │ +971 50 …            │
@@ -65,7 +65,7 @@ Swipe actions (archive, pin, mark unread), long-press menu, floating new-chat bu
 
 ## 3. Navigation map per portal
 
-### L0 Founder (soft.omnixglobalai.com)
+### L0 Founder (crm.mignasllc.com)
 
 ```
 Cockpit (3D globe, KPIs)
@@ -111,7 +111,7 @@ My Day (tasks, SLAs, targets, commission)
 └─ My performance
 ```
 
-### L4 Client (user.omnixglobalai.com, mobile-first, bottom tabs)
+### L4 Client (my.mignasllc.com, mobile-first, bottom tabs)
 
 ```
 Home (active cases timeline, upcoming trips, pending actions)
@@ -125,7 +125,7 @@ Home (active cases timeline, upcoming trips, pending actions)
 
 No HR or recruitment entries anywhere.
 
-### Candidates (careers.omnixglobalai.com, Phase 5)
+### Candidates (careers.mignasllc.com, Phase 5)
 
 Public jobs list → job detail → apply (form or WhatsApp) → application status link. No login into the CRM.
 

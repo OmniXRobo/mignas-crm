@@ -12,14 +12,14 @@ export const envSchema = z.object({
   STAFF_ORIGIN: z.url(),
   PORTAL_ORIGIN: z.url(),
   /** Account name shown in Google Authenticator next to the user's email. */
-  TOTP_ISSUER: z.string().min(1).max(40).default('OmniX CRM'),
+  TOTP_ISSUER: z.string().min(1).max(40).default('Mignas CRM'),
   FIELD_ENCRYPTION_KEYS: z.string().min(1),
   FIELD_ENCRYPTION_ACTIVE_KEY: z.coerce.number().int().positive(),
   COOKIE_SECURE: bool.default(true),
   /** Trust X-Forwarded-For from this many proxy hops (Caddy = 1). */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   SMTP_URL: z.string().optional(),
-  MAIL_FROM: z.string().default('OmniX Global Ai <no-reply@omnixglobalai.com>'),
+  MAIL_FROM: z.string().default('Mignas <no-reply@mignasllc.com>'),
   OPENAPI_ENABLED: bool.default(false),
   /** Meta Graph API (docs/integrations/meta-whatsapp.md). Only tests point the base URL elsewhere. */
   META_GRAPH_VERSION: z
@@ -57,7 +57,7 @@ export const envSchema = z.object({
   FFMPEG_PATH: z.string().default('ffmpeg'),
   /**
    * WhatsApp calls: ICE servers for the browser, as JSON, e.g.
-   * [{"urls":"turn:turn.omnixglobalai.com:3478","username":"…","credential":"…"}]. Optional: Meta's
+   * [{"urls":"turn:turn.mignasllc.com:3478","username":"…","credential":"…"}]. Optional: Meta's
    * media servers are public, so most networks connect without one.
    */
   WEBRTC_ICE_SERVERS: z

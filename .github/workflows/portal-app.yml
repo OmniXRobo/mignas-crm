@@ -1,6 +1,6 @@
 name: Client app (Android)
 
-# Builds the OmniX Global Ai client app (mobile-portal/) and opens it on an emulator against the
+# Builds the Mignas client app (mobile-portal/) and opens it on an emulator against the
 # live portal. The release APK comes out unsigned; it is signed afterwards with the company's own
 # key (mobile-portal/README.md), which never goes into this repository.
 

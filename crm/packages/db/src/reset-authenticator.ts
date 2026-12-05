@@ -3,7 +3,7 @@
  * Removes their Google Authenticator setup, forgets their trusted devices and signs them out.
  * Their next sign-in asks them to scan a new QR code.
  *
- *   pnpm --filter @flydesk/db reset-authenticator someone@omnixglobalai.com
+ *   pnpm --filter @flydesk/db reset-authenticator someone@mignasllc.com
  *
  * Run on the server (docs/RUNBOOK.md). Staff with user.offboard can do the same from Users.
  */

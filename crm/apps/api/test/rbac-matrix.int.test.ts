@@ -552,7 +552,7 @@ async function latestOtp(to: string): Promise<string> {
     const res = await fetch(`${api}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`);
     const body = (await res.json()) as { messages: { Subject: string }[] };
     const subject = body.messages[0]?.Subject;
-    const code = subject?.match(/^(\d{6}) is your OmniX Global Ai sign-in code$/)?.[1];
+    const code = subject?.match(/^(\d{6}) is your Mignas sign-in code$/)?.[1];
     if (code) return code;
     await new Promise((r) => setTimeout(r, 250));
   }

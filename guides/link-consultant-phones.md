@@ -18,7 +18,7 @@ Do the main number first (`connect-whatsapp-number.md`).
    Configurations > Create. Choose the WhatsApp Embedded Signup template. Copy its
    **Configuration ID**.
 4. **Allow the CRM's address**: Facebook Login for Business > Settings > Allowed domains for the
-   JavaScript SDK: add `https://soft.omnixglobalai.com`.
+   JavaScript SDK: add `https://crm.mignasllc.com`.
 5. **Webhook fields**: App Dashboard > WhatsApp > Configuration > Webhook fields: subscribe to
    `account_update`, `history`, `smb_app_state_sync` and `smb_message_echoes` (next to
    `messages`).

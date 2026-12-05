@@ -7,11 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added
 
 - Social media (ADR 0047, migration 0032): connect Facebook Pages with their Instagram accounts, X, LinkedIn Pages and YouTube channels in Settings → Social media; their comments and private messages come into one Social inbox where admins assign each chat to one or two consultants, who see and answer only their own. Posts: ask the AI for a post or set a weekly plan; it writes a caption per platform and makes the photo in each platform's size two days ahead, admins and the new Social Media Manager role get a notification, and approved posts publish on time by themselves. TikTok and Snapchat show "Not available yet" until those platforms approve access. English and Arabic, light and dark.
-- Cinematic client portal (user.omnixglobalai.com only; the staff CRM is unchanged): a moving emerald, gold and blue aurora behind glass cards, neon glowing buttons, a welcome banner with the logo in a golden orbit, a big live trading screen with a rainbow frame, a counting equity figure, a ticker of open trades and a glowing equity chart, a new sign-in and sign-up page, and a bottom tab bar on phones. Light and dark, English and Arabic; motion stops for people who ask for reduced motion.
-- Phone-app notifications (ADR 0029, migration 0018): the OmniX CRM app registers for Firebase notifications after sign-in; every new WhatsApp message rings the phones of whoever holds the chat, or of everyone who can take it while nobody does, with the customer's name and the message, and tapping opens the chat. Signing out stops them. Off until the worker has `FCM_SERVICE_ACCOUNT`.
+- Cinematic client portal (my.mignasllc.com only; the staff CRM is unchanged): a moving emerald, gold and blue aurora behind glass cards, neon glowing buttons, a welcome banner with the logo in a golden orbit, a big live trading screen with a rainbow frame, a counting equity figure, a ticker of open trades and a glowing equity chart, a new sign-in and sign-up page, and a bottom tab bar on phones. Light and dark, English and Arabic; motion stops for people who ask for reduced motion.
+- Phone-app notifications (ADR 0029, migration 0018): the Mignas CRM app registers for Firebase notifications after sign-in; every new WhatsApp message rings the phones of whoever holds the chat, or of everyone who can take it while nobody does, with the customer's name and the message, and tapping opens the chat. Signing out stops them. Off until the worker has `FCM_SERVICE_ACCOUNT`.
 - New chats by ad (ADR 0028, migration 0017): customers from a Facebook or Instagram ad go to the people chosen for that ad (Chats > Assign chats > New chats by ad); chats show an "Ad" tag and the ad in Contact info.
-- The new transparent OmniX Global Ai logo everywhere (header, login, careers, privacy, favicon and phone home-screen icon).
-- A public privacy policy page at /privacy on both hosts, in English and Arabic, for the Meta app's Privacy policy URL (https://soft.omnixglobalai.com/privacy).
+- The new transparent Mignas logo everywhere (header, login, careers, privacy, favicon and phone home-screen icon).
+- A public privacy policy page at /privacy on both hosts, in English and Arabic, for the Meta app's Privacy policy URL (https://crm.mignasllc.com/privacy).
 - Respond.io import, from the dry run on the real export: an `--assignees` file maps Respond.io staff emails to FlyDesk logins (email or staff ID), staff replies are credited by Respond.io user id, closing notes become "Closing note" lines in the chat, and template messages keep their text.
 - Recruitment (Interviews): jobs with a stage board, candidates, interview scheduling with a panel, scorecards, and an Interviews page; English and Arabic (migration 0006, ADR 0017).
 - WhatsApp inbox foundation: message schema (migration 0005), webhook signature check and payload parsing.
@@ -32,7 +32,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Chats for daily work (ADR 0027, migration 0016): the chat list scrolls through every chat; Unread and Waiting for reply filters; a count on Chats and the browser tab, a sound and desktop notifications for new customer messages (Settings → Chat alerts); new chats on a number shared automatically among chosen people, fewest open chats first, with returning customers kept with their person; a Clients page listing everyone chatted with, searchable and filtered by kind.
 - Respond.io import (ADR 0026): a server command copies Respond.io contacts, chats, messages and files into Chats with their original times and senders, from the API export or the Data export CSVs; safe to run again, with a per-contact check report.
 - Staff IDs and Admin (ADR 0025, migration 0015): staff can sign in with a staff ID and no email; a company-wide Admin role adds staff (staff IDs or emails) but not Owners or other Admins.
-- Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at user.omnixglobalai.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
+- Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at my.mignasllc.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
 - Temporary passwords (ADR 0023): Users → Add staff makes an account with a temporary password shown once (no expiry; replaced at first sign-in), "New temporary password" for a forgotten one, and a server script that creates many logins from a list.
 
 ### Fixed (full test, 2026-12-05)
@@ -51,7 +51,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Staying signed in: a device in use stays signed in; each refresh moves the session's end to 30 days from now (staff sessions were a fixed 7 days). A new device still signs in (ADR 0008).
 
-- Invite links last 30 days instead of 72 hours, and the invite email is signed by OmniX Global Ai LLC (ADR 0023).
+- Invite links last 30 days instead of 72 hours, and the invite email is signed by Mignas LLC (ADR 0023).
 - The Founder is hidden everywhere: recruitment pages and chat notes show "Management" instead of the Founder's name (ADR 0015 addendum).
 
 - Light-theme success and warning colours are slightly darker so status labels stay readable on grey panels.

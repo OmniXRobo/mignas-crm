@@ -1,10 +1,10 @@
 # FlyDesk edge proxy. Hosts come from the environment (see .env.example):
-#   STAFF_HOST   soft.omnixglobalai.com   staff app      /api/* → api:4000, rest → web:3000
-#   PORTAL_HOST  user.omnixglobalai.com    client portal  /api/* → api:4000, rest → web:3000
-#   CAREERS_HOST careers.omnixglobalai.com              /api/* → api:4000, rest → web:3000
-#   API_HOST     api.omnixglobalai.com   machine-to-machine only: webhooks + health, everything else 404
-#   FILES_HOST   files.omnixglobalai.com MinIO S3 API (presigned URLs only; buckets are private)
-#   STATUS_HOST  status.omnixglobalai.com public Uptime Kuma status page (read-only paths)
+#   STAFF_HOST   crm.mignasllc.com   staff app      /api/* → api:4000, rest → web:3000
+#   PORTAL_HOST  my.mignasllc.com    client portal  /api/* → api:4000, rest → web:3000
+#   CAREERS_HOST careers.mignasllc.com              /api/* → api:4000, rest → web:3000
+#   API_HOST     api.mignasllc.com   machine-to-machine only: webhooks + health, everything else 404
+#   FILES_HOST   files.mignasllc.com MinIO S3 API (presigned URLs only; buckets are private)
+#   STATUS_HOST  status.mignasllc.com public Uptime Kuma status page (read-only paths)
 # Admin UIs (Grafana, GlitchTip, Uptime Kuma admin, MinIO console, Prometheus) are NOT served here;
 # they bind to ADMIN_BIND_IP (localhost or WireGuard). See docs/DEPLOYMENT.md.
 #

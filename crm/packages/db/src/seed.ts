@@ -129,7 +129,7 @@ async function main(): Promise<void> {
   const unknown = Object.keys(profile.flags).filter((k) => !FEATURE_FLAGS.some((f) => f.key === k));
   if (unknown.length) throw new Error(`Profile names unknown flags: ${unknown.join(', ')}`);
   try {
-    const orgName = process.env.ORGANIZATION_NAME ?? 'OmniX Global Ai LLC';
+    const orgName = process.env.ORGANIZATION_NAME ?? 'Mignas LLC';
     let org = await prisma.organization.findFirst({ where: { name: orgName } });
     org ??= await prisma.organization.create({ data: { name: orgName } });
 

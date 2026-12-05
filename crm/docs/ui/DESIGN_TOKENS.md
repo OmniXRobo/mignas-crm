@@ -1,6 +1,6 @@
 # Design Tokens
 
-Status: v2 · 2026-09-26. The Founder rejected the navy theme; the app is now green-based. **Option A "Classic Green" is the default** until the Founder picks otherwise. All four options ship as user-selectable themes (Settings → Appearance), so this choice only sets the default. Implemented in `packages/ui/tokens`.
+Status: v3 · 2026-12-05 (Mignas). **Option A is now "Mignas Navy and Gold"**, built from the Mignas logo colours (navy `#0B2A5B`, gold `#C9A24A`), and is the default. Its internal key stays `classic-green` so saved preferences keep working. All four options ship as user-selectable themes (Settings → Appearance), so this choice only sets the default. Implemented in `packages/ui/tokens`.
 
 Preview: https://claude.ai/artifact/Y74wG8NGXY29c4F3tuzczo
 
@@ -24,22 +24,25 @@ The logo keeps its own navy and gold in every theme (never recoloured). The gree
 | `btn` / `btnt`                 | primary button and its text; active filter chip                                                                                                                   |
 | `warn`                         | SLA-at-risk text                                                                                                                                                  |
 
-## Option A · Classic Green (default)
+## Option A · Mignas Navy and Gold (default)
+
+Source of truth: `packages/ui/src/tokens.ts` (`classic-green` key). Contrast is checked by `pnpm --filter @flydesk/ui test`.
 
 | Token                    | Light                             | Dark                              |
 | ------------------------ | --------------------------------- | --------------------------------- |
-| bg                       | `#FFFFFF`                         | `#111B21`                         |
-| rail / railtext / railon | `#F0F2F5` / `#54656F` / `#008069` | `#202C33` / `#AEBAC1` / `#00A884` |
-| list / rowsel / line     | `#FFFFFF` / `#F0F2F5` / `#E9EDEF` | `#111B21` / `#2A3942` / `#222D34` |
-| text / muted             | `#111B21` / `#667781`             | `#E9EDEF` / `#8696A0`             |
-| hd                       | `#F0F2F5`                         | `#202C33`                         |
-| wall                     | `#EFEAE2`                         | `#0B141A`                         |
-| in / out                 | `#FFFFFF` / `#D9FDD3`             | `#202C33` / `#005C4B`             |
-| note / noteb / notet     | `#FFF6D6` / `#E9C46A` / `#111B21` | `#3B3217` / `#E9C46A` / `#F5EBD7` |
-| tick                     | `#027EB5`                         | `#53BDEB`                         |
-| badge / badget           | `#25D366` / `#111B21`             | `#00A884` / `#111B21`             |
-| btn / btnt               | `#008069` / `#FFFFFF`             | `#00A884` / `#111B21`             |
-| warn                     | `#92400E`                         | `#FBBF24`                         |
+| bg / surface / surface2  | `#F5F6F8` / `#FFFFFF` / `#EEF1F6` | `#0A1220` / `#0F1A2C` / `#18263D` |
+| rail / railtext / railon | `#EEF1F6` / `#52607A` / `#F3E7C6` | `#18263D` / `#AEB9CB` / `#2E2814` |
+| line                     | `#DDE2EA`                         | `#263652`                         |
+| text / muted             | `#0F1B2D` / `#52607A`             | `#E8ECF3` / `#94A3BA`             |
+| wall                     | `#F2EEE4`                         | `#0A1220`                         |
+| in / out                 | `#FFFFFF` / `#E3EAF6`             | `#18263D` / `#1B3A6B`             |
+| note / noteb / notet     | `#FFF6D6` / `#E9C46A` / `#0F1B2D` | `#3B3217` / `#E9C46A` / `#F5EBD7` |
+| tick                     | `#1D6FD1`                         | `#6FB4F0`                         |
+| badge / badget           | `#C9A24A` / `#0F1B2D`             | `#D4B062` / `#0A1220`             |
+| btn / btnt               | `#0B2A5B` / `#FFFFFF`             | `#D4B062` / `#0A1220`             |
+| link                     | `#1D4E9E`                         | `#E0C27A`                         |
+
+Phone status bar, PWA theme colour, notification colour and the Android app splash use navy `#0B2A5B` (dark: `#0A1220`).
 
 ## Option B · Green and Gold
 

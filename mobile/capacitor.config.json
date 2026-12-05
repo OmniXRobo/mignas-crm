@@ -1,15 +1,15 @@
 {
-  "appId": "com.omnixglobalai.crm",
-  "appName": "OmniX CRM",
+  "appId": "com.mignasllc.crm",
+  "appName": "Mignas CRM",
   "webDir": "www",
   "appendUserAgent": "FlyDeskApp/1.1",
   "backgroundColor": "#FFFFFF",
   "server": {
-    "url": "https://soft.omnixglobalai.com",
+    "url": "https://crm.mignasllc.com",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
-      "soft.omnixglobalai.com"
+      "crm.mignasllc.com"
     ]
   },
   "android": {
@@ -34,7 +34,7 @@
     "StatusBar": {
       "overlaysWebView": false,
       "style": "LIGHT",
-      "backgroundColor": "#008069"
+      "backgroundColor": "#0B2A5B"
     },
     "Keyboard": {
       "resize": "native"

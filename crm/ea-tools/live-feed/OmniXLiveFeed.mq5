@@ -11,11 +11,11 @@
 //|     WebRequest for listed URL" and add the CRM address.            |
 //|  3. Attach this EA to any one chart and paste the token.           |
 //+------------------------------------------------------------------+
-#property copyright "OmniX Global Ai LLC"
+#property copyright "Mignas LLC"
 #property version   "1.00"
 #property description "Shares this account's live trading with the OmniX client portal. Read-only."
 
-input string CrmUrl          = "https://soft.omnixglobalai.com"; // CRM address
+input string CrmUrl          = "https://crm.mignasllc.com"; // CRM address
 input string FeedToken       = "";                              // Feed token (omxf_...)
 input int    IntervalSeconds = 5;                               // Send every (seconds)
 input int    MaxDeals        = 100;                             // Closed deals to show (max 100)

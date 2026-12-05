@@ -1,9 +1,9 @@
-# OmniX Global Ai client app
+# Mignas client app
 
-Android APK for the client portal at https://user.omnixglobalai.com, built with Capacitor 8. The app
+Android APK for the client portal at https://my.mignasllc.com, built with Capacitor 8. The app
 opens the live portal inside a native shell, so every portal update shows up in the app with no new
 install, and the live MT5 screen is the same one the website shows. Private distribution only (no
-Play Store). The staff app for soft.omnixglobalai.com is a separate app in `../mobile`.
+Play Store). The staff app for crm.mignasllc.com is a separate app in `../mobile`.
 
 ## What the shell adds
 

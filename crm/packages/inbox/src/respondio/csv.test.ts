@@ -20,14 +20,14 @@ describe('Respond.io CSV export', () => {
 
   it('reads a contacts export by column name', () => {
     const rows = csvRecords(
-      'Contact ID,First Name,Last Name,Phone Number,Email,Assignee\n5,Ali,Raza,+971 55 000 1111,a@b.com,lina@omnixglobalai.com\n',
+      'Contact ID,First Name,Last Name,Phone Number,Email,Assignee\n5,Ali,Raza,+971 55 000 1111,a@b.com,lina@mignasllc.com\n',
     );
     expect(csvKind(rows[0])).toBe('contacts');
     expect(mapContact(csvContact(rows[0] ?? {}))).toMatchObject({
       id: '5',
       name: 'Ali Raza',
       waId: '971550001111',
-      assigneeEmail: 'lina@omnixglobalai.com',
+      assigneeEmail: 'lina@mignasllc.com',
     });
   });
 
