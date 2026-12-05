@@ -117,6 +117,8 @@ jobs:
   deploy-staging:
     name: Deploy to staging
     needs: images
+    # A business with one server sets the repository variable SKIP_STAGING=true.
+    if: vars.SKIP_STAGING != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -159,7 +161,10 @@ jobs:
 
   deploy-production:
     name: Deploy to production
-    needs: deploy-staging
+    needs: [images, deploy-staging]
+    if: >-
+      always() && needs.images.result == 'success' &&
+      (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The `production` environment requires a manual approval (Settings → Environments).

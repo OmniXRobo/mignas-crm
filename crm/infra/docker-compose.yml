@@ -231,6 +231,8 @@ services:
     environment:
       DATABASE_URL: *direct-database-url
       ORGANIZATION_NAME: ${ORGANIZATION_NAME:-Mignas LLC}
+      # Starting feature flags and client statuses on the first run (ADR 0043); never overwrites.
+      BUSINESS_PROFILE: ${BUSINESS_PROFILE:-}
       # Pass these from the shell for the first run only; never store the password in .env.
       FOUNDER_EMAIL: ${FOUNDER_EMAIL:-}
       FOUNDER_NAME: ${FOUNDER_NAME:-}
