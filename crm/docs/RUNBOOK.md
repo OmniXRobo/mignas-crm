@@ -177,7 +177,7 @@ Once per environment, after the first deploy. Pass the credentials on the comman
 
 ```bash
 read -rs FOUNDER_INITIAL_PASSWORD && export FOUNDER_INITIAL_PASSWORD
-FOUNDER_EMAIL=<founder email> FOUNDER_NAME="<Founder name>" fd --profile migrate run --rm seed
+FOUNDER_EMAIL=<founder email or staff ID> FOUNDER_NAME="<Founder name>" fd --profile migrate run --rm seed
 unset FOUNDER_INITIAL_PASSWORD
 ```
 
