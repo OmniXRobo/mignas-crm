@@ -590,7 +590,7 @@ services:
   glitchtip:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: glitchtip/glitchtip:6.2
+    image: glitchtip/glitchtip:7.0
     environment:
       DATABASE_URL: postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}@glitchtip-postgres:5432/glitchtip
       VALKEY_URL: redis://glitchtip-valkey:6379/0
