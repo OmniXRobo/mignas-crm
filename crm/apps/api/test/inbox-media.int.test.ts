@@ -81,7 +81,7 @@ function startGraph(): Promise<string> {
         send(200, {
           id: PHONE_ID,
           display_phone_number: '+971 4 555 0122',
-          verified_name: 'OmniX Global Ai LLC',
+          verified_name: 'Mignas LLC',
         });
         return;
       }
@@ -420,12 +420,12 @@ describe('sending files', () => {
           clientId: randomUUID(),
           latitude: 25.2048,
           longitude: 55.2708,
-          name: 'OmniX Global Ai office',
+          name: 'Mignas office',
           address: 'Deira, Dubai',
         })
         .expect(201)
     ).body as MessageView;
-    expect(m.content).toMatchObject({ kind: 'location', name: 'OmniX Global Ai office' });
+    expect(m.content).toMatchObject({ kind: 'location', name: 'Mignas office' });
     expect(sent.at(-1)).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -434,7 +434,7 @@ describe('sending files', () => {
       location: {
         latitude: 25.2048,
         longitude: 55.2708,
-        name: 'OmniX Global Ai office',
+        name: 'Mignas office',
         address: 'Deira, Dubai',
       },
     });

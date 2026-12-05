@@ -5,7 +5,7 @@ Date: 2026-10-08 · Status: accepted
 ## Context
 
 The owner asked: "need Push notifications with sounds from new chats while the app
-is closed". The phone app (flydesk-mobile, Capacitor) opens soft.omnixglobalai.com in a native shell;
+is closed". The phone app (flydesk-mobile, Capacitor) opens crm.mignasllc.com in a native shell;
 live updates (ADR 0020) stop when the app is closed, so Android and iOS need a push service.
 Firebase Cloud Messaging is free, covers Android directly and iOS through APNs, and needs no store
 listing.

@@ -16,7 +16,7 @@ Status: outline for Founder review · 2026-09-26. Baseline: **OWASP ASVS 4.0 Lev
 
 ## 2. Trust boundaries
 
-Internet → Caddy → (web | api) → Postgres/Redis/MinIO (private network) · Meta/gateway webhooks → api · worker → external APIs · admin tools reachable only via WireGuard · client-uploaded content served from `files.omnixglobalai.com` (separate origin).
+Internet → Caddy → (web | api) → Postgres/Redis/MinIO (private network) · Meta/gateway webhooks → api · worker → external APIs · admin tools reachable only via WireGuard · client-uploaded content served from `files.mignasllc.com` (separate origin).
 
 ## 3. STRIDE outline per surface
 

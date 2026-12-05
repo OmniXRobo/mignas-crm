@@ -1,5 +1,5 @@
 /*
- * The client portal's cinematic look (user.omnixglobalai.com only).
+ * The client portal's cinematic look (my.mignasllc.com only).
  * Everything here is scoped under `.px-portal`, so the staff CRM never picks it up.
  * Base: the OmniX emerald and gold, with the logo's electric blue as the neon accent.
  * Light and dark both work; motion stops for people who ask for reduced motion (globals.css).

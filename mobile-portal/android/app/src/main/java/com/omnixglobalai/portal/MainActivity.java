@@ -40,7 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * OmniX Global Ai client app. The client portal itself is served by user.omnixglobalai.com, so the
+ * Mignas client app. The client portal itself is served by my.mignasllc.com, so the
  * app always matches the website; this activity adds what a phone app needs on top: a cinematic
  * intro, the fastest screen refresh the phone has, a true full-screen live MT5 view that turns
  * sideways, notifications for trades, payments and licences, persistent sign-in, downloads, and

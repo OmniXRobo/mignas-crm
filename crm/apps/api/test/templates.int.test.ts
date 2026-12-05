@@ -39,7 +39,7 @@ const TEMPLATES = [
         type: 'BODY',
         text: 'Your {{country}} visa is ready. Collect it from our office.',
       },
-      { type: 'FOOTER', text: 'OmniX Global Ai LLC' },
+      { type: 'FOOTER', text: 'Mignas LLC' },
       { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Thanks' }] },
     ],
   },
@@ -55,7 +55,7 @@ const TEMPLATES = [
       {
         type: 'BUTTONS',
         buttons: [
-          { type: 'URL', text: 'Pay now', url: 'https://omnixglobalai.com/pay/{{1}}' },
+          { type: 'URL', text: 'Pay now', url: 'https://mignasllc.com/pay/{{1}}' },
           { type: 'COPY_CODE', example: 'SAVE10' },
           { type: 'PHONE_NUMBER', text: 'Call us', phone_number: '+15550100123' },
         ],
@@ -348,7 +348,7 @@ describe('WhatsApp templates', () => {
       language: 'en_US',
       header: 'Hello Layla',
       body: 'Your Schengen visa is ready. Collect it from our office.',
-      footer: 'OmniX Global Ai LLC',
+      footer: 'Mignas LLC',
       buttons: ['Thanks'],
     });
     expect(sent.at(-1)).toEqual({

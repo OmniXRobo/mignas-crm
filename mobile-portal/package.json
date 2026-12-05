@@ -2,7 +2,7 @@
   "name": "omnix-portal-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "OmniX Global Ai client app (Android APK) wrapping the client portal at user.omnixglobalai.com",
+  "description": "Mignas client app (Android APK) wrapping the client portal at my.mignasllc.com",
   "scripts": {
     "assets": "node scripts/brand-assets.cjs && capacitor-assets generate --android --iconBackgroundColor '#05070F' --iconBackgroundColorDark '#05070F'",
     "sync": "cap sync android",

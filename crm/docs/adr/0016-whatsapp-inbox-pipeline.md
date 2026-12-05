@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-09-26
-- Decider: the build thread. The Founder confirmed the WhatsApp number is in OmniX Global Ai's own Meta Business account (Path A).
+- Decider: the build thread. The Founder confirmed the WhatsApp number is in Mignas's own Meta Business account (Path A).
 
 ## Context
 

@@ -32,8 +32,8 @@ Acceptance:
 Do this before M1; it decides Path A or Path B.
 
 1. Open **business.facebook.com → Settings (Business settings)**. Note which **Business Portfolio** you are in and its ID.
-2. Go to **Accounts → WhatsApp accounts**. Is the OmniX Global Ai WhatsApp Business Account listed here?
-   - Listed, with **"Owned by: OmniX Global Ai…"** (your portfolio) → likely **Path A**.
+2. Go to **Accounts → WhatsApp accounts**. Is the Mignas WhatsApp Business Account listed here?
+   - Listed, with **"Owned by: Mignas…"** (your portfolio) → likely **Path A**.
    - Listed as **shared / partner access**, or not listed at all → owned elsewhere → likely **Path B**. [verify exact labels]
 3. Click the WABA → note the **WABA ID** and every **phone number** with its **phone number ID**, display name, and status.
 4. Check **Partners / Connected apps** on the WABA: note Respond.io (or its BSP partner) and what permissions they hold.

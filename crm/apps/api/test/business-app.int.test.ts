@@ -79,7 +79,7 @@ function startGraph(): Promise<string> {
         send(200, {
           id: path.endsWith(PHONE_ID) ? PHONE_ID : API_PHONE,
           display_phone_number: '+971 50 000 0435',
-          verified_name: 'OmniX Global Ai LLC',
+          verified_name: 'Mignas LLC',
           is_on_biz_app: path.endsWith(PHONE_ID),
           platform_type: 'CLOUD_API',
         });

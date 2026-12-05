@@ -5,7 +5,7 @@
 
 ## Context
 
-Staff use soft.omnixglobalai.com and clients use user.omnixglobalai.com. Cross-site API calls would need
+Staff use crm.mignasllc.com and clients use my.mignasllc.com. Cross-site API calls would need
 third-party cookies and CORS, which browsers increasingly block.
 
 ## Decision

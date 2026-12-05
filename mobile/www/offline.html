@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>OmniX CRM</title>
+<title>Mignas CRM</title>
 <style>
-  :root { --bg:#FFFFFF; --fg:#111B21; --muted:#54656F; --green:#008069; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0B141A; --fg:#E9EDEF; --muted:#8696A0; --green:#00A884; } }
+  :root { --bg:#FFFFFF; --fg:#0F1B2D; --muted:#52607A; --green:#0B2A5B; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0A1220; --fg:#E8ECF3; --muted:#94A3BA; --green:#D4B062; } }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { height:100%; margin:0; }
   body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -24,13 +24,13 @@
 </style>
 </head>
 <body>
-  <img src="logo.png" alt="OmniX Global Ai">
-  <h1>Can't reach OmniX CRM</h1>
+  <img src="logo.png" alt="Mignas">
+  <h1>Can't reach Mignas CRM</h1>
   <p>Check your internet connection. The app will reconnect as soon as you're back online.</p>
   <button id="retry" type="button">Try again</button>
   <div id="wait"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
 <script>
-  var CRM = 'https://soft.omnixglobalai.com/';
+  var CRM = 'https://crm.mignasllc.com/';
   function go() {
     document.getElementById('retry').style.display = 'none';
     document.getElementById('wait').style.display = 'block';

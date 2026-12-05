@@ -18,4 +18,4 @@ Email (SMTP) is not set up yet, so an invite link has to be copied and sent by h
 ## Consequences
 
 - Whoever hands over a temporary password knows it until first sign-in; the forced change closes that window. Accounts that never sign in keep a valid temporary password, so offboard people who do not start.
-- The invite email is signed "OmniX Global Ai LLC", never with the inviter's name (ADR 0015).
+- The invite email is signed "Mignas LLC", never with the inviter's name (ADR 0015).

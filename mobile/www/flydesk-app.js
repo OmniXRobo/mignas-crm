@@ -1,5 +1,5 @@
 /*
- * OmniX CRM app layer. Injected by the Android and iOS shells into every CRM page, after the
+ * Mignas CRM app layer. Injected by the Android and iOS shells into every CRM page, after the
  * Capacitor bridge. It only adds phone behaviour (back button, haptics, status bar colour, touch
  * polish); it never changes what the CRM shows. Safe to run twice.
  */

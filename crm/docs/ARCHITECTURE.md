@@ -17,7 +17,7 @@ flowchart LR
   staff([Staff L0–L3<br/>browser / PWA])
   client([Clients L4<br/>browser / PWA])
   cand([Candidates])
-  web[[omnixglobalai.com website<br/>forms + chat widget]]
+  web[[mignasllc.com website<br/>forms + chat widget]]
   subgraph FD[FlyDesk on Contabo]
     sys[FlyDesk CRM]
   end
@@ -94,7 +94,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   internet((Internet))
-  dns[DNS omnixglobalai.com<br/>crm · my · api · files · careers · status]
+  dns[DNS mignasllc.com<br/>crm · my · api · files · careers · status]
   internet --> dns
   subgraph prod[Production VPS · Ubuntu 24.04 · ≥8 vCPU / 32 GB / NVMe]
     ufw[UFW: 80, 443, SSH restricted,<br/>TURN ports Phase 7, WireGuard]
@@ -260,7 +260,7 @@ sequenceDiagram
 | Tenancy      | `organization_id`, `branch_id` on every business table; service-layer scoping + Postgres RLS on HR, documents, finance. |
 | Search       | Postgres FTS + `pg_trgm` on names, phones, message text.                                                                |
 | Realtime     | Socket.IO rooms per conversation / inbox / user; Redis adapter.                                                         |
-| Files        | MinIO private buckets, served only via short-lived presigned URLs on `files.omnixglobalai.com`.                         |
+| Files        | MinIO private buckets, served only via short-lived presigned URLs on `files.mignasllc.com`.                             |
 | Errors       | RFC 9457 problem+json with correlation ID.                                                                              |
 | Config       | Feature flags table + env; integrations show live health.                                                               |
 | Partitioning | `messages`, `message_status_events`, `audit_logs`, `webhook_inbox` monthly via raw SQL + pg_partman or scheduled job.   |

@@ -4,7 +4,7 @@ Date: 2026-10-08 · Status: accepted
 
 ## Context
 
-OmniX Global Ai sells Expert Advisors (MT5 trading robots). The owner's items 1, 5, 6, 7, 8 and
+Mignas sells Expert Advisors (MT5 trading robots). The owner's items 1, 5, 6, 7, 8 and
 18: clients see the EAs with monthly, yearly and lifetime plans; pay in crypto only (scan a QR or
 copy the address, pay, add the receipt, confirmed automatically on Tronscan / BscScan); then see
 and copy their licence key with its expiry, the EA model, presets and a "How to install" .txt.

@@ -63,7 +63,7 @@ test('a number with a wrong token is saved but clearly not connected', async ({ 
   await expect(page.getByText(/Not connected yet/)).toBeVisible({ timeout: 30_000 });
   await shot(page, 'whatsapp-number-failed-light-en');
   // The number appears in its own row first, then again in the Catalogue card below.
-  await expect(page.getByText('OmniX Global Ai WhatsApp').first()).toBeVisible();
+  await expect(page.getByText('Mignas WhatsApp').first()).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -317,9 +317,7 @@ test('quick replies: added once, then typed with / and filled with the name', as
   const dialog = page.getByRole('dialog', { name: 'Quick replies' });
   await dialog.getByRole('button', { name: 'Add quick reply' }).click();
   await dialog.getByLabel('Shortcut').fill('Hello World');
-  await dialog
-    .getByLabel('Message')
-    .fill('Hello {name}, thank you for contacting OmniX Global Ai.');
+  await dialog.getByLabel('Message').fill('Hello {name}, thank you for contacting Mignas.');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText(/lowercase|letters/i).first()).toBeVisible();
   await dialog.getByLabel('Shortcut').fill('hello');
@@ -335,7 +333,7 @@ test('quick replies: added once, then typed with / and filled with the name', as
   await expect(option).toBeVisible();
   await shot(page, 'inbox-quick-reply-popup-light-en');
   await box.press('Enter');
-  await expect(box).toHaveValue('Hello Sara, thank you for contacting OmniX Global Ai.');
+  await expect(box).toHaveValue('Hello Sara, thank you for contacting Mignas.');
   await box.fill('');
 });
 
@@ -351,11 +349,11 @@ test('location, reply and forward', async ({ page }) => {
   await dialog
     .getByLabel('Map link or coordinates')
     .fill('https://www.google.com/maps/@25.1972,55.2744,17z');
-  await dialog.getByLabel('Place name (optional)').fill('OmniX Global Ai office');
+  await dialog.getByLabel('Place name (optional)').fill('Mignas office');
   await shot(page, 'inbox-location-light-en');
   await expectAccessible(page);
   await dialog.getByRole('button', { name: 'Send' }).click();
-  await expect(log.getByText('OmniX Global Ai office')).toBeVisible({ timeout: 30_000 });
+  await expect(log.getByText('Mignas office')).toBeVisible({ timeout: 30_000 });
 
   // Reply to the customer's message: the quote shows above the box.
   const theirs = log.locator('.group').filter({ hasText: 'Can you send the visa checklist?' });

@@ -34,21 +34,21 @@ This is **kit baseline 1.0**: a rebrandable copy of a CRM that runs in productio
 
 Instagram and Messenger channels, contacts/leads pipelines, quotes, invoices and payments, visa and immigration case management, document vault and e-sign, bookings and suppliers, automation and bot builders, broadcasts, marketing attribution, AI assist, custom reports, Founder cockpit, and the Phase 8 hardening/go-live work.
 
-## New company: OmniX Global Ai LLC (Omnix CRM_3)
+## New company: Mignas LLC (Omnix CRM_3)
 
 Business: subscriptions to our MT5 trading robots (EAs), sold for USDT, plus the WhatsApp sales
-inbox. Repo: github.com/OmniXRobo/omnix-crm-3 (`main`). Staff `soft.omnixglobalai.com`, clients
-`user.omnixglobalai.com`: CRM_3 is the upgrade of CRM_2 and replaces it at CRM_2's own addresses.
+inbox. Repo: github.com/OmniXRobo/omnix-crm-3 (`main`). Staff `crm.mignasllc.com`, clients
+`my.mignasllc.com`: CRM_3 is the upgrade of CRM_2 and replaces it at CRM_2's own addresses.
 
 Set-up:
 
-- ✅ brand.json filled in and rebrand applied; OmniX Global Ai logo and icons; kit colours and fonts kept
+- ✅ brand.json filled in and rebrand applied; Mignas logo and icons; kit colours and fonts kept
 - ✅ Recruitment, interviews, visa and immigration removed (item 4)
 - ✅ Typecheck, lint, unit and integration tests green; e2e being brought to green in CI
-- ✅ Founder details received (entered only on the server at first seed, never in the repo); public WhatsApp number +44 7456 041344 in brand.json (the same number CRM_2 uses, so its chats continue in the same threads after the move)
+- ✅ Founder details received (entered only on the server at first seed, never in the repo); public WhatsApp number +971 58 543 4383 in brand.json (the same number CRM_2 uses, so its chats continue in the same threads after the move)
 - ✅ Two IB brokers (MultiBank, XM): Store settings > IB links once the server runs; IB accounts are checked by staff in the brokers' IB portals (no IB API key)
 - ⏸ Wallet addresses (typed into Store settings, not chat) and TronGrid key (server `.env`)
-- ✅ Server installed on Contabo in `/opt/omnix3` as compose project `omnix3` (loopback ports web 43000, api 44000, minio 49900). Never use the kit's `flydesk` name or `/srv/flydesk` there: that is Fly Visa's live CRM on the same server. soft. and user.omnixglobalai.com switched to CRM_3 on 2026-10-09; WhatsApp sending and receiving confirmed. CRM_2 kept running without an address as a fallback until the owner says to retire it
+- ✅ Server installed on Contabo in `/opt/omnix3` as compose project `omnix3` (loopback ports web 43000, api 44000, minio 49900). Never use the kit's `flydesk` name or `/srv/flydesk` there: that is Fly Visa's live CRM on the same server. soft. and my.mignasllc.com switched to CRM_3 on 2026-10-09; WhatsApp sending and receiving confirmed. CRM_2 kept running without an address as a fallback until the owner says to retire it
 - ⬜ WhatsApp number connected (../guides/connect-whatsapp-number.md)
 - ✅ CRM_2 data moved (item 21) with `/opt/omnix3/import/crm2-import.mjs` on the server: 9 staff (passwords carried over), 423+3 clients, 424 chats, 5,371+16 messages, 3,265 assignment events, 9 quick replies, 18 templates, ad routing; counts matched. CRM_2's website products and pipeline stages were not moved
 - ⬜ Phone app with the company's own signing key and a new Firebase project (item 22)

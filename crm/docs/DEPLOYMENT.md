@@ -49,7 +49,7 @@ Why 8 vCPU / 32 GB for production:
 
 ## 2. DNS
 
-All records in the `omnixglobalai.com` zone. `<PROD_IP>` / `<STAGING_IP>` are the VPS IPv4 (and
+All records in the `mignasllc.com` zone. `<PROD_IP>` / `<STAGING_IP>` are the VPS IPv4 (and
 AAAA for IPv6 if enabled on the VPS). Use a low TTL (300) until launch.
 
 | Name                                                        | Type     | Value                       | Served by                                                                          |
@@ -74,7 +74,7 @@ remove records the company mailbox already uses):
 | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `@`                     | TXT         | `v=spf1 include:<smtp-provider-spf-domain> include:<existing-mail-provider> ~all` (one SPF record only; merge with the existing one) |
 | `<selector>._domainkey` | TXT / CNAME | DKIM key published by the SMTP provider                                                                                              |
-| `_dmarc`                | TXT         | `v=DMARC1; p=none; rua=mailto:dmarc@omnixglobalai.com` then `p=quarantine`, then `p=reject` once reports are clean                   |
+| `_dmarc`                | TXT         | `v=DMARC1; p=none; rua=mailto:dmarc@mignasllc.com` then `p=quarantine`, then `p=reject` once reports are clean                       |
 
 ## 3. First-time server setup
 

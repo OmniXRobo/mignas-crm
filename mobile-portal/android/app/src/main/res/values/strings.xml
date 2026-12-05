@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">OmniX Global Ai</string>
-    <string name="title_activity_main">OmniX Global Ai</string>
+    <string name="app_name">Mignas</string>
+    <string name="title_activity_main">Mignas</string>
     <string name="package_name">com.omnixglobalai.portal</string>
     <string name="custom_url_scheme">com.omnixglobalai.portal</string>
     <string name="intro_tagline">LIVE AI TRADING</string>

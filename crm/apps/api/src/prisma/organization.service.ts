@@ -3,7 +3,7 @@ import { Problem } from '../common/problem.js';
 import { PrismaService } from './prisma.service.js';
 
 /**
- * OmniX Global Ai is a single organization today (multi-tenant ready). Public endpoints such as portal
+ * Mignas is a single organization today (multi-tenant ready). Public endpoints such as portal
  * login use the first seeded organization. Resolved lazily and cached once found, so the API still
  * boots (and reports "not ready") on a database that has not been seeded yet.
  */

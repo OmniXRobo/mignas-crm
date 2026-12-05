@@ -1,4 +1,4 @@
-package com.omnixglobalai.crm;
+package com.mignasllc.crm;
 
 import android.app.DownloadManager;
 import android.app.NotificationChannel;
@@ -32,7 +32,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * OmniX CRM shell. The CRM itself is served by soft.omnixglobalai.com; this activity adds what a
+ * Mignas CRM shell. The CRM itself is served by crm.mignasllc.com; this activity adds what a
  * phone app needs on top: highest screen refresh rate, persistent sign-in cookies, file downloads,
  * system-bar colours that follow the page, new-chat notifications with sound, and the shared app
  * layer script (www/flydesk-app.js).
@@ -98,7 +98,7 @@ public class MainActivity extends BridgeActivity {
         ch.enableVibration(true);
         ch.setVibrationPattern(new long[] { 0, 180, 120, 180 });
         ch.enableLights(true);
-        ch.setLightColor(Color.parseColor("#00A884"));
+        ch.setLightColor(Color.parseColor("#C9A24A"));
         ch.setShowBadge(true);
         nm.createNotificationChannel(ch);
     }

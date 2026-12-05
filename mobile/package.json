@@ -2,9 +2,9 @@
   "name": "flydesk-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "OmniX CRM phone app (Android APK + iOS) wrapping soft.omnixglobalai.com",
+  "description": "Mignas CRM phone app (Android APK + iOS) wrapping crm.mignasllc.com",
   "scripts": {
-    "assets": "node scripts/brand-assets.cjs && capacitor-assets generate --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#0B141A' --splashBackgroundColor '#FFFFFF' --splashBackgroundColorDark '#0B141A'",
+    "assets": "node scripts/brand-assets.cjs && capacitor-assets generate --iconBackgroundColor '#FFFFFF' --iconBackgroundColorDark '#0A1220' --splashBackgroundColor '#FFFFFF' --splashBackgroundColorDark '#0A1220'",
     "sync": "cap sync",
     "apk": "cap sync android && cd android && ./gradlew assembleRelease"
   },
