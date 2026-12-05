@@ -103,6 +103,16 @@ export function loadFounder(): FounderState {
 
 /** axe accessibility scan; failures name the offending elements so they can be fixed quickly. */
 export async function expectAccessible(page: Page): Promise<void> {
+  // Let opening dialogs and button transitions finish first: axe measures colours as they are at
+  // that instant, and a half-faded button reads as low contrast. Endless animations are skipped.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const result = await new AxeBuilder({ page }).analyze();
   expect(
     result.violations.map(

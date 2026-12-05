@@ -538,7 +538,7 @@ export function MeetingLinksCard() {
                       spellCheck={false}
                       autoComplete="off"
                       dir="ltr"
-                      placeholder={'{ "type": "service_account", … }'}
+                      placeholder="{ … }"
                       className={textarea}
                     />
                   )}

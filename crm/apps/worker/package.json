@@ -21,7 +21,7 @@
     "@flydesk/social": "workspace:*",
     "bullmq": "6.3.9",
     "ioredis": "^6.0.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.1.0",
