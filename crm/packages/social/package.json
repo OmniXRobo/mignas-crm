@@ -19,8 +19,8 @@
   "dependencies": {
     "@flydesk/db": "workspace:*",
     "@flydesk/shared": "workspace:*",
-    "sharp": "0.35.4",
-    "zod": "^4.6.5"
+    "sharp": "0.35.5",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "vitest": "^5.0.2"

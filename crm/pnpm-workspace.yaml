@@ -18,5 +18,13 @@ trustPolicy: no-downgrade
 blockExoticSubdeps: true
 # Security floors for transitive packages (each already past minimumReleaseAge).
 # body-parser 2.4.0 fixes CVE-2026-111181 (Express 5 pulls it in).
+# multer, qs (Nest/Express), fast-uri, effect (form resolvers), source-map-js (Next's postcss) and
+# mysql2 (Prisma's CLI) are raised past their 2026 advisories; all are same-major fixes.
 overrides:
   body-parser: '^2.4.0'
+  multer: '^2.5.0'
+  qs: '^6.16.1'
+  fast-uri: '^3.1.9'
+  effect: '^3.22.1'
+  source-map-js: '^1.2.2'
+  mysql2: '^3.23.1'
