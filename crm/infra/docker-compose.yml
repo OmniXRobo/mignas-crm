@@ -327,7 +327,7 @@ services:
 
   pgbouncer:
     <<: [*restart, *logging, *hardening]
-    image: edoburu/pgbouncer:v1.25.2-p0
+    image: edoburu/pgbouncer:v1.26.1-p0
     environment:
       DB_HOST: postgres
       DB_PORT: '5432'
@@ -448,7 +448,7 @@ services:
   prometheus:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: prom/prometheus:v3.15.0
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -472,7 +472,7 @@ services:
   node-exporter:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: prom/node-exporter:v1.12.1
+    image: prom/node-exporter:v1.13.1
     command:
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
@@ -492,7 +492,7 @@ services:
   grafana:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: grafana/grafana:13.0
+    image: grafana/grafana:13.3
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
@@ -519,7 +519,7 @@ services:
   loki:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: grafana/loki:3.7.8
+    image: grafana/loki:3.7.11
     command: ['-config.file=/etc/loki/loki.yml']
     volumes:
       - ./loki/loki.yml:/etc/loki/loki.yml:ro
@@ -554,7 +554,7 @@ services:
   alloy:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: grafana/alloy:v1.20.0
+    image: grafana/alloy:v1.22.0
     command:
       [
         'run',
@@ -578,7 +578,7 @@ services:
   uptime-kuma:
     <<: [*restart, *logging, *hardening]
     profiles: [observability]
-    image: louislam/uptime-kuma:2.5.5
+    image: louislam/uptime-kuma:2.5.13
     ports:
       - '${ADMIN_BIND_IP:-127.0.0.1}:3002:3001'
     volumes:
