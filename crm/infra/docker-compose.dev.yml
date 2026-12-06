@@ -32,7 +32,7 @@ services:
   # Transaction pooling, as in production. Point DATABASE_URL at :6432 to test through it;
   # migrations always go straight to Postgres on :5432.
   pgbouncer:
-    image: edoburu/pgbouncer:v1.25.2-p0
+    image: edoburu/pgbouncer:v1.26.1-p0
     environment:
       DB_HOST: postgres
       DB_PORT: '5432'
@@ -126,7 +126,7 @@ services:
     restart: unless-stopped
 
   mailpit:
-    image: axllent/mailpit:v1.31
+    image: axllent/mailpit:v1.34
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: '1'
       MP_SMTP_AUTH_ALLOW_INSECURE: '1'
