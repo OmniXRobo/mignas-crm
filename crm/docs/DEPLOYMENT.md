@@ -120,6 +120,10 @@ Do this for staging first, then production.
    `SKIP_STAGING=true` (Settings → Secrets and variables → Actions → Variables); releases then go
    straight to the `production` approval.
 
+   **Release on merge:** every merge to `main` that changes `crm/` also builds a release named
+   `v0.1.<run number>` and deploys it after the same `production` approval. Set the repository
+   variable `RELEASE_ON_MERGE=false` to release from tags only.
+
 7. **First release**: push a tag (`git tag v0.1.0 && git push origin v0.1.0`). The release
    workflow builds and pushes `ghcr.io/<owner>/flydesk-{api,web,worker,migrate}:v0.1.0`, deploys
    to staging, then waits for approval before production.
