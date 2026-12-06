@@ -42,6 +42,10 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out/worker/package.json ./package.json
 COPY --from=build --chown=node:node /out/worker/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/worker/dist ./dist
+# The base image's own npm, corepack and yarn aren't used at runtime and carry their own CVEs (e.g. cross-spawn).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 USER node
 EXPOSE 4100
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
