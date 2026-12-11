@@ -11,3 +11,4 @@ export * from './contracts/leads.js';
 export * from './contracts/catalog.js';
 export * from './contracts/appointments.js';
 export * from './contracts/social.js';
+export * from './contracts/attendance.js';

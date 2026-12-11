@@ -39,6 +39,9 @@ export const RESOURCES = {
   social_inbox: ['read', 'reply', 'assign'],
   social_post: ['create', 'approve'],
   social_account: ['manage'],
+
+  // Attendance and field tracking (ADR 0048)
+  attendance: ['record', 'read', 'manage'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;

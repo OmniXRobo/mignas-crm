@@ -31,6 +31,13 @@ export const MODULES = {
     description:
       'Social media: Facebook, Instagram, LinkedIn, X and YouTube inbox, and AI posts with approval',
   },
+  /** Sign in and out of work with the device's location, and optional live tracking (ADR 0048). */
+  attendance: {
+    resources: ['attendance'] as const satisfies readonly Resource[],
+    defaultEnabled: true,
+    description:
+      'Attendance: staff sign in and out of work with their location; optional live location of field staff',
+  },
 } as const;
 
 export type ModuleKey = keyof typeof MODULES;

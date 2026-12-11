@@ -47,6 +47,9 @@ const STAFF_BASE: Grant[] = [
   // Social DMs and comments assigned to them (ADR 0047); unassigned ones only managers see.
   g('social_inbox.read', 'own'),
   g('social_inbox.reply', 'own'),
+  // Their own attendance: sign in and out, and their own days and routes (ADR 0048).
+  g('attendance.record', 'own'),
+  g('attendance.read', 'own'),
 ];
 
 /** Team leaders, scoped to their department. */
@@ -81,6 +84,8 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   g('license.read', 'department'),
   g('payment.read', 'department'),
   g('trading_account.read', 'department'),
+  // Attendance, sign-in points and routes of the people in their department (ADR 0048).
+  g('attendance.read', 'department'),
 ];
 
 const STAFF_GRANTS: Grant[] = [
@@ -120,6 +125,9 @@ const ADMIN_GRANTS: Grant[] = [
   g('social_account.manage', 'all'),
   g('social_post.create', 'all'),
   g('social_post.approve', 'all'),
+  // Everyone's attendance (read comes from the team leader grants at `all`); attendance settings
+  // and closing a shift someone forgot to sign out of (ADR 0048).
+  g('attendance.manage', 'all'),
 ];
 
 /**
