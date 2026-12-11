@@ -9,6 +9,7 @@ import { ConfigModule } from './config/config.module.js';
 import { FlagsModule } from './flags/flags.module.js';
 import { LibraryModule } from './library/library.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
+import { AttendanceModule } from './attendance/attendance.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InboxModule } from './inbox/inbox.module.js';
@@ -43,6 +44,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     LibraryModule,
     LeadsModule,
     AppointmentsModule,
+    AttendanceModule,
     PortalModule,
     WhatsAppModule,
     LiveModule,

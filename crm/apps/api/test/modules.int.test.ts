@@ -79,7 +79,7 @@ describe('EA store module', () => {
     const listed = await request(app.getHttpServer() as never)
       .get('/api/v1/modules')
       .expect(200);
-    expect(listed.body).toEqual({ enabled: ['social'] });
+    expect(listed.body).toEqual({ enabled: ['social', 'attendance'] });
     await admin.get('/api/v1/store/products').expect(404);
     await founder.get('/api/v1/store/products').expect(404);
     const http = request(app.getHttpServer() as never);
@@ -106,6 +106,6 @@ describe('EA store module', () => {
     const listed = await request(app.getHttpServer() as never)
       .get('/api/v1/modules')
       .expect(200);
-    expect(listed.body).toEqual({ enabled: ['ea_store', 'social'] });
+    expect(listed.body).toEqual({ enabled: ['ea_store', 'social', 'attendance'] });
   });
 });
