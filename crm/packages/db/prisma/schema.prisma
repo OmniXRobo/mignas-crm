@@ -47,6 +47,8 @@ model Organization {
   socialAccounts      SocialAccount[]
   socialPosts         SocialPost[]
   socialPlans         SocialPlan[]
+  attendanceSettings  AttendanceSettings?
+  shifts              AttendanceShift[]
 
   @@map("organizations")
 }
@@ -173,6 +175,8 @@ model User {
   ownedContacts         Contact[]          @relation("ContactOwner")
   assignedConversations Conversation[]     @relation("ConversationAssignee")
   conversationNotes     ConversationNote[] @relation("NoteAuthor")
+  shifts                AttendanceShift[]  @relation("ShiftUser")
+  trackingConsent       TrackingConsent?
 
   @@unique([organizationId, email])
   @@unique([organizationId, loginId])
@@ -1830,4 +1834,95 @@ model SocialPlan {
 
   @@index([organizationId])
   @@map("social_plans")
+}
+
+// ───────────────────────────── Attendance (ADR 0048) ─────────────────────────────
+
+/// How a business runs attendance: one row per organisation, defaults until someone saves.
+model AttendanceSettings {
+  organizationId      String   @id @map("organization_id") @db.Uuid
+  requireLocation     Boolean  @default(true) @map("require_location")
+  /// Live tracking of staff who agreed, while they are signed in and the CRM is open.
+  trackingEnabled     Boolean  @default(false) @map("tracking_enabled")
+  trackingIntervalSec Int      @default(300) @map("tracking_interval_sec")
+  autoSignOutHours    Int      @default(14) @map("auto_sign_out_hours")
+  retentionDays       Int      @default(90) @map("retention_days")
+  /// Map tiles with {z}/{x}/{y}; null = OpenStreetMap.
+  mapTileUrl          String?  @map("map_tile_url")
+  mapAttribution      String?  @map("map_attribution")
+  updatedBy           String?  @map("updated_by") @db.Uuid
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@map("attendance_settings")
+}
+
+/// One working period: sign-in to sign-out. Locations are field-encrypted ("lat,lng").
+model AttendanceShift {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  /// The person's department when they signed in (for department-scoped managers).
+  departmentId     String?   @map("department_id") @db.Uuid
+  signInAt         DateTime  @map("sign_in_at") @db.Timestamptz(3)
+  signInLocEnc     Bytes?    @map("sign_in_loc_enc")
+  signInAccuracyM  Int?      @map("sign_in_accuracy_m")
+  signInSource     String    @default("web") @map("sign_in_source")
+  signInNote       String?   @map("sign_in_note")
+  signOutAt        DateTime? @map("sign_out_at") @db.Timestamptz(3)
+  signOutLocEnc    Bytes?    @map("sign_out_loc_enc")
+  signOutAccuracyM Int?      @map("sign_out_accuracy_m")
+  signOutSource    String?   @map("sign_out_source")
+  signOutNote      String?   @map("sign_out_note")
+  /// self, manager or auto.
+  endKind          String?   @map("end_kind")
+  closedBy         String?   @map("closed_by") @db.Uuid
+  /// Set while the shift is open, so one person has at most one open shift.
+  openKey          String?   @map("open_key") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version          Int       @default(1)
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  user         User            @relation("ShiftUser", fields: [userId], references: [id])
+  points       LocationPoint[]
+
+  @@unique([openKey])
+  @@index([organizationId, signInAt])
+  @@index([userId, signInAt])
+  @@map("attendance_shifts")
+}
+
+/// A live-tracking point while signed in (only with the person's consent). Field-encrypted.
+model LocationPoint {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  shiftId        String   @map("shift_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  at             DateTime @db.Timestamptz(3)
+  locEnc         Bytes    @map("loc_enc")
+  accuracyM      Int?     @map("accuracy_m")
+  source         String   @default("web")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  shift AttendanceShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, at])
+  @@index([organizationId, at])
+  @@map("location_points")
+}
+
+/// A person's agreement to share their location while signed in. Withdrawing stops tracking.
+model TrackingConsent {
+  userId         String    @id @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  givenAt        DateTime? @map("given_at") @db.Timestamptz(3)
+  withdrawnAt    DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tracking_consents")
 }

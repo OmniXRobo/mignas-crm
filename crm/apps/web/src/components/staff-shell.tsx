@@ -14,6 +14,7 @@ import {
   House,
   KeyRound,
   LogOut,
+  MapPinCheck,
   Megaphone,
   Menu,
   MessageCircle,
@@ -38,6 +39,7 @@ import { ChangePasswordForm } from './auth/change-password';
 import { LanguageToggle } from './language-toggle';
 import { useChatAlerts } from './inbox/alerts';
 import { AppointmentAlarm } from './appointments/appointments';
+import { AttendanceIndicator } from './attendance/tracker';
 import { CallCenter } from './inbox/calls';
 import { useLiveUpdates } from '@/lib/live';
 import { Logo } from './logo';
@@ -54,6 +56,7 @@ export interface NavItem {
     | 'clients'
     | 'board'
     | 'appointments'
+    | 'attendance'
     | 'files'
     | 'templates'
     | 'leads'
@@ -109,6 +112,12 @@ export const NAV: NavItem[] = [
     label: 'appointments',
     icon: CalendarClock,
     permission: 'conversation.read',
+  },
+  {
+    href: '/attendance',
+    label: 'attendance',
+    icon: MapPinCheck,
+    permission: ['attendance.record', 'attendance.read'],
   },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
@@ -317,6 +326,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
               <Logo className="w-10" />
             </Link>
             <div className="ms-auto flex items-center gap-1 text-sm">
+              <AttendanceIndicator enabled={me.data.permissions.includes('attendance.record')} />
               <span className="hidden px-2 text-muted sm:inline">{me.data.displayName}</span>
               <ThemeToggle onChange={savedMode} />
             </div>

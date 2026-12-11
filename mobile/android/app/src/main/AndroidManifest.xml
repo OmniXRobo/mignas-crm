@@ -54,6 +54,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Photos and video from the camera in the composer -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Attendance: the location at sign-in and sign-out, and live location while signed in and
+         the app is open (ADR 0048). No background location: the app never asks for it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>

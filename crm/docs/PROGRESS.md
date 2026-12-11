@@ -110,6 +110,8 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M18 | Assign social chats to one or two consultants            | ✅     | ADR 0047; consultants see only their assigned social chats             |
 | M19 | AI post photo and caption per platform, approve, publish | ✅     | ADR 0047; /social/posts, Social Media Manager role, plans              |
 | M20 | TikTok and Snapchat                                      | ⏸      | Need partner approval from TikTok / Snap (docs/integrations)           |
+| M21 | Attendance: sign in and out with location                | ✅     | ADR 0048; /attendance, module `attendance`                             |
+| M22 | Live location of salesmen while signed in                | 🟡     | ADR 0048; with consent, while the CRM or app is open; no background    |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a
