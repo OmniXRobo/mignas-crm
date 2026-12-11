@@ -4,6 +4,8 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record voice notes and talk on WhatsApp calls in the inbox.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Save where you are when you sign in and out of work, and, if you agree, share your location while you are signed in.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos and videos to send to clients.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

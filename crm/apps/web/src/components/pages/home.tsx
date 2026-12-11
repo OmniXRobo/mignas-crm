@@ -14,6 +14,7 @@ const CARD_TEXT = {
   clients: 'clientsCard',
   board: 'boardCard',
   appointments: 'appointmentsCard',
+  attendance: 'attendanceCard',
   files: 'filesCard',
   templates: 'templatesCard',
   leads: 'leadsCard',
