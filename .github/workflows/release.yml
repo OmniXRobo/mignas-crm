@@ -117,12 +117,25 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.image }}
+      # The signature goes through Sigstore's public transparency log; when that service fails
+      # (HTTP 500 from the log) the release still goes on, with a warning, instead of stopping.
+      # The image keeps its BuildKit provenance and SBOM from the push above either way.
       - name: GitHub build provenance attestation
+        id: attest
+        continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/${{ env.OWNER }}/${{ matrix.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+      - name: Warn when the attestation could not be made
+        if: steps.attest.outcome == 'failure'
+        run: |
+          echo "::warning title=No GitHub attestation::${{ matrix.image }} ${{ steps.push.outputs.digest }} was released without a GitHub build-provenance attestation (Sigstore transparency log failed). Re-run this tag later to add it."
+          {
+            echo "### ${{ matrix.image }}: no GitHub attestation"
+            echo "The transparency log failed; the image was pushed with its BuildKit provenance and SBOM only."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-staging:
     name: Deploy to staging
