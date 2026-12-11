@@ -177,6 +177,8 @@ model User {
   conversationNotes     ConversationNote[] @relation("NoteAuthor")
   shifts                AttendanceShift[]  @relation("ShiftUser")
   trackingConsent       TrackingConsent?
+  leaveDays             LeaveDay[]         @relation("LeaveUser")
+  attendanceNotices     AttendanceNotice[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, loginId])
@@ -1840,18 +1842,32 @@ model SocialPlan {
 
 /// How a business runs attendance: one row per organisation, defaults until someone saves.
 model AttendanceSettings {
-  organizationId      String   @id @map("organization_id") @db.Uuid
-  requireLocation     Boolean  @default(true) @map("require_location")
+  organizationId      String    @id @map("organization_id") @db.Uuid
+  requireLocation     Boolean   @default(true) @map("require_location")
   /// Live tracking of staff who agreed, while they are signed in and the CRM is open.
-  trackingEnabled     Boolean  @default(false) @map("tracking_enabled")
-  trackingIntervalSec Int      @default(300) @map("tracking_interval_sec")
-  autoSignOutHours    Int      @default(14) @map("auto_sign_out_hours")
-  retentionDays       Int      @default(90) @map("retention_days")
+  trackingEnabled     Boolean   @default(false) @map("tracking_enabled")
+  trackingIntervalSec Int       @default(300) @map("tracking_interval_sec")
+  autoSignOutHours    Int       @default(14) @map("auto_sign_out_hours")
+  retentionDays       Int       @default(90) @map("retention_days")
   /// Map tiles with {z}/{x}/{y}; null = OpenStreetMap.
-  mapTileUrl          String?  @map("map_tile_url")
-  mapAttribution      String?  @map("map_attribution")
-  updatedBy           String?  @map("updated_by") @db.Uuid
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mapTileUrl          String?   @map("map_tile_url")
+  mapAttribution      String?   @map("map_attribution")
+  /// Office range (ADR 0049): sign-in and sign-out only within the radius of the office.
+  geofenceEnabled     Boolean   @default(false) @map("geofence_enabled")
+  officeName          String?   @map("office_name")
+  /// The office centre, field-encrypted ("lat,lng").
+  officeLocEnc        Bytes?    @map("office_loc_enc")
+  geofenceRadiusM     Int       @default(100) @map("geofence_radius_m")
+  /// Working hours ("HH:MM", business time zone) and days (0 = Sunday).
+  workStart           String    @default("09:00") @map("work_start")
+  workEnd             String    @default("18:00") @map("work_end")
+  graceMinutes        Int       @default(15) @map("grace_minutes")
+  workDays            Int[]     @default([1, 2, 3, 4, 5]) @map("work_days")
+  /// Late and absent days count from here; null = from the business's first sign-in.
+  countFrom           DateTime? @map("count_from") @db.Date
+  notifyStaff         Boolean   @default(true) @map("notify_staff")
+  updatedBy           String?   @map("updated_by") @db.Uuid
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id])
 
@@ -1876,6 +1892,8 @@ model AttendanceShift {
   signOutAccuracyM Int?      @map("sign_out_accuracy_m")
   signOutSource    String?   @map("sign_out_source")
   signOutNote      String?   @map("sign_out_note")
+  /// Minutes past start + grace, for the day's first sign-in on a working day (ADR 0049).
+  lateMinutes      Int?      @map("late_minutes")
   /// self, manager or auto.
   endKind          String?   @map("end_kind")
   closedBy         String?   @map("closed_by") @db.Uuid
@@ -1915,6 +1933,49 @@ model LocationPoint {
 }
 
 /// A person's agreement to share their location while signed in. Withdrawing stops tracking.
+/// A day of leave given by a manager (ADR 0049); one row per person and day.
+model LeaveDay {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  departmentId   String?  @map("department_id") @db.Uuid
+  day            DateTime @db.Date
+  /// annual, sick, unpaid, off or other.
+  kind           String
+  note           String?
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation("LeaveUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+  @@index([organizationId, day])
+  @@map("leave_days")
+}
+
+/// What a consultant is told: late, absent or on leave (ADR 0049). Sent to their phone once.
+model AttendanceNotice {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// late, absent or leave.
+  kind           String
+  day            DateTime  @db.Date
+  endDay         DateTime? @map("end_day") @db.Date
+  minutes        Int?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  /// Set once the phone notification was handled (sent, or nobody to send to).
+  pushedAt       DateTime? @map("pushed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([pushedAt, createdAt])
+  @@map("attendance_notices")
+}
+
 model TrackingConsent {
   userId         String    @id @map("user_id") @db.Uuid
   organizationId String    @map("organization_id") @db.Uuid

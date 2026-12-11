@@ -137,6 +137,16 @@ describe('live tracking', () => {
       retentionDays: 30,
       mapTileUrl: null,
       mapAttribution: null,
+      geofenceEnabled: false,
+      officeName: null,
+      office: null,
+      geofenceRadiusM: 100,
+      workStart: '09:00',
+      workEnd: '18:00',
+      graceMinutes: 15,
+      workDays: [1, 2, 3, 4, 5],
+      countFrom: null,
+      notifyStaff: true,
     };
     await leader.put('/api/v1/attendance/settings').send(body).expect(403);
     await seller.put('/api/v1/attendance/settings').send(body).expect(403);
