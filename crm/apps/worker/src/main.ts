@@ -22,6 +22,7 @@ import {
   sweepPublish,
 } from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
+import { attendanceHousekeeping } from './jobs/attendance.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
 import { prunePushSent, sweepAppointmentAlerts, sweepPush } from './jobs/push.js';
@@ -161,6 +162,11 @@ await maintenance.upsertJobScheduler(
   { pattern: '0 2 * * *', tz: env.SCHEDULE_TIMEZONE },
   { name: 'audit.verify-chain' },
 );
+await maintenance.upsertJobScheduler(
+  'attendance-housekeeping',
+  { pattern: '7 * * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'attendance.housekeeping' },
+);
 await maintenance.upsertJobScheduler('outbox-relay', { every: 2000 }, { name: 'outbox.relay' });
 await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name: 'webhook.sweep' });
 // Media has its own queue so a large download never delays the outbox or webhooks.
@@ -221,6 +227,11 @@ const worker = new Worker(
           else log.error('AUDIT CHAIN BROKEN', { ...r.report, org: r.organizationId });
         }
         return results;
+      }
+      case 'attendance.housekeeping': {
+        const r = await attendanceHousekeeping(prisma);
+        if (r.closed || r.pruned) log.info('attendance housekeeping', r);
+        return r;
       }
       case 'outbox.relay': {
         const r = await relayOutbox(prisma, {
