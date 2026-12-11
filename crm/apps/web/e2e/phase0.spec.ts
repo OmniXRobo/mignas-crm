@@ -143,6 +143,7 @@ test('invite a colleague who then sets a password and an authenticator', async (
     'Clients',
     'Client board',
     'Appointments',
+    'Attendance',
     'Files',
     'Social inbox',
     'EAs',
