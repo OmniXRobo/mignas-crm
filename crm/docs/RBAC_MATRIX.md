@@ -70,6 +70,17 @@ Chats (Founder, 2026-09-27): every staff role handles chats. A chat assigned to 
 Permissions: `social_inbox.read/reply/assign`, `social_account.manage`, `social_post.create/approve`.
 Approvers get a phone notification when a draft is ready. With the module off every route answers 404.
 
+## Attendance (ADR 0048, module `attendance`)
+
+| Resource · action                                     | Founder / Owner | Admin | Team leader | Staff, Social Media Manager | Client |
+| ----------------------------------------------------- | --------------- | ----- | ----------- | --------------------------- | ------ |
+| Sign in / out, share own live location (with consent) | A               | A     | O           | O                           | ✗      |
+| Attendance report, sign-in places, routes, team map   | A               | A     | D           | O (own days only)           | ✗      |
+| Attendance settings, close someone's forgotten shift  | A               | A     | ✗           | ✗                           | ✗      |
+
+Permissions: `attendance.record`, `attendance.read`, `attendance.manage`. Each look at someone
+else's route is audit-logged. With the module off every route answers 404.
+
 ## HR domain (sealed)
 
 | Resource · action           | Founder | Owner  | HR Manager | Recruiter         | Other managers                                             | Other executives | Client |
