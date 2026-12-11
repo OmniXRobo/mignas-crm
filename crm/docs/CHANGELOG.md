@@ -37,6 +37,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Careers page (ADR 0024, migration 0014): open jobs that HR marks "Show on the careers page" are listed at my.mignasllc.com/careers, where anyone can apply with an optional CV; applications arrive as candidates on the job's first stage.
 - Temporary passwords (ADR 0023): Users → Add staff makes an account with a temporary password shown once (no expiry; replaced at first sign-in), "New temporary password" for a forgotten one, and a server script that creates many logins from a list.
 
+### Fixed
+
+- Facebook Page connection (#210): the CRM now checks a Page access token call by call before saving it and names the call that failed. `GET /me?fields=id,name` must answer with the Page id entered (otherwise the token is a User or System User token, or another Page's, and connecting stops with how to get the right one); `debug_token` shows the type (must be PAGE), expiry and missing permissions; then the Page, the webhook subscription, Page conversations, posts and comments are each tested on their own. Each failure shows the HTTP status, Meta's code and subcode, what it means and Meta's trace id. A "Check connection" button tests a token before connecting and re-tests a connected Page. The token is used exactly as pasted (trimmed, spaces inside refused), sent only in the `Authorization: Bearer` header, and removed from every error message; it is never swapped for another token. The connect help no longer asks for a System User token.
+
 ### Fixed (full test, 2026-12-05)
 
 - Home: the shortcut cards for Client board, Appointments, Files, Templates, Lead forms, Social inbox and Social posts showed the word "home" under their name and logged a missing-text error; each now says what the page is for, in English and Arabic, and a new menu item without its line no longer compiles.

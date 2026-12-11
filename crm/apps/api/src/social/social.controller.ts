@@ -15,12 +15,13 @@ import {
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import {
+  type MetaCheckView,
   socialAccountPatchSchema,
-  type SocialAccountView,
   socialAiSettingsSchema,
   type SocialAiSettingsView,
   socialAssignSchema,
   socialMetaConnectSchema,
+  type SocialMetaConnectView,
   socialOAuthAppSchema,
   socialPlanInputSchema,
   type SocialPlanView,
@@ -71,8 +72,31 @@ export class SocialSetupController {
   connectMeta(
     @Staff() actor: StaffActor,
     @ZodBody(socialMetaConnectSchema) body: z.output<typeof socialMetaConnectSchema>,
-  ): Promise<SocialAccountView[]> {
+  ): Promise<SocialMetaConnectView> {
     return this.setup.connectMeta(actor, body);
+  }
+
+  /** Tests a Page token call by call without saving anything. */
+  @Can('social_account.manage')
+  @Post('meta/check')
+  @HttpCode(200)
+  @ApiZodBody(socialMetaConnectSchema)
+  checkMeta(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialMetaConnectSchema) body: z.output<typeof socialMetaConnectSchema>,
+  ): Promise<MetaCheckView> {
+    return this.setup.checkMeta(actor, body);
+  }
+
+  /** Tests the saved token of a connected Facebook Page (nothing changes at Meta). */
+  @Can('social_account.manage')
+  @Post('accounts/:id/check')
+  @HttpCode(200)
+  checkAccount(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<MetaCheckView> {
+    return this.setup.checkAccount(actor, id);
   }
 
   @Can('social_account.manage')

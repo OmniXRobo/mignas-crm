@@ -5,6 +5,8 @@ import { createPrismaClient, hashPassword, parseKeyring, type PrismaClient } fro
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
 import { sweepPublish } from '@flydesk/social';
 import type {
+  MetaCheckView,
+  SocialMetaConnectView,
   SocialPlanView,
   SocialPostsView,
   SocialSetupView,
@@ -28,6 +30,8 @@ const APP_SECRET = 'bbcdef0123456789abcdef0123456789';
 const PAGE = '777000999111';
 const IG = '178400000000001';
 const PAGE_TOKEN = 'EAAG-social-page-token-000000000000';
+/** A System User token: it reads the Page, but /me answers with the System User. */
+const SYSTEM_USER_TOKEN = 'EAAG-system-user-token-0000000000000';
 const ANTHROPIC_KEY = 'sk-ant-test-key-000000000000';
 
 let app: INestApplication;
@@ -53,8 +57,57 @@ function startGraph(): Promise<string> {
     let body = '';
     req.on('data', (c: Buffer) => (body += c.toString()));
     req.on('end', () => {
+      if (req.headers.authorization === `Bearer ${SYSTEM_USER_TOKEN}`) {
+        if (url.pathname === '/v25.0/me') {
+          send(200, { id: '61550000000001', name: 'CRM System User' });
+          return;
+        }
+        send(403, {
+          error: { message: '(#210) A page access token is required', code: 210 },
+        });
+        return;
+      }
       if (req.headers.authorization !== `Bearer ${PAGE_TOKEN}`) {
         send(400, { error: { message: 'Invalid OAuth access token', code: 190 } });
+        return;
+      }
+      if (url.pathname === '/v25.0/me' && req.method === 'GET') {
+        send(200, { id: PAGE, name: 'Mignas Business Investment' });
+        return;
+      }
+      if (url.pathname === '/v25.0/debug_token' && req.method === 'GET') {
+        send(200, {
+          data: {
+            type: 'PAGE',
+            is_valid: url.searchParams.get('input_token') === PAGE_TOKEN,
+            expires_at: 0,
+            scopes: [
+              'pages_show_list',
+              'pages_manage_metadata',
+              'pages_messaging',
+              'pages_read_engagement',
+              'pages_read_user_content',
+              'pages_manage_engagement',
+              'pages_manage_posts',
+              'instagram_basic',
+              'instagram_manage_messages',
+              'instagram_manage_comments',
+              'instagram_content_publish',
+            ],
+          },
+        });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/conversations` && req.method === 'GET') {
+        send(200, { data: [] });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/posts` && req.method === 'GET') {
+        send(200, { data: [{ id: `${PAGE}_1` }] });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}_1/comments` && req.method === 'GET') {
+        send(200, { data: [] });
         return;
       }
       if (url.pathname === `/v25.0/${PAGE}` && req.method === 'GET') {
@@ -161,15 +214,49 @@ describe('social accounts', () => {
       .send({ pageId: PAGE, accessToken: 'EAAG-wrong-token-000000000000000' })
       .expect(400);
     expect(JSON.stringify(bad.body)).toContain('Invalid OAuth access token');
+    expect(JSON.stringify(bad.body)).toContain('GET /me?fields=id,name');
+    // A System User token is refused before anything is saved, with the reason.
+    const sys = await manager
+      .post('/api/v1/social/setup/meta')
+      .send({ pageId: PAGE, accessToken: SYSTEM_USER_TOKEN })
+      .expect(400);
+    expect(JSON.stringify(sys.body)).toContain('User or System User token');
+    expect(JSON.stringify(sys.body)).not.toContain(SYSTEM_USER_TOKEN);
+    // The check tests each call on its own and never returns the token.
+    const check = (
+      await manager
+        .post('/api/v1/social/setup/meta/check')
+        .send({ pageId: PAGE, accessToken: `  ${PAGE_TOKEN}  ` })
+        .expect(200)
+    ).body as MetaCheckView;
+    expect(check.ok).toBe(true);
+    expect(check.tokenType).toBe('PAGE');
+    expect(check.steps.map((st) => [st.id, st.result])).toEqual([
+      ['me', 'passed'],
+      ['token', 'passed'],
+      ['page', 'passed'],
+      ['subscribe', 'skipped'],
+      ['conversations', 'passed'],
+      ['posts', 'passed'],
+      ['comments', 'passed'],
+    ]);
+    expect(JSON.stringify(check)).not.toContain(PAGE_TOKEN);
+    expect(subscribed).toEqual([]);
     const ok = await manager
       .post('/api/v1/social/setup/meta')
       .send({ pageId: PAGE, accessToken: PAGE_TOKEN })
       .expect(201);
-    expect((ok.body as { platform: string }[]).map((a) => a.platform)).toEqual([
-      'facebook',
-      'instagram',
-    ]);
+    const connected = ok.body as SocialMetaConnectView;
+    expect(connected.accounts.map((a) => a.platform)).toEqual(['facebook', 'instagram']);
+    expect(connected.check.steps.find((st) => st.id === 'subscribe')?.result).toBe('passed');
+    expect(JSON.stringify(connected)).not.toContain(PAGE_TOKEN);
     expect(subscribed).toEqual(['messages,message_echoes,feed']);
+    const fb = connected.accounts.find((a) => a.platform === 'facebook');
+    const saved = (
+      await manager.post(`/api/v1/social/setup/accounts/${fb?.id ?? ''}/check`).expect(200)
+    ).body as MetaCheckView;
+    expect(saved.ok).toBe(true);
+    await consultant.post(`/api/v1/social/setup/accounts/${fb?.id ?? ''}/check`).expect(403);
     const row = await db.socialAccount.findFirstOrThrow({ where: { externalId: PAGE } });
     expect(Buffer.from(row.credentialsEnc ?? []).toString()).not.toContain(PAGE_TOKEN);
     const setup = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;

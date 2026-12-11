@@ -31,9 +31,32 @@ content publishing.
   that uses the Page token. Then `POST /{page-id}/subscribed_apps` with
   `subscribed_fields=messages,message_echoes,feed` (plus `leadgen` when the Page is a lead-forms Page,
   ADR 0041, so that subscription is not lost).
+- **Checking the Page token (#210):** before saving, and from "Check connection" on a saved Page,
+  `packages/social/src/meta-check.ts` makes these calls one at a time with the token exactly as
+  pasted (trimmed; a token with a space or line break inside is refused), only in the
+  `Authorization: Bearer` header. The CRM never swaps it for a System User, User or App token.
+  1. `GET /me?fields=id,name`: a Page token answers with the Page. Any other id means a User or
+     System User token (or another Page's) and connecting stops. The most likely cause of #210: the
+     connect help asked for "a Page access token from a System User", people pasted the System
+     User token itself, it could read the Page but `POST /{page-id}/subscribed_apps` answered
+     403 `(#210) A page access token is required`. Get the Page token from Graph API Explorer
+     ("User or Page") or `GET /me/accounts` with the System User token.
+  2. `GET /debug_token?input_token=…` (Meta's own token debugger, the one call that takes the token
+     as a parameter): `type` must be `PAGE`, `is_valid` true, `expires_at` 0 or in the future,
+     `data_access_expires_at` in the future; missing permissions are listed. Meta may refuse this
+     without an app token: then step 1 has already proved the type and each call below tests its
+     own permission.
+  3. `GET /{page-id}?fields=…` (the Page and its Instagram), 4. `POST /{page-id}/subscribed_apps`
+     (only when connecting), 5. `GET /{page-id}/conversations?platform=messenger&fields=id&limit=1`, 6. `GET /{page-id}/posts?fields=id&limit=1`, 7. `GET /{post-id}/comments?fields=id&limit=1`.
+     Steps 1–4 block connecting; 5–7 are warnings (the Page connects, that feature waits for the
+     permission). Every result carries the call (without the token), HTTP status, Meta `code`,
+     `error_subcode`, what it means (190 invalid/expired with its subcodes, 210 needs a Page token,
+     10/200–299 permission or Page task missing, 100/803 wrong id, 4/17/32/613 rate limit, 368
+     blocked) and `fbtrace_id` for Meta support. Access tokens are removed from every error message
+     (`redactSecrets` in `http.ts`) and are never logged, returned or put in the audit log.
 - **Permissions the Page token needs:** `pages_show_list`, `pages_manage_metadata`,
-  `pages_messaging`, `pages_read_engagement`, `pages_manage_engagement`, `pages_manage_posts`,
-  `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
+  `pages_messaging`, `pages_read_engagement`, `pages_read_user_content`, `pages_manage_engagement`,
+  `pages_manage_posts`, `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
   `instagram_content_publish`. Advanced access for each needs Meta App Review.
 - **Webhooks:** the same signed endpoint as WhatsApp (`/api/v1/webhooks/meta`, `X-Hub-Signature-256`
   with the app secret), stored in `webhook_inbox` and filed by the worker. `object: "page"` with
