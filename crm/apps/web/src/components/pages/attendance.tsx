@@ -125,7 +125,7 @@ function MyAttendance() {
       setGeoError(null);
       let location: AttendanceEventInput['location'] = null;
       try {
-        location = await currentPosition();
+        location = await currentPosition(20_000, me.data?.settings.geofence ? 0 : 30_000);
       } catch (e) {
         const reason = e instanceof GeoError ? e.reason : 'unavailable';
         setGeoError(t(`geo_${reason}`));
@@ -141,7 +141,10 @@ function MyAttendance() {
             r.tooRough
               ? t('geoTooRough', { accuracy: location.accuracyM ?? 0 })
               : t(kind === 'sign-in' ? 'outsideRangeIn' : 'outsideRangeOut', {
-                  distance: r.distanceM,
+                  distance:
+                    r.distanceM >= 1000
+                      ? t('distanceKm', { km: (r.distanceM / 1000).toFixed(1) })
+                      : t('distanceM', { m: r.distanceM }),
                   radius: fence.radiusM,
                   office,
                 }),

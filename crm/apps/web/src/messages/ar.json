@@ -1952,8 +1952,8 @@
     "tab_leave": "الإجازات",
     "theOffice": "المكتب",
     "geoTooRough": "موقعك غير دقيق بما يكفي (حوالي {accuracy} م). شغّل GPS أو اقترب من نافذة وحاول مرة أخرى.",
-    "outsideRangeIn": "أنت على بعد {distance} م من {office}. يمكنك تسجيل الدخول فقط ضمن {radius} م من {office}.",
-    "outsideRangeOut": "أنت على بعد {distance} م من {office}. يمكنك تسجيل الخروج فقط ضمن {radius} م من {office}.",
+    "outsideRangeIn": "أنت على بعد {distance} من {office}. يمكنك تسجيل الدخول فقط ضمن {radius} م من {office}.",
+    "outsideRangeOut": "أنت على بعد {distance} من {office}. يمكنك تسجيل الخروج فقط ضمن {radius} م من {office}.",
     "rangeRule": "سجّل الدخول والخروج ضمن {radius} م من {office}.",
     "hoursRule": "ساعات العمل من {start} إلى {end}. تسجيل الدخول بعد البداية بأكثر من {grace} دقيقة يُحسب تأخيرًا.",
     "monthTitle": "{month}",
@@ -2019,6 +2019,8 @@
     "setCountFrom": "احتساب التأخير والغياب من",
     "setCountFromHint": "اتركه فارغًا للاحتساب من أول تسجيل دخول في النظام.",
     "setNotify": "إبلاغ الموظفين عند التأخير أو الغياب أو منح إجازة",
-    "setNotifyHelp": "يرونه في صفحة الحضور، وكإشعار في تطبيق الهاتف."
+    "setNotifyHelp": "يرونه في صفحة الحضور، وكإشعار في تطبيق الهاتف.",
+    "distanceM": "{m} م",
+    "distanceKm": "{km} كم"
   }
 }

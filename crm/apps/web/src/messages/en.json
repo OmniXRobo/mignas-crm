@@ -1952,8 +1952,8 @@
     "tab_leave": "Leave",
     "theOffice": "the office",
     "geoTooRough": "Your location is not precise enough (about {accuracy} m). Turn on GPS or move near a window and try again.",
-    "outsideRangeIn": "You are {distance} m from {office}. You can only sign in within {radius} m of {office}.",
-    "outsideRangeOut": "You are {distance} m from {office}. You can only sign out within {radius} m of {office}.",
+    "outsideRangeIn": "You are {distance} from {office}. You can only sign in within {radius} m of {office}.",
+    "outsideRangeOut": "You are {distance} from {office}. You can only sign out within {radius} m of {office}.",
     "rangeRule": "Sign in and out within {radius} m of {office}.",
     "hoursRule": "Working hours {start} to {end}. Signing in more than {grace} min after the start counts as late.",
     "monthTitle": "{month}",
@@ -2019,6 +2019,8 @@
     "setCountFrom": "Count late and absent days from",
     "setCountFromHint": "Leave empty to count from the first sign-in in the CRM.",
     "setNotify": "Tell staff when they are late, absent or given leave",
-    "setNotifyHelp": "They see it on their attendance page and, with the phone app, as a notification."
+    "setNotifyHelp": "They see it on their attendance page and, with the phone app, as a notification.",
+    "distanceM": "{m} m",
+    "distanceKm": "{km} km"
   }
 }
