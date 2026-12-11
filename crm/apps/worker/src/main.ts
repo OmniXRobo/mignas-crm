@@ -22,7 +22,7 @@ import {
   sweepPublish,
 } from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
-import { attendanceHousekeeping } from './jobs/attendance.js';
+import { attendanceHousekeeping, markAbsences, sweepAttendanceNotices } from './jobs/attendance.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
 import { prunePushSent, sweepAppointmentAlerts, sweepPush } from './jobs/push.js';
@@ -167,6 +167,11 @@ await maintenance.upsertJobScheduler(
   { pattern: '7 * * * *', tz: env.SCHEDULE_TIMEZONE },
   { name: 'attendance.housekeeping' },
 );
+await maintenance.upsertJobScheduler(
+  'attendance-absences',
+  { pattern: '*/10 * * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'attendance.absences' },
+);
 await maintenance.upsertJobScheduler('outbox-relay', { every: 2000 }, { name: 'outbox.relay' });
 await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name: 'webhook.sweep' });
 // Media has its own queue so a large download never delays the outbox or webhooks.
@@ -194,6 +199,11 @@ await pushQueue.upsertJobScheduler(
   'appointment-alerts',
   { every: 30_000 },
   { name: 'appointments.alert' },
+);
+await pushQueue.upsertJobScheduler(
+  'attendance-notices',
+  { every: 30_000 },
+  { name: 'attendance.notices' },
 );
 await pushQueue.upsertJobScheduler(
   'push-prune',
@@ -231,6 +241,11 @@ const worker = new Worker(
       case 'attendance.housekeeping': {
         const r = await attendanceHousekeeping(prisma);
         if (r.closed || r.pruned) log.info('attendance housekeeping', r);
+        return r;
+      }
+      case 'attendance.absences': {
+        const r = await markAbsences(prisma);
+        if (r.marked) log.info('attendance absences', r);
         return r;
       }
       case 'outbox.relay': {
@@ -281,6 +296,11 @@ const pushWorker = new Worker(
   async (job) => {
     if (job.name === 'push.prune') return { pruned: await prunePushSent(prisma) };
     if (!push) return { off: true };
+    if (job.name === 'attendance.notices') {
+      const r = await sweepAttendanceNotices(prisma, push);
+      if (r.notices) log.info('attendance notices', r);
+      return r;
+    }
     if (job.name === 'appointments.alert') {
       const a = await sweepAppointmentAlerts(prisma, push);
       if (a.appointments) log.info('appointment alerts sent', { ...a });
