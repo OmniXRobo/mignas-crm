@@ -77,9 +77,12 @@ Approvers get a phone notification when a draft is ready. With the module off ev
 | Sign in / out, share own live location (with consent) | A               | A     | O           | O                           | ✗      |
 | Attendance report, sign-in places, routes, team map   | A               | A     | D           | O (own days only)           | ✗      |
 | Attendance settings, close someone's forgotten shift  | A               | A     | ✗           | ✗                           | ✗      |
+| Monthly late / absent / leave counts, leave list      | A               | A     | D           | O (own row only)            | ✗      |
+| Give or remove leave, office range, working hours     | A               | A     | ✗           | ✗                           | ✗      |
 
 Permissions: `attendance.record`, `attendance.read`, `attendance.manage`. Each look at someone
-else's route is audit-logged. With the module off every route answers 404.
+else's route is audit-logged. With the module off every route answers 404. Office range, leave and
+monthly counts: ADR 0049.
 
 ## HR domain (sealed)
 

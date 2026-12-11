@@ -1,16 +1,19 @@
 'use client';
 
-import type {
-  AttendanceEventInput,
-  AttendancePerson,
-  AttendanceSettingsInput,
-  AttendanceSettingsView,
-  MyAttendanceView,
-  ShiftTrackView,
-  ShiftView,
+import {
+  type AttendanceEventInput,
+  type AttendancePerson,
+  type AttendanceSettingsInput,
+  type AttendanceSettingsView,
+  GEOFENCE_RADIUS_MAX_M,
+  GEOFENCE_RADIUS_MIN_M,
+  geofenceCheck,
+  type MyAttendanceView,
+  type ShiftTrackView,
+  type ShiftView,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogIn, LogOut, MapPin, Route } from 'lucide-react';
+import { Crosshair, LogIn, LogOut, MapPin, Route } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -18,6 +21,7 @@ import { isoToZonedInput, useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { attendanceSource, currentPosition, GeoError, mapLink } from '../attendance/geo';
 import { GeoMap, type MapMarker } from '../attendance/map';
+import { LeavePanel, MonthlyReport, MyNotices } from '../attendance/monthly';
 import { MY_ATTENDANCE_KEY, useMyAttendance } from '../attendance/tracker';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
@@ -31,7 +35,7 @@ import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
 import { Switch } from '../ui/switch';
 
-type Tab = 'me' | 'team' | 'report' | 'settings';
+type Tab = 'me' | 'team' | 'report' | 'monthly' | 'leave' | 'settings';
 
 const SETTINGS_KEY = ['attendance', 'settings'] as const;
 
@@ -65,8 +69,8 @@ export function AttendancePage() {
   const tabs: Tab[] = [
     'me',
     ...(hasTeam ? (['team'] as const) : []),
-    ...(canRead ? (['report'] as const) : []),
-    ...(canManage ? (['settings'] as const) : []),
+    ...(canRead ? (['report', 'monthly'] as const) : []),
+    ...(canManage ? (['leave', 'settings'] as const) : []),
   ];
   const [tab, setTab] = useState<Tab>('me');
 
@@ -97,6 +101,8 @@ export function AttendancePage() {
       {tab === 'me' ? <MyAttendance /> : null}
       {tab === 'team' ? <TeamToday people={people} /> : null}
       {tab === 'report' ? <Report people={people.data ?? []} /> : null}
+      {tab === 'monthly' ? <MonthlyReport people={people.data ?? []} /> : null}
+      {tab === 'leave' ? <LeavePanel people={people.data ?? []} /> : null}
       {tab === 'settings' ? <SettingsForm /> : null}
     </Page>
   );
@@ -119,11 +125,32 @@ function MyAttendance() {
       setGeoError(null);
       let location: AttendanceEventInput['location'] = null;
       try {
-        location = await currentPosition();
+        location = await currentPosition(20_000, me.data?.settings.geofence ? 0 : 30_000);
       } catch (e) {
         const reason = e instanceof GeoError ? e.reason : 'unavailable';
         setGeoError(t(`geo_${reason}`));
         if (me.data?.settings.requireLocation) throw e;
+      }
+      // The office range is checked on the server; this only explains it in the person's language.
+      const fence = me.data?.settings.geofence;
+      if (fence && location) {
+        const r = geofenceCheck(fence.office, fence.radiusM, location);
+        if (!r.inside) {
+          const office = fence.officeName ?? t('theOffice');
+          setGeoError(
+            r.tooRough
+              ? t('geoTooRough', { accuracy: location.accuracyM ?? 0 })
+              : t(kind === 'sign-in' ? 'outsideRangeIn' : 'outsideRangeOut', {
+                  distance:
+                    r.distanceM >= 1000
+                      ? t('distanceKm', { km: (r.distanceM / 1000).toFixed(1) })
+                      : t('distanceM', { m: r.distanceM }),
+                  radius: fence.radiusM,
+                  office,
+                }),
+          );
+          throw new GeoError('unavailable');
+        }
       }
       return api<MyAttendanceView>(`/attendance/${kind}`, {
         method: 'POST',
@@ -217,6 +244,18 @@ function MyAttendance() {
             {s.requireLocation ? t('locationRequired') : t('locationOptional')}
           </span>
         </div>
+        {s.geofence ? (
+          <p className="flex items-center gap-1.5 text-sm text-muted">
+            <MapPin className="size-4 shrink-0" aria-hidden />
+            {t('rangeRule', {
+              radius: s.geofence.radiusM,
+              office: s.geofence.officeName ?? t('theOffice'),
+            })}
+          </p>
+        ) : null}
+        <p className="text-xs text-muted">
+          {t('hoursRule', { start: s.workStart, end: s.workEnd, grace: s.graceMinutes })}
+        </p>
         {geoError ? (
           <p role="alert" className="text-sm text-danger">
             {geoError}
@@ -257,9 +296,12 @@ function MyAttendance() {
         </Card>
       ) : null}
 
-      {map && todayMarkers.length ? (
+      <MyNotices me={me.data} />
+
+      {map && (todayMarkers.length || s.geofence) ? (
         <div className="lg:col-span-2">
           <GeoMap
+            circle={s.geofence ? { ...s.geofence.office, radiusM: s.geofence.radiusM } : null}
             markers={todayMarkers}
             tileUrl={map.tileUrl}
             attribution={map.attribution}
@@ -547,6 +589,11 @@ function ShiftTable({ shifts, showPerson }: { shifts: ShiftView[]; showPerson: b
               <td className="p-2">{dates.day(s.signInAt)}</td>
               <td className="p-2">
                 <Place at={s.signInAt} p={s.signIn} />
+                {s.lateMinutes !== null ? (
+                  <span className="mt-1 block">
+                    <Badge tone="warning">{t('statusLateBy', { minutes: s.lateMinutes })}</Badge>
+                  </span>
+                ) : null}
               </td>
               <td className="p-2">
                 <Place at={s.signOutAt} p={s.signOut} />
@@ -774,7 +821,15 @@ function SettingsForm() {
   const set = <K extends keyof AttendanceSettingsInput>(k: K, v: AttendanceSettingsInput[K]) => {
     setForm((f) => (f ? { ...f, [k]: v } : f));
   };
-  const num = (k: 'trackingIntervalSec' | 'autoSignOutHours' | 'retentionDays', v: string) => {
+  const num = (
+    k:
+      | 'trackingIntervalSec'
+      | 'autoSignOutHours'
+      | 'retentionDays'
+      | 'geofenceRadiusM'
+      | 'graceMinutes',
+    v: string,
+  ) => {
     set(k, Number(v));
   };
   return (
@@ -855,6 +910,8 @@ function SettingsForm() {
             />
           )}
         </Field>
+        <OfficeRange form={form} set={set} num={num} errors={errors} map={current.data.map} />
+        <WorkHours form={form} set={set} num={num} errors={errors} />
         <Field label={t('setTiles')} hint={t('setTilesHint')} error={errors.mapTileUrl}>
           {(p) => (
             <Input
@@ -911,5 +968,272 @@ function Toggle({
       </div>
       <Switch checked={checked} onCheckedChange={onChange} label={label} />
     </div>
+  );
+}
+
+type SetFn = <K extends keyof AttendanceSettingsInput>(k: K, v: AttendanceSettingsInput[K]) => void;
+type NumFn = (k: 'geofenceRadiusM' | 'graceMinutes', v: string) => void;
+
+/** Office range (ADR 0049): where sign-in and sign-out are allowed. Click the map to move it. */
+function OfficeRange({
+  form,
+  set,
+  num,
+  errors,
+  map,
+}: {
+  form: AttendanceSettingsInput;
+  set: SetFn;
+  num: NumFn;
+  errors: Record<string, string>;
+  map: AttendanceSettingsView['map'];
+}) {
+  const t = useTranslations('attendance');
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const coord = (k: 'latitude' | 'longitude', v: string) => {
+    const n = Number(v);
+    if (v.trim() === '' || Number.isNaN(n)) return;
+    set('office', {
+      latitude: form.office?.latitude ?? 0,
+      longitude: form.office?.longitude ?? 0,
+      [k]: n,
+    });
+  };
+  const round = (n: number) => Math.round(n * 1e6) / 1e6;
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-xl border border-line p-4">
+      <legend className="px-1 text-sm font-semibold">{t('rangeTitle')}</legend>
+      <Toggle
+        label={t('setGeofence')}
+        help={t('setGeofenceHelp')}
+        checked={form.geofenceEnabled}
+        onChange={(v) => {
+          set('geofenceEnabled', v);
+        }}
+      />
+      <Field label={t('setOfficeName')} error={errors.officeName}>
+        {(p) => (
+          <Input
+            {...p}
+            maxLength={120}
+            value={form.officeName ?? ''}
+            placeholder={t('theOffice')}
+            onChange={(e) => {
+              set('officeName', e.target.value || null);
+            }}
+            dir="auto"
+          />
+        )}
+      </Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field label={t('setLatitude')} error={errors.office ?? errors['office.latitude']}>
+          {(p) => (
+            <Input
+              {...p}
+              type="number"
+              step="0.000001"
+              min={-90}
+              max={90}
+              value={form.office?.latitude ?? ''}
+              onChange={(e) => {
+                coord('latitude', e.target.value);
+              }}
+              dir="ltr"
+            />
+          )}
+        </Field>
+        <Field label={t('setLongitude')} error={errors['office.longitude']}>
+          {(p) => (
+            <Input
+              {...p}
+              type="number"
+              step="0.000001"
+              min={-180}
+              max={180}
+              value={form.office?.longitude ?? ''}
+              onChange={(e) => {
+                coord('longitude', e.target.value);
+              }}
+              dir="ltr"
+            />
+          )}
+        </Field>
+        <Field label={t('setRadius')} error={errors.geofenceRadiusM}>
+          {(p) => (
+            <Input
+              {...p}
+              type="number"
+              min={GEOFENCE_RADIUS_MIN_M}
+              max={GEOFENCE_RADIUS_MAX_M}
+              value={form.geofenceRadiusM}
+              onChange={(e) => {
+                num('geofenceRadiusM', e.target.value);
+              }}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="secondary"
+          busy={locating}
+          onClick={() => {
+            setLocating(true);
+            setGeoError(null);
+            currentPosition()
+              .then((p) => {
+                set('office', { latitude: round(p.latitude), longitude: round(p.longitude) });
+              })
+              .catch((e: unknown) => {
+                setGeoError(t(`geo_${e instanceof GeoError ? e.reason : 'unavailable'}`));
+              })
+              .finally(() => {
+                setLocating(false);
+              });
+          }}
+        >
+          <Crosshair className="size-4" aria-hidden />
+          {t('useMyLocation')}
+        </Button>
+        <span className="text-xs text-muted">{t('rangeMapHelp')}</span>
+      </div>
+      {geoError ? (
+        <p role="alert" className="text-sm text-danger">
+          {geoError}
+        </p>
+      ) : null}
+      {form.office ? (
+        <GeoMap
+          markers={[]}
+          circle={{ ...form.office, radiusM: form.geofenceRadiusM }}
+          onPick={(p) => {
+            set('office', { latitude: round(p.latitude), longitude: round(p.longitude) });
+          }}
+          tileUrl={map.tileUrl}
+          attribution={map.attribution}
+          label={t('rangeMap')}
+        />
+      ) : (
+        <p className="text-sm text-muted">{t('rangeNoOffice')}</p>
+      )}
+    </fieldset>
+  );
+}
+
+const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** Working hours and days (ADR 0049): who is late, and which days count as absent. */
+function WorkHours({
+  form,
+  set,
+  num,
+  errors,
+}: {
+  form: AttendanceSettingsInput;
+  set: SetFn;
+  num: NumFn;
+  errors: Record<string, string>;
+}) {
+  const t = useTranslations('attendance');
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-xl border border-line p-4">
+      <legend className="px-1 text-sm font-semibold">{t('hoursTitle')}</legend>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field label={t('setWorkStart')} error={errors.workStart}>
+          {(p) => (
+            <Input
+              {...p}
+              type="time"
+              required
+              value={form.workStart}
+              onChange={(e) => {
+                set('workStart', e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <Field label={t('setWorkEnd')} error={errors.workEnd}>
+          {(p) => (
+            <Input
+              {...p}
+              type="time"
+              required
+              value={form.workEnd}
+              onChange={(e) => {
+                set('workEnd', e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <Field label={t('setGrace')} error={errors.graceMinutes}>
+          {(p) => (
+            <Input
+              {...p}
+              type="number"
+              min={0}
+              max={240}
+              value={form.graceMinutes}
+              onChange={(e) => {
+                num('graceMinutes', e.target.value);
+              }}
+            />
+          )}
+        </Field>
+      </div>
+      <p className="-mt-2 text-xs text-muted">{t('setHoursHint')}</p>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium">{t('setWorkDays')}</span>
+        <div className="flex flex-wrap gap-2">
+          {WEEKDAYS.map((d) => {
+            const on = form.workDays.includes(d);
+            return (
+              <label
+                key={d}
+                className={cn(
+                  'flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm',
+                  on && 'bg-surface2 font-medium',
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => {
+                    set(
+                      'workDays',
+                      on ? form.workDays.filter((x) => x !== d) : [...form.workDays, d].sort(),
+                    );
+                  }}
+                />
+                {t(`weekday_${String(d)}`)}
+              </label>
+            );
+          })}
+        </div>
+        {errors.workDays ? <p className="text-sm text-danger">{errors.workDays}</p> : null}
+      </div>
+      <Field label={t('setCountFrom')} hint={t('setCountFromHint')} error={errors.countFrom}>
+        {(p) => (
+          <Input
+            {...p}
+            type="date"
+            className="w-fit"
+            value={form.countFrom ?? ''}
+            onChange={(e) => {
+              set('countFrom', e.target.value || null);
+            }}
+          />
+        )}
+      </Field>
+      <Toggle
+        label={t('setNotify')}
+        help={t('setNotifyHelp')}
+        checked={form.notifyStaff}
+        onChange={(v) => {
+          set('notifyStaff', v);
+        }}
+      />
+    </fieldset>
   );
 }

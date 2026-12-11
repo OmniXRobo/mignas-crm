@@ -33,8 +33,11 @@ export function failureOf(err: GeolocationPositionError): GeoFailure {
   return 'unavailable';
 }
 
-/** The device's current position, asking for permission the first time. */
-export function currentPosition(timeoutMs = 20_000): Promise<GeoPoint> {
+/**
+ * The device's current position, asking for permission the first time. `maxAgeMs` 0 asks for a
+ * fresh fix (sign-in and sign-out, where the office range needs where the person is now).
+ */
+export function currentPosition(timeoutMs = 20_000, maxAgeMs = 30_000): Promise<GeoPoint> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       reject(new GeoError('unsupported'));
@@ -47,7 +50,7 @@ export function currentPosition(timeoutMs = 20_000): Promise<GeoPoint> {
       (err) => {
         reject(new GeoError(failureOf(err)));
       },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30_000 },
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: maxAgeMs },
     );
   });
 }

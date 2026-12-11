@@ -112,6 +112,8 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M20 | TikTok and Snapchat                                      | ⏸      | Need partner approval from TikTok / Snap (docs/integrations)           |
 | M21 | Attendance: sign in and out with location                | ✅     | ADR 0048; /attendance, module `attendance`                             |
 | M22 | Live location of salesmen while signed in                | 🟡     | ADR 0048; with consent, while the CRM or app is open; no background    |
+| M23 | Sign in and out only within the office range             | ✅     | ADR 0049; Attendance → Settings → Office range                         |
+| M24 | Monthly late, leave and absent counts, staff told        | ✅     | ADR 0049; Attendance → Monthly and Leave; page and phone notices       |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

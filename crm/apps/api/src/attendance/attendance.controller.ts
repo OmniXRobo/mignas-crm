@@ -1,4 +1,14 @@
-import { Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   attendanceEventSchema,
@@ -6,6 +16,11 @@ import {
   type AttendancePerson,
   attendanceSettingsSchema,
   type AttendanceSettingsView,
+  leaveCreateSchema,
+  leaveListQuerySchema,
+  type LeaveView,
+  monthlyQuerySchema,
+  type MonthlyRow,
   type MyAttendanceView,
   shiftCloseSchema,
   type ShiftTrackView,
@@ -122,5 +137,51 @@ export class AttendanceController {
     @ZodBody(shiftCloseSchema) body: z.output<typeof shiftCloseSchema>,
   ): Promise<ShiftView> {
     return this.attendance.close(actor, id, body.note ?? null);
+  }
+
+  /** The person marks their late, absent and leave notices as seen (ADR 0049). */
+  @Can('attendance.record')
+  @Put('notices/read')
+  readNotices(@Staff() actor: StaffActor): Promise<MyAttendanceView> {
+    return this.attendance.readNotices(actor);
+  }
+
+  /** Late, present, leave and absent days per person for a month (ADR 0049). */
+  @Can('attendance.read')
+  @Get('monthly')
+  monthly(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(monthlyQuerySchema)) q: z.output<typeof monthlyQuerySchema>,
+  ): Promise<MonthlyRow[]> {
+    return this.attendance.monthly(actor, q);
+  }
+
+  @Can('attendance.read')
+  @Get('leave')
+  leaves(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(leaveListQuerySchema)) q: z.output<typeof leaveListQuerySchema>,
+  ): Promise<LeaveView[]> {
+    return this.attendance.leaves(actor, q);
+  }
+
+  @Can('attendance.manage')
+  @Post('leave')
+  @ApiZodBody(leaveCreateSchema)
+  addLeave(
+    @Staff() actor: StaffActor,
+    @ZodBody(leaveCreateSchema) body: z.output<typeof leaveCreateSchema>,
+  ): Promise<LeaveView[]> {
+    return this.attendance.addLeave(actor, body);
+  }
+
+  @Can('attendance.manage')
+  @Delete('leave/:id')
+  @HttpCode(204)
+  deleteLeave(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    return this.attendance.deleteLeave(actor, id);
   }
 }
