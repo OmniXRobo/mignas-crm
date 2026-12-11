@@ -36,6 +36,31 @@ export function project(lat: number, lng: number, zoom: number): [number, number
   return [((lng + 180) / 360) * size, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size];
 }
 
+/** Pixels of the whole world at `zoom` → degrees (inverse of `project`). */
+export function unproject(
+  x: number,
+  y: number,
+  zoom: number,
+): { latitude: number; longitude: number } {
+  const size = TILE * 2 ** zoom;
+  const lng = (x / size) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / size;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { latitude: lat, longitude: lng };
+}
+
+/** Metres covered by one pixel at a latitude and zoom (Web Mercator). */
+export function metresPerPixel(lat: number, zoom: number): number {
+  return (40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (TILE * 2 ** zoom);
+}
+
+/** An area on the map: the office range (ADR 0049). */
+export interface MapCircle {
+  latitude: number;
+  longitude: number;
+  radiusM: number;
+}
+
 /** The closest zoom that shows every point in a box of w × h pixels. */
 export function fitZoom(points: readonly GeoView[], w: number, h: number): number {
   if (points.length < 2) return 15;
@@ -79,9 +104,15 @@ export function GeoMap({
   attribution,
   label,
   className,
+  circle,
+  onPick,
 }: {
   markers: readonly MapMarker[];
   route?: readonly GeoView[];
+  /** A circle to draw, such as the office range; the map fits it in view. */
+  circle?: MapCircle | null;
+  /** Called with the place clicked or tapped (not dragged), to choose a point. */
+  onPick?: (p: { latitude: number; longitude: number }) => void;
   tileUrl: string;
   attribution: string;
   label: string;
@@ -90,10 +121,27 @@ export function GeoMap({
   const t = useTranslations('attendance');
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
-  const all = useMemo<GeoView[]>(
-    () => [...markers.map((m) => ({ ...m, accuracyM: null })), ...route],
-    [markers, route],
-  );
+  const all = useMemo<GeoView[]>(() => {
+    const pts: GeoView[] = [...markers.map((m) => ({ ...m, accuracyM: null })), ...route];
+    if (circle) {
+      // The circle's north, south, east and west edges, so fitting shows all of it.
+      const dLat = circle.radiusM / 111_320;
+      const dLng = dLat / Math.max(0.01, Math.cos((circle.latitude * Math.PI) / 180));
+      for (const [a, b] of [
+        [dLat, 0],
+        [-dLat, 0],
+        [0, dLng],
+        [0, -dLng],
+      ] as const)
+        pts.push({
+          latitude: circle.latitude + a,
+          longitude: circle.longitude + b,
+          accuracyM: null,
+        });
+    }
+    return pts;
+  }, [markers, route, circle]);
+  const moved = useRef(false);
   const [view, setView] = useState<{ zoom: number; centre: [number, number] } | null>(null);
   const drag = useRef<{ x: number; y: number; centre: [number, number] } | null>(null);
 
@@ -130,16 +178,24 @@ export function GeoMap({
     if (!view || (e.target as HTMLElement).closest('button')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, centre: view.centre };
+    moved.current = false;
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 4) moved.current = true;
     setView((v) =>
       v ? { ...v, centre: [d.centre[0] - (e.clientX - d.x), d.centre[1] - (e.clientY - d.y)] } : v,
     );
   };
-  const onUp = () => {
+  const onUp = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
     drag.current = null;
+    if (!d || moved.current || !onPick || !view || !box.current) return;
+    const r = box.current.getBoundingClientRect();
+    const x = view.centre[0] - size.w / 2 + (e.clientX - r.left);
+    const y = view.centre[1] - size.h / 2 + (e.clientY - r.top);
+    onPick(unproject(x, y, view.zoom));
   };
 
   let content = null;
@@ -187,6 +243,27 @@ export function GeoMap({
           />
         ))}
         <svg className="pointer-events-none absolute inset-0" width={size.w} height={size.h}>
+          {circle
+            ? (() => {
+                const [cx, cy] = screen(circle);
+                const r = circle.radiusM / metresPerPixel(circle.latitude, zoom);
+                return (
+                  <g>
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill="var(--fd-primary, #008069)"
+                      fillOpacity={0.12}
+                      stroke="var(--fd-primary, #008069)"
+                      strokeWidth={2}
+                      strokeDasharray="6 4"
+                    />
+                    <circle cx={cx} cy={cy} r={4} fill="var(--fd-primary, #008069)" stroke="#fff" />
+                  </g>
+                );
+              })()
+            : null}
           {route.length > 1 ? (
             <polyline
               points={line}
@@ -245,7 +322,7 @@ export function GeoMap({
       onPointerCancel={onUp}
       className={cn(
         'relative h-80 w-full touch-none overflow-hidden rounded-xl border border-line bg-surface2',
-        drag.current ? 'cursor-grabbing' : 'cursor-grab',
+        drag.current ? 'cursor-grabbing' : onPick ? 'cursor-crosshair' : 'cursor-grab',
         className,
       )}
     >
