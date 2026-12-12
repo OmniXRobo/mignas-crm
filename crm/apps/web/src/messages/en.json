@@ -1805,7 +1805,7 @@
     "cancel": "Cancel",
     "pageAndInstagram": "The Page and its Instagram account are connected.",
     "pageOnly": "The Page is connected. No Instagram account is linked to it.",
-    "connectPageHelp": "Use a Page access token from a System User in your Meta app (Business Settings), with messaging, comments and publishing permissions. It is stored encrypted.",
+    "connectPageHelp": "Paste the Page access token of this Page (it starts with EAA). A System User or User token is not enough: in Graph API Explorer choose the Page under \"User or Page\", or call GET /me/accounts with your System User token and copy this Page's access_token. Use Check connection to test each Meta call before connecting. The token is stored encrypted.",
     "pageId": "Page id",
     "pageToken": "Page access token",
     "pageTokenHint": "Stored encrypted; never shown again.",
@@ -1851,7 +1851,34 @@
     "hashtags": "Hashtags to use",
     "prepareHours": "Preparation time (hours)",
     "prepareHoursHint": "Plans are drafted this long before they go out, to leave time for approval.",
-    "aiSaved": "Saved"
+    "aiSaved": "Saved",
+    "check": {
+      "run": "Check connection",
+      "ok": "All required Meta calls work.",
+      "failed": "The Page cannot be connected with this token.",
+      "meta": "Graph {version} · token type {type} · expires {expires}",
+      "unknown": "unknown",
+      "result": {
+        "passed": "Passed",
+        "failed": "Failed",
+        "warning": "Warning",
+        "skipped": "Skipped"
+      },
+      "step": {
+        "me": "Token owner (/me)",
+        "token": "Token type, expiry and permissions",
+        "page": "Page and Instagram",
+        "subscribe": "Webhook subscription",
+        "conversations": "Page conversations",
+        "posts": "Page posts",
+        "comments": "Post comments"
+      },
+      "httpCode": "HTTP {status}, code {code}, subcode {subcode}:",
+      "trace": "(Meta trace id {id})",
+      "missingScopes": "Missing permissions: {scopes}",
+      "connectedWithWarnings": "The Page is connected, but some features will not work until the token gets the missing permissions:",
+      "close": "Close"
+    }
   },
   "attendance": {
     "title": "Attendance",

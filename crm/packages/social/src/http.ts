@@ -1,3 +1,11 @@
+/** Meta's error fields (Graph API "Handling Errors"): code, error_subcode, type, fbtrace_id. */
+export interface MetaErrorInfo {
+  code: number | null;
+  subcode: number | null;
+  type: string | null;
+  fbtraceId: string | null;
+}
+
 /** A platform said no, or could not be reached. The message is safe to show to staff. */
 export class SocialApiError extends Error {
   constructor(
@@ -5,6 +13,8 @@ export class SocialApiError extends Error {
     readonly status = 0,
     /** The token no longer works: the account must be connected again. */
     readonly authExpired = false,
+    /** Meta's code and subcode when Meta answered with an error. */
+    readonly meta: MetaErrorInfo | null = null,
   ) {
     super(message);
   }
@@ -35,6 +45,72 @@ export function errorText(body: unknown): string {
     if (typeof first.detail === 'string') return first.detail;
   }
   return '';
+}
+
+/**
+ * What a Meta error code means for the person connecting a Page, from Meta's Graph API error
+ * reference (Handling Errors, Access Token errors). Null when there is nothing to add.
+ */
+export function metaHint(code: number | null, subcode: number | null): string | null {
+  if (code === null) return null;
+  if (code === 190) {
+    if (subcode === 463) return 'The access token has expired. Create a new Page access token.';
+    if (subcode === 460)
+      return 'The token stopped working because the password of the person who made it changed.';
+    if (subcode === 458 || subcode === 459)
+      return 'The person who made the token removed the app or must log in to Facebook again.';
+    if (subcode === 464) return 'The Facebook user behind the token is not confirmed.';
+    if (subcode === 467) return 'The access token is no longer valid. Create a new one.';
+    return 'The access token is not valid: check it was copied whole, or create a new one.';
+  }
+  if (code === 210)
+    return 'This call needs a Page access token. The token pasted is a User or System User token: get the Page access token for this Page instead.';
+  if (code === 10 || (code >= 200 && code <= 299))
+    return 'The token is missing a permission for this call, the app has no Advanced Access for it, or the person who made the token has no task on this Page that allows it.';
+  if (code === 3) return 'The Meta app is not allowed this capability.';
+  if (code === 100)
+    return 'Meta does not accept a parameter: check the Page id, or that the token can see this Page.';
+  if (code === 803) return 'The Page or object id does not exist, or the token cannot see it.';
+  if (code === 368) return 'Meta has temporarily blocked this action for policy reasons.';
+  if (code === 4 || code === 17 || code === 32 || code === 613 || code === 80001)
+    return 'Meta rate limit reached. Wait a while and try again.';
+  if (code === 2 || code === 1) return 'A temporary problem at Meta. Try again shortly.';
+  return null;
+}
+
+/** Fields Meta puts in its error body, or nulls. */
+export function metaErrorInfo(body: unknown): MetaErrorInfo | null {
+  if (!body || typeof body !== 'object') return null;
+  const err = (body as { error?: unknown }).error;
+  if (!err || typeof err !== 'object') return null;
+  const e = err as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  const info = {
+    code: num(e.code),
+    subcode: num(e.error_subcode),
+    type: str(e.type),
+    fbtraceId: str(e.fbtrace_id),
+  };
+  return info.code === null && info.subcode === null && info.type === null ? null : info;
+}
+
+/**
+ * Removes access tokens from text that may be shown or stored: the Bearer value of the call and
+ * any token-looking query parameter. Tokens are never logged or returned to the browser.
+ */
+export function redactSecrets(text: string, secrets: string[] = []): string {
+  let out = text;
+  for (const s of secrets) if (s.length >= 8) out = out.split(s).join('[token]');
+  return out
+    .replace(/((?:access_token|input_token|client_secret|refresh_token)=)[^&\s"']+/gi, '$1[token]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, '$1[token]');
+}
+
+function bearerOf(headers: Record<string, string>): string[] {
+  const v = headers.Authorization ?? headers.authorization;
+  const m = v ? /^Bearer\s+(.+)$/i.exec(v) : null;
+  return m?.[1] ? [m[1]] : [];
 }
 
 export interface Call {
@@ -78,7 +154,9 @@ export async function call<T>(
       signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT),
     });
   } catch (e) {
-    throw new SocialApiError(`Could not reach ${who}: ${String(e)}`);
+    throw new SocialApiError(
+      redactSecrets(`Could not reach ${who}: ${String(e)}`, bearerOf(headers)),
+    );
   }
   const text = await res.text();
   let parsed: unknown = null;
@@ -90,15 +168,22 @@ export async function call<T>(
     }
   }
   if (!res.ok) {
-    const reason = errorText(parsed) || (typeof parsed === 'string' ? parsed.slice(0, 200) : '');
-    const metaCode =
-      parsed && typeof parsed === 'object'
-        ? (parsed as { error?: { code?: unknown } }).error?.code
-        : undefined;
+    const reason = redactSecrets(
+      errorText(parsed) || (typeof parsed === 'string' ? parsed.slice(0, 200) : ''),
+      bearerOf(headers),
+    );
+    const meta = metaErrorInfo(parsed);
+    const code = meta?.code ?? null;
+    const hint = metaHint(code, meta?.subcode ?? null);
+    const tag =
+      code !== null
+        ? ` (code ${String(code)}${meta?.subcode ? `, subcode ${String(meta.subcode)}` : ''})`
+        : '';
     throw new SocialApiError(
-      `${who} answered ${String(res.status)}${reason ? `: ${reason.slice(0, 300)}` : ''}`,
+      `${who} answered ${String(res.status)}${tag}${reason ? `: ${reason.slice(0, 300)}` : ''}${hint ? ` ${hint}` : ''}`,
       res.status,
-      res.status === 401 || metaCode === 190,
+      res.status === 401 || code === 190,
+      meta,
     );
   }
   return { data: parsed as T, headers: res.headers, status: res.status };

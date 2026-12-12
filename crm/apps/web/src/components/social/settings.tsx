@@ -1,15 +1,17 @@
 'use client';
 
 import {
+  type MetaCheckView,
   SOCIAL_PLATFORM_INFO,
   SOCIAL_PLATFORMS,
   type SocialAccountView,
   type SocialAiSettingsView,
+  type SocialMetaConnectView,
   type SocialPlatform,
   type SocialSetupView,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2Off, LogIn, Plus, Sparkles } from 'lucide-react';
+import { Copy, KeyRound, Link2Off, LogIn, Plus, ShieldCheck, Sparkles } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -215,6 +217,10 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
       void qc.invalidateQueries({ queryKey: KEY });
     },
   });
+  const check = useMutation({
+    mutationFn: () =>
+      api<MetaCheckView>(`/social/setup/accounts/${account.id}/check`, { method: 'POST' }),
+  });
   const disconnect = useMutation({
     mutationFn: () => api(`/social/setup/accounts/${account.id}`, { method: 'DELETE' }),
     onSuccess: () => {
@@ -242,6 +248,19 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
               }}
               label={t('enabled')}
             />
+            {account.platform === 'facebook' && account.enabled ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                busy={check.isPending}
+                onClick={() => {
+                  check.mutate();
+                }}
+              >
+                <ShieldCheck className="size-4" aria-hidden />
+                {t('check.run')}
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -261,6 +280,8 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
         </p>
       ) : null}
       {account.lastError ? <p className="text-xs text-danger">{account.lastError}</p> : null}
+      {check.data ? <MetaCheckReport report={check.data} /> : null}
+      {check.error ? <ProblemNote error={check.error} /> : null}
       {leaving ? (
         <Dialog
           open
@@ -302,19 +323,29 @@ function MetaDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const [pageId, setPageId] = useState('');
   const [token, setToken] = useState('');
-  const connect = useMutation({
+  const [connected, setConnected] = useState<MetaCheckView | null>(null);
+  const check = useMutation({
     mutationFn: () =>
-      api<SocialAccountView[]>('/social/setup/meta', {
+      api<MetaCheckView>('/social/setup/meta/check', {
         method: 'POST',
         body: { pageId, accessToken: token },
       }),
-    onSuccess: (rows) => {
+  });
+  const connect = useMutation({
+    mutationFn: () =>
+      api<SocialMetaConnectView>('/social/setup/meta', {
+        method: 'POST',
+        body: { pageId, accessToken: token },
+      }),
+    onSuccess: ({ accounts, check: report }) => {
       toast(
-        rows.some((r) => r.platform === 'instagram') ? t('pageAndInstagram') : t('pageOnly'),
+        accounts.some((r) => r.platform === 'instagram') ? t('pageAndInstagram') : t('pageOnly'),
         'success',
       );
       void qc.invalidateQueries({ queryKey: KEY });
-      onClose();
+      // Connected, but some features will not work: keep the dialog open on the report.
+      if (report.steps.some((st) => st.result === 'warning')) setConnected(report);
+      else onClose();
     },
   });
   return (
@@ -370,16 +401,102 @@ function MetaDialog({ onClose }: { onClose: () => void }) {
         !(connect.error instanceof ApiError && connect.error.problem.errors?.length) ? (
           <ProblemNote error={connect.error} />
         ) : null}
-        <div className="flex justify-end gap-2">
+        {connected ? (
+          <>
+            <p role="status" className="text-sm text-warning">
+              {t('check.connectedWithWarnings')}
+            </p>
+            <MetaCheckReport report={connected} />
+          </>
+        ) : check.data ? (
+          <MetaCheckReport report={check.data} />
+        ) : null}
+        {check.error ? <ProblemNote error={check.error} /> : null}
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
-            {t('cancel')}
+            {connected ? t('check.close') : t('cancel')}
           </Button>
-          <Button type="submit" busy={connect.isPending}>
+          <Button
+            variant="secondary"
+            busy={check.isPending}
+            disabled={!pageId || !token || Boolean(connected)}
+            onClick={() => {
+              check.mutate();
+            }}
+          >
+            <ShieldCheck className="size-4" aria-hidden />
+            {t('check.run')}
+          </Button>
+          <Button type="submit" busy={connect.isPending} disabled={Boolean(connected)}>
             {t('connect')}
           </Button>
         </div>
       </form>
     </Dialog>
+  );
+}
+
+const RESULT_TONE = {
+  passed: 'success',
+  failed: 'danger',
+  warning: 'warning',
+  skipped: 'neutral',
+} as const;
+
+/** The Page token check, one line per Meta call (never shows the token). */
+function MetaCheckReport({ report }: { report: MetaCheckView }) {
+  const t = useTranslations('socialSettings.check');
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-surface2 p-3 text-xs"
+    >
+      <p className="text-sm font-medium">
+        {report.ok ? t('ok') : t('failed')}
+        <span className="ms-2 font-normal text-muted" dir="ltr">
+          {t('meta', {
+            version: report.graphVersion,
+            type: report.tokenType ?? t('unknown'),
+            expires: report.expiresAt ?? t('unknown'),
+          })}
+        </span>
+      </p>
+      <ul className="flex flex-col gap-2">
+        {report.steps.map((st) => (
+          <li key={st.id} className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={RESULT_TONE[st.result]}>{t(`result.${st.result}`)}</Badge>
+              <span className="font-medium">{t(`step.${st.id}`)}</span>
+              <code className="truncate text-muted" dir="ltr">
+                {st.request}
+              </code>
+            </div>
+            <p className="text-muted" dir="auto">
+              {st.status ? (
+                <span dir="ltr">
+                  {t('httpCode', {
+                    status: st.status,
+                    code: st.code ?? '-',
+                    subcode: st.subcode ?? '-',
+                  })}{' '}
+                </span>
+              ) : null}
+              {st.message}
+              {st.fbtraceId ? (
+                <span className="ms-1" dir="ltr">
+                  {t('trace', { id: st.fbtraceId })}
+                </span>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {report.missingScopes.length ? (
+        <p className="text-warning" dir="ltr">
+          {t('missingScopes', { scopes: report.missingScopes.join(', ') })}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

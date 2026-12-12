@@ -5,27 +5,30 @@ import {
   aiView,
   appSecretContext,
   authorizeUrl,
+  checkMetaPageToken,
+  decryptCredentials,
   encryptCredentials,
   exchangeCode,
-  findMetaPage,
   findOAuthAccounts,
   isOAuthPlatform,
   loadAiSettings,
   loadOAuthApp,
   type OAuthPlatform,
   OAUTH,
+  metaCheckReason,
   pkcePair,
   SocialApiError,
   type StoredAiSettings,
-  subscribeMetaPage,
 } from '@flydesk/social';
 import {
+  type MetaCheckView,
   OAUTH_PLATFORMS,
   scopeFilter,
   type SocialAccountView,
   type socialAiSettingsSchema,
   type SocialAiSettingsView,
   type socialMetaConnectSchema,
+  type SocialMetaConnectView,
   type socialOAuthAppSchema,
   type SocialSetupView,
 } from '@flydesk/shared';
@@ -115,26 +118,87 @@ export class SocialSetupService {
     };
   }
 
-  /** Facebook Page (and its Instagram account) with a Page access token from the Meta app. */
+  private get graph() {
+    const deps = this.social.deps;
+    return { base: deps.graphBase, version: deps.graphVersion };
+  }
+
+  /**
+   * Checks a Page token call by call (`GET /me`, `debug_token`, the Page, conversations, posts,
+   * comments) without saving or subscribing anything. The token is used exactly as submitted
+   * (trimmed) and never returned or logged.
+   */
+  async checkMeta(
+    actor: StaffActor,
+    input: z.output<typeof socialMetaConnectSchema>,
+  ): Promise<MetaCheckView> {
+    this.manager(actor);
+    const { report } = await checkMetaPageToken(fetch, this.graph, input.pageId, input.accessToken);
+    return report;
+  }
+
+  /** The same check with the saved token of a connected Facebook Page. */
+  async checkAccount(actor: StaffActor, id: string): Promise<MetaCheckView> {
+    this.manager(actor);
+    const row = await this.own(actor, id);
+    if (row.platform !== 'facebook' || !row.credentialsEnc)
+      throw Problem.validation([
+        { path: 'id', message: 'Only a connected Facebook Page can be checked here.' },
+      ]);
+    const creds = decryptCredentials(this.crypto.keyring, row.credentialsEnc);
+    const { report } = await checkMetaPageToken(
+      fetch,
+      this.graph,
+      row.externalId,
+      creds.accessToken,
+    );
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorId: actor.userId,
+      action: 'social_account.checked',
+      entityType: 'social_account',
+      entityId: row.id,
+      metadata: {
+        ok: report.ok,
+        tokenType: report.tokenType,
+        failed: report.steps.filter((st) => st.result !== 'passed').map((st) => st.id),
+      },
+    });
+    return report;
+  }
+
+  /**
+   * Facebook Page (and its Instagram account) with a Page access token. The exact token submitted
+   * (trimmed) is checked, used and stored; it is never swapped for a System User, User or App
+   * token. Blocking failures (not this Page's token, wrong type, expired, Page unreadable,
+   * webhook subscription refused) stop the connection with the failing call named.
+   */
   async connectMeta(
     actor: StaffActor,
     input: z.output<typeof socialMetaConnectSchema>,
-  ): Promise<SocialAccountView[]> {
+  ): Promise<SocialMetaConnectView> {
     this.manager(actor);
-    const deps = this.social.deps;
-    const graph = { base: deps.graphBase, version: deps.graphVersion };
-    let page;
+    const withLeads = Boolean(
+      await this.prisma.db.leadPage.findFirst({
+        where: { organizationId: actor.organizationId, pageId: input.pageId, enabled: true },
+      }),
+    );
+    let check;
     try {
-      page = await findMetaPage(fetch, graph, input.pageId, input.accessToken);
-      const withLeads = Boolean(
-        await this.prisma.db.leadPage.findFirst({
-          where: { organizationId: actor.organizationId, pageId: page.externalId, enabled: true },
-        }),
-      );
-      await subscribeMetaPage(fetch, graph, page.externalId, input.accessToken, withLeads);
+      check = await checkMetaPageToken(fetch, this.graph, input.pageId, input.accessToken, {
+        subscribe: { withLeads },
+      });
     } catch (e) {
       throw Problem.validation([{ path: 'accessToken', message: this.reason(e) }]);
     }
+    const page = check.page;
+    if (!check.report.ok || !page)
+      throw Problem.validation([
+        {
+          path: 'accessToken',
+          message: metaCheckReason(check.report) || 'The token check failed.',
+        },
+      ]);
     const org = actor.organizationId;
     const credentialsEnc = encryptCredentials(this.crypto.keyring, {
       accessToken: input.accessToken,
@@ -213,11 +277,13 @@ export class SocialSetupService {
           platform: 'facebook',
           pageId: page.externalId,
           instagram: page.instagram?.externalId ?? null,
+          tokenType: check.report.tokenType,
+          warnings: check.report.steps.filter((st) => st.result === 'warning').map((st) => st.id),
         },
       });
       return out;
     });
-    return rows.map(accountView);
+    return { accounts: rows.map(accountView), check: check.report };
   }
 
   async saveApp(actor: StaffActor, input: z.output<typeof socialOAuthAppSchema>): Promise<void> {

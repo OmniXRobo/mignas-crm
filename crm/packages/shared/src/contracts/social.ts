@@ -126,8 +126,66 @@ export const socialMetaConnectSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{5,25}$/, 'Enter the Page id (digits only).'),
-  accessToken: z.string().trim().min(20, 'Paste the Page access token.').max(1000),
+  /** Trimmed only: the CRM uses exactly this token and never swaps it for another one. */
+  accessToken: z
+    .string()
+    .trim()
+    .min(20, 'Paste the Page access token.')
+    .max(1000)
+    .refine((t) => !/\s/.test(t), {
+      message:
+        'The token has a space or line break inside it. Paste only the token itself, without "Bearer" or other text.',
+    }),
 });
+
+/** The Meta calls the Page token check makes, one result each (`POST /social/setup/meta/check`). */
+export const META_CHECK_STEPS = [
+  'me',
+  'token',
+  'page',
+  'subscribe',
+  'conversations',
+  'posts',
+  'comments',
+] as const;
+export type MetaCheckStepId = (typeof META_CHECK_STEPS)[number];
+
+export interface MetaCheckStep {
+  id: MetaCheckStepId;
+  /** The call made, without any token, e.g. `GET /me?fields=id,name`. */
+  request: string;
+  /** passed; failed (blocks connecting); warning (connects, but this feature will not work); skipped. */
+  result: 'passed' | 'failed' | 'warning' | 'skipped';
+  /** HTTP status and Meta's error code and subcode when Meta said no. */
+  status: number | null;
+  code: number | null;
+  subcode: number | null;
+  fbtraceId: string | null;
+  /** What happened, safe to show: never contains the token. */
+  message: string;
+}
+
+export interface MetaCheckView {
+  ok: boolean;
+  graphVersion: string;
+  pageId: string;
+  /** From `GET /me` and `debug_token`: PAGE, USER, SYSTEM_USER, APP, or null when unknown. */
+  tokenType: string | null;
+  /** `GET /me` id and name: a Page token answers with the Page itself. */
+  tokenSubject: { id: string; name: string } | null;
+  /** ISO time, 'never', or null when Meta did not say. */
+  expiresAt: string | null;
+  dataAccessExpiresAt: string | null;
+  scopes: string[] | null;
+  missingScopes: string[];
+  steps: MetaCheckStep[];
+}
+
+/** `POST /social/setup/meta`: the accounts saved and the check that let them in. */
+export interface SocialMetaConnectView {
+  accounts: SocialAccountView[];
+  check: MetaCheckView;
+}
 
 export const socialOAuthAppSchema = z.object({
   platform: z.enum(['linkedin', 'x', 'youtube']),
