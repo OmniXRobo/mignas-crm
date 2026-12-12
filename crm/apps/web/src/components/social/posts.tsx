@@ -12,17 +12,20 @@ import {
   CalendarRange,
   Check,
   ExternalLink,
+  ImageOff,
+  ImageUp,
   Pencil,
   Plus,
   RefreshCw,
+  Send,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-import { ApiError, api } from '@/lib/api';
+import { useRef, useState } from 'react';
+import { ApiError, api, upload } from '@/lib/api';
 import { isoToZonedInput, useDates, zonedInputToIso } from '@/lib/format';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
@@ -56,6 +59,16 @@ const EDITABLE: ReadonlySet<SocialPostStatus> = new Set([
   'draft_failed',
   'rejected',
 ]);
+
+/** Photo formats people may upload for a post (the server checks the content too). */
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp';
+
+function photoForm(file: File, version: number): FormData {
+  const form = new FormData();
+  form.set('version', String(version));
+  form.set('file', file);
+  return form;
+}
 
 function fieldError(error: unknown, path: string): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
@@ -94,7 +107,7 @@ export function SocialPostsPage() {
       }
     >
       <p className="-mt-3 text-sm text-muted">{t('help')}</p>
-      {data && (!data.aiReady.text || !data.aiReady.image) ? (
+      {data && !data.aiReady.text ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-warning">
           <p className="text-sm">{t('aiNotReady')}</p>
           <Link href="/settings/social" className="text-sm font-medium text-link">
@@ -149,6 +162,7 @@ export function SocialPostsPage() {
       {creating && data ? (
         <NewPostDialog
           accounts={data.accounts}
+          aiPhotos={data.aiReady.image}
           onClose={() => {
             setCreating(false);
           }}
@@ -208,7 +222,46 @@ function PostCard({ post, can }: { post: SocialPostView; can: SocialPostsView['c
     mutationFn: () => api(`/social/posts/${post.id}`, { method: 'DELETE' }),
     onSuccess: refresh,
   });
-  const error = save.error ?? approve.error ?? again.error ?? remove.error;
+  const submit = useMutation({
+    mutationFn: () =>
+      api(`/social/posts/${post.id}`, {
+        method: 'PATCH',
+        body: {
+          version: post.version,
+          submit: true,
+          captions: Object.entries(captions).map(([targetId, caption]) => ({ targetId, caption })),
+        },
+      }),
+    onSuccess: () => {
+      setCaptions({});
+      toast(t('submitted'), 'success');
+      refresh();
+    },
+  });
+  const fileInput = useRef<HTMLInputElement>(null);
+  const photo = useMutation({
+    mutationFn: (file: File) =>
+      upload<SocialPostView>(`/social/posts/${post.id}/photo`, photoForm(file, post.version)),
+    onSuccess: () => {
+      toast(t('photoSaved'), 'success');
+      refresh();
+    },
+  });
+  const unphoto = useMutation({
+    mutationFn: () =>
+      api(`/social/posts/${post.id}/photo?version=${String(post.version)}`, { method: 'DELETE' }),
+    onSuccess: refresh,
+  });
+  const photoEditable = can.create && (editable || post.status === 'generating');
+  const hasPhoto = post.targets.some((tg) => tg.hasImage);
+  const error =
+    save.error ??
+    approve.error ??
+    again.error ??
+    remove.error ??
+    submit.error ??
+    photo.error ??
+    unphoto.error;
 
   return (
     <Card className="flex flex-col gap-3">
@@ -234,7 +287,17 @@ function PostCard({ post, can }: { post: SocialPostView; can: SocialPostsView['c
         </p>
       ) : null}
       {post.error && (post.status === 'draft_failed' || post.status === 'generating') ? (
-        <p className="text-sm text-danger">{post.error}</p>
+        <p className="text-sm text-danger" role="alert">
+          {post.error}
+        </p>
+      ) : null}
+      {post.error && post.status === 'awaiting_approval' ? (
+        <p className="rounded-md border border-warning px-3 py-2 text-sm" role="status">
+          {post.error}
+        </p>
+      ) : null}
+      {post.status === 'draft_failed' && can.create && !post.error?.includes('draft is kept') ? (
+        <p className="text-sm text-muted">{t('finishByHand')}</p>
       ) : null}
       {post.rejectReason ? (
         <p className="text-sm text-muted">
@@ -258,6 +321,46 @@ function PostCard({ post, can }: { post: SocialPostView; can: SocialPostsView['c
       ) : null}
       {error ? <ProblemNote error={error} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
+        {photoEditable ? (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={PHOTO_ACCEPT}
+              className="sr-only"
+              aria-label={t('uploadPhoto')}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) photo.mutate(f);
+              }}
+            />
+            <Button
+              variant="ghost"
+              busy={photo.isPending}
+              disabled={dirty}
+              onClick={() => {
+                fileInput.current?.click();
+              }}
+            >
+              <ImageUp className="size-4" aria-hidden />
+              {hasPhoto ? t('replacePhoto') : t('uploadPhoto')}
+            </Button>
+            {hasPhoto ? (
+              <Button
+                variant="ghost"
+                busy={unphoto.isPending}
+                disabled={dirty}
+                onClick={() => {
+                  unphoto.mutate();
+                }}
+              >
+                <ImageOff className="size-4" aria-hidden />
+                {t('removePhoto')}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
         {editable && dirty ? (
           <Button
             variant="secondary"
@@ -292,6 +395,18 @@ function PostCard({ post, can }: { post: SocialPostView; can: SocialPostsView['c
           >
             <RefreshCw className="size-4" aria-hidden />
             {t('makeAgain')}
+          </Button>
+        ) : null}
+        {can.create && post.status === 'draft_failed' ? (
+          <Button
+            variant="secondary"
+            busy={submit.isPending}
+            onClick={() => {
+              submit.mutate();
+            }}
+          >
+            <Send className="size-4" aria-hidden />
+            {t('submitForApproval')}
           </Button>
         ) : null}
         {can.approve && (post.status === 'awaiting_approval' || post.status === 'scheduled') ? (
@@ -378,8 +493,11 @@ function TargetCard({
         />
       ) : null}
       {target.width && target.height ? (
-        <p className="text-xs text-muted" dir="ltr">
-          {target.width} × {target.height}
+        <p className="flex items-center gap-2 text-xs text-muted">
+          <span dir="ltr">
+            {target.width} × {target.height}
+          </span>
+          {target.ownPhoto ? <Badge tone="neutral">{t('ownPhoto')}</Badge> : null}
         </p>
       ) : null}
       {editable ? (
@@ -501,11 +619,16 @@ function AccountPicker({
   );
 }
 
+type PhotoChoice = 'own' | 'ai' | 'none';
+
 function NewPostDialog({
   accounts,
+  aiPhotos,
   onClose,
 }: {
   accounts: SocialPostsView['accounts'];
+  /** AI photos are on and their key is saved. */
+  aiPhotos: boolean;
   onClose: () => void;
 }) {
   const t = useTranslations('socialPosts');
@@ -517,18 +640,31 @@ function NewPostDialog({
   const [when, setWhen] = useState(() =>
     isoToZonedInput(new Date(Date.now() + 24 * 3_600_000).toISOString(), d.timeZone).slice(0, 16),
   );
-  const [withImage, setWithImage] = useState(true);
+  const [photoChoice, setPhotoChoice] = useState<PhotoChoice>(aiPhotos ? 'ai' : 'own');
+  const [file, setFile] = useState<File | null>(null);
   const create = useMutation({
-    mutationFn: () =>
-      api('/social/posts', {
+    mutationFn: async () => {
+      const post = await api<SocialPostView>('/social/posts', {
         method: 'POST',
         body: {
           brief,
           accountIds: picked,
           scheduledFor: zonedInputToIso(when, d.timeZone),
-          withImage,
+          withImage: photoChoice === 'ai',
         },
-      }),
+      });
+      if (photoChoice === 'own' && file) {
+        try {
+          await upload<SocialPostView>(
+            `/social/posts/${post.id}/photo`,
+            photoForm(file, post.version),
+          );
+        } catch {
+          // The post is saved; the photo can be uploaded again from its card.
+          toast(t('photoFailed'), 'danger');
+        }
+      }
+    },
     onSuccess: () => {
       toast(t('requested'), 'success');
       void qc.invalidateQueries({ queryKey: ['social'] });
@@ -590,10 +726,47 @@ function NewPostDialog({
             />
           )}
         </Field>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          {t('withImage')}
-          <Switch checked={withImage} onCheckedChange={setWithImage} label={t('withImage')} />
-        </label>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-sm font-medium">{t('photo')}</legend>
+          {(['own', 'ai', 'none'] as const).map((c) => (
+            <label key={c} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="photo"
+                className="size-4"
+                value={c}
+                checked={photoChoice === c}
+                disabled={c === 'ai' && !aiPhotos}
+                onChange={() => {
+                  setPhotoChoice(c);
+                }}
+              />
+              <span className={c === 'ai' && !aiPhotos ? 'text-muted' : undefined}>
+                {t(`photoChoice.${c}`)}
+              </span>
+            </label>
+          ))}
+          {!aiPhotos ? <p className="text-xs text-muted">{t('aiPhotosOff')}</p> : null}
+          {fieldError(create.error, 'withImage') ? (
+            <p className="text-sm text-danger">{fieldError(create.error, 'withImage')}</p>
+          ) : null}
+        </fieldset>
+        {photoChoice === 'own' ? (
+          <Field label={t('photoFile')} hint={t('photoFileHint')}>
+            {(p) => (
+              <input
+                {...p}
+                type="file"
+                required
+                accept={PHOTO_ACCEPT}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                }}
+                className="text-sm"
+              />
+            )}
+          </Field>
+        ) : null}
         {create.error &&
         !(create.error instanceof ApiError && create.error.problem.errors?.length) ? (
           <ProblemNote error={create.error} />

@@ -150,6 +150,24 @@ Sources: docs.anthropic.com Messages API; platform.openai.com Responses API and 
   multiples of 16. One image is drawn per shape and cut to each platform's size with `sharp`
   (cover crop): Facebook and Instagram 1080×1350, LinkedIn 1200×1200, X 1600×900. Caption limits used: Instagram 2,200, LinkedIn 3,000, X 280.
 - Keys are the business's own, entered in Settings → Social media → AI, stored encrypted.
+- Gemini (ADR 0050). Sources, checked 2026-12-12: ai.google.dev/api/generate-content (method not
+  deprecated), the Gemini Developer API pricing page (aistudio.google.com/docs/pricing) and
+  ai.google.dev/gemini-api/docs/rate-limits.
+  - `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, key in
+    the `x-goog-api-key` header (never in the URL), `systemInstruction`, `contents`, and
+    `generationConfig.responseMimeType: application/json`. Text is read from
+    `candidates[0].content.parts[].text`, skipping parts marked `thought`.
+  - Free-tier text models offered (pricing page "Free of charge" for text in and out):
+    `gemini-3.8-flash` (default), `gemini-3.6-flash`, `gemini-3.5-flash-lite`,
+    `gemini-3.1-flash-lite`, `gemini-3-flash-preview`, `gemini-2.5-flash-lite`. Live, speech and
+    image models are left out. The list is `GEMINI_FREE_TIER_MODELS` in `packages/shared`.
+  - The free tier needs no billing; once billing is set up on the Google project the same key is
+    billed, so the settings screen asks for a key from a project without billing.
+  - Limits are per project: requests per minute, tokens per minute and requests per day; the daily
+    quota resets at midnight Pacific time. Over a limit Google answers `429 RESOURCE_EXHAUSTED` with
+    a `QuotaFailure` whose `quotaId` names the limit (`…PerDay…` or `…PerMinute…`).
+- Own photos: JPEG, PNG or WebP up to 15 MB, virus-scanned, checked by content with `sharp`,
+  turned upright and cut to each platform's size like AI photos.
 - Drafts are made `prepareHours` (default 48) before the slot, so admins and social media managers
   are told well before the post time.
 

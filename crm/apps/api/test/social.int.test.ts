@@ -3,12 +3,14 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, parseKeyring, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
-import { sweepPublish } from '@flydesk/social';
+import { sweepGenerate, sweepPublish } from '@flydesk/social';
 import type {
   MetaCheckView,
   SocialMetaConnectView,
   SocialPlanView,
+  SocialAiSettingsView,
   SocialPostsView,
+  SocialPostView,
   SocialSetupView,
   SocialThreadDetail,
   SocialThreadView,
@@ -33,6 +35,12 @@ const PAGE_TOKEN = 'EAAG-social-page-token-000000000000';
 /** A System User token: it reads the Page, but /me answers with the System User. */
 const SYSTEM_USER_TOKEN = 'EAAG-system-user-token-0000000000000';
 const ANTHROPIC_KEY = 'sk-ant-test-key-000000000000';
+const GEMINI_KEY = 'AIzaSy-test-gemini-key-0000000000';
+/** A 1×1 PNG, standing in for a photo staff upload. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 let app: INestApplication;
 let db: PrismaClient;
@@ -534,5 +542,183 @@ describe('AI posts', () => {
     await request(app.getHttpServer() as never)
       .get(`/api/v1/social/media/${'a'.repeat(32)}.jpg`)
       .expect(404);
+  });
+});
+
+describe('Gemini free tier and our own photos (ADR 0050)', () => {
+  const calls: string[] = [];
+  /** Gemini answering that the free daily quota is used up. */
+  const quotaFetch = ((url: string) => {
+    calls.push(url);
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 429,
+            status: 'RESOURCE_EXHAUSTED',
+            message: 'You exceeded your current quota.',
+            details: [
+              {
+                '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+              },
+            ],
+          },
+        }),
+        { status: 429 },
+      ),
+    );
+  }) as typeof fetch;
+  const deps = () => ({
+    prisma: db,
+    keyring: parseKeyring(`1:${inject('encryptionKey')}`, 1),
+    store: null,
+    graphBase: graphUrl,
+    graphVersion: 'v25.0',
+    linkedinVersion: '202605',
+    publicApiUrl: null,
+    fetch: quotaFetch,
+  });
+  let postId = '';
+
+  it('saves the Gemini key encrypted and offers free-tier models only', async () => {
+    const base = { textProvider: 'gemini', imageModel: 'gpt-image-2', language: 'en' };
+    await manager
+      .put('/api/v1/social/setup/ai')
+      .send({ ...base, textModel: 'gemini-3.1-pro-preview', geminiKey: GEMINI_KEY })
+      .expect(400);
+    await consultant
+      .put('/api/v1/social/setup/ai')
+      .send({ ...base, textModel: 'gemini-3.8-flash', geminiKey: GEMINI_KEY })
+      .expect(403);
+    const saved = (
+      await manager
+        .put('/api/v1/social/setup/ai')
+        .send({ ...base, textModel: 'gemini-3.8-flash', geminiKey: GEMINI_KEY })
+        .expect(200)
+    ).body as SocialAiSettingsView;
+    expect(saved).toMatchObject({
+      textProvider: 'gemini',
+      textModel: 'gemini-3.8-flash',
+      hasGeminiKey: true,
+      hasAnthropicKey: true,
+      imageProvider: 'none',
+      ready: { text: true, image: false },
+    });
+    const setting = await db.appSetting.findFirstOrThrow({ where: { key: 'social.ai' } });
+    expect(JSON.stringify(setting.value)).not.toContain(GEMINI_KEY);
+    const audit = await db.auditLog.findFirstOrThrow({
+      where: { action: 'social_ai.saved' },
+      orderBy: { seq: 'desc' },
+    });
+    expect(audit.metadata).toMatchObject({ textProvider: 'gemini', geminiKeyChanged: true });
+    expect(JSON.stringify(audit.metadata)).not.toContain(GEMINI_KEY);
+  });
+
+  it('refuses AI photos unless the admin turned them on, and takes our own photo', async () => {
+    const fb = await db.socialAccount.findFirstOrThrow({ where: { externalId: PAGE } });
+    const body = {
+      brief: 'Our new office in Business Bay is open',
+      accountIds: [fb.id],
+      scheduledFor: new Date(Date.now() + 3_600_000).toISOString(),
+    };
+    await manager
+      .post('/api/v1/social/posts')
+      .send({ ...body, withImage: true })
+      .expect(400);
+    const post = (
+      await manager
+        .post('/api/v1/social/posts')
+        .send({ ...body, withImage: false })
+        .expect(201)
+    ).body as SocialPostView;
+    postId = post.id;
+    await manager
+      .post(`/api/v1/social/posts/${postId}/photo`)
+      .field('version', String(post.version))
+      .attach('file', Buffer.from('%PDF-1.4 not a photo'), 'photo.jpg')
+      .expect(400);
+    await consultant
+      .post(`/api/v1/social/posts/${postId}/photo`)
+      .field('version', String(post.version))
+      .attach('file', PNG, 'office.png')
+      .expect(403);
+    const withPhoto = (
+      await manager
+        .post(`/api/v1/social/posts/${postId}/photo`)
+        .field('version', String(post.version))
+        .attach('file', PNG, { filename: 'office.png', contentType: 'image/png' })
+        .expect(201)
+    ).body as SocialPostView;
+    expect(withPhoto.targets[0]).toMatchObject({
+      hasImage: true,
+      ownPhoto: true,
+      width: 1080,
+    });
+    expect(withPhoto.version).toBe(post.version + 1);
+  });
+
+  it('keeps the draft when the free quota runs out and never calls a paid service', async () => {
+    await sweepGenerate(deps());
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((u) => u.startsWith('https://generativelanguage.googleapis.com/'))).toBe(
+      true,
+    );
+    const post = (await manager.get(`/api/v1/social/posts/${postId}`).expect(200))
+      .body as SocialPostView;
+    expect(post.status).toBe('draft_failed');
+    expect(post.error).toContain("Gemini's free quota has run out");
+    expect(post.targets[0]).toMatchObject({ ownPhoto: true, hasImage: true });
+    const row = await db.socialPost.findUniqueOrThrow({ where: { id: postId } });
+    expect(row.attempts).toBe(1);
+
+    // Finish it by hand and send it for approval: the approval step stays as it was.
+    const sent = (
+      await manager
+        .patch(`/api/v1/social/posts/${postId}`)
+        .send({
+          version: post.version,
+          submit: true,
+          captions: [{ targetId: post.targets[0]?.id, caption: 'Our new Business Bay office.' }],
+        })
+        .expect(200)
+    ).body as SocialPostView;
+    expect(sent).toMatchObject({ status: 'awaiting_approval', error: null });
+  });
+
+  it('keeps the previous captions when making it again hits the quota', async () => {
+    let post = (await manager.get(`/api/v1/social/posts/${postId}`).expect(200))
+      .body as SocialPostView;
+    post = (
+      await manager
+        .post(`/api/v1/social/posts/${postId}/regenerate`)
+        .send({ version: post.version })
+        .expect(201)
+    ).body as SocialPostView;
+    expect(post.status).toBe('generating');
+    await sweepGenerate(deps());
+    post = (await manager.get(`/api/v1/social/posts/${postId}`).expect(200)).body as SocialPostView;
+    expect(post.status).toBe('awaiting_approval');
+    expect(post.error).toContain('Your draft is kept');
+    expect(post.targets[0]).toMatchObject({
+      caption: 'Our new Business Bay office.',
+      ownPhoto: true,
+    });
+    await manager
+      .post(`/api/v1/social/posts/${postId}/decision`)
+      .send({ version: post.version, decision: 'approve' })
+      .expect(201);
+    const actions = (
+      await db.auditLog.findMany({ where: { entityId: postId }, orderBy: { seq: 'asc' } })
+    ).map((a) => a.action);
+    expect(actions).toEqual([
+      'social_post.requested',
+      'social_post.photo_uploaded',
+      'social_post.draft_failed',
+      'social_post.edited',
+      'social_post.regenerate',
+      'social_post.draft_failed',
+      'social_post.approved',
+    ]);
   });
 });

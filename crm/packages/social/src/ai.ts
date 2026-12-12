@@ -1,9 +1,12 @@
 import { decryptField, type Keyring, type PrismaClient } from '@flydesk/db';
 import {
+  isGeminiFreeTierModel,
   SOCIAL_AI_DEFAULTS,
   SOCIAL_PLATFORM_INFO,
   type SocialAiSettingsView,
+  type SocialImageProvider,
   type SocialPlatform,
+  type SocialTextProvider,
 } from '@flydesk/shared';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -11,18 +14,22 @@ import { call, type Fetch, SocialApiError } from './http.js';
 import { AI_KEY_CONTEXT, AI_SETTINGS_KEY } from './types.js';
 
 /**
- * The AIProvider adapter for social posts (ADR 0047): a text model writes the image prompt and a
- * caption per platform; OpenAI's image model draws the picture, which is cut to each platform's
- * size. Each business uses its own API keys, saved encrypted in Settings > Social media.
+ * The AIProvider adapter for social posts (ADR 0047, 0050): a text model (Anthropic, OpenAI or
+ * Google Gemini on its free tier) writes the image prompt and a caption per platform; when the
+ * admin turns AI photos on, OpenAI's image model draws the picture, which is cut to each
+ * platform's size. Each business uses its own API keys, saved encrypted in Settings > Social
+ * media. A provider is only ever called when the admin chose it: there is no fallback.
  */
 
 /** As stored in app_settings (key `social.ai`); keys are FieldCrypto ciphertext in base64. */
 export interface StoredAiSettings {
-  textProvider: 'anthropic' | 'openai';
+  textProvider: SocialTextProvider;
   textModel: string;
   imageModel: string;
+  imageProvider: SocialImageProvider;
   anthropicKeyEnc?: string | null;
   openaiKeyEnc?: string | null;
+  geminiKeyEnc?: string | null;
   brandVoice: string;
   imageStyle: string;
   language: 'en' | 'ar' | 'both';
@@ -41,37 +48,97 @@ export async function loadAiSettings(
   const row = await prisma.appSetting.findUnique({
     where: { organizationId_key: { organizationId, key: AI_SETTINGS_KEY } },
   });
-  return { ...aiDefaults(), ...((row?.value ?? {}) as Partial<StoredAiSettings>) };
+  const stored = (row?.value ?? {}) as Partial<StoredAiSettings>;
+  // Settings saved before ADR 0050 had no image choice: an OpenAI key meant AI photos.
+  const imageProvider: SocialImageProvider =
+    stored.imageProvider ?? (stored.openaiKeyEnc ? 'openai' : 'none');
+  return { ...aiDefaults(), ...stored, imageProvider };
 }
 
 export function aiView(s: StoredAiSettings): SocialAiSettingsView {
   const hasAnthropicKey = Boolean(s.anthropicKeyEnc);
   const hasOpenaiKey = Boolean(s.openaiKeyEnc);
+  const hasGeminiKey = Boolean(s.geminiKeyEnc);
+  const textKey: Record<SocialTextProvider, boolean> = {
+    anthropic: hasAnthropicKey,
+    openai: hasOpenaiKey,
+    gemini: hasGeminiKey,
+  };
   return {
     textProvider: s.textProvider,
     textModel: s.textModel,
     imageModel: s.imageModel,
+    imageProvider: s.imageProvider,
     hasAnthropicKey,
     hasOpenaiKey,
+    hasGeminiKey,
     brandVoice: s.brandVoice,
     imageStyle: s.imageStyle,
     language: s.language,
     hashtags: s.hashtags,
     prepareHours: s.prepareHours,
     ready: {
-      text: s.textProvider === 'anthropic' ? hasAnthropicKey : hasOpenaiKey,
-      image: hasOpenaiKey,
+      text:
+        textKey[s.textProvider] &&
+        (s.textProvider !== 'gemini' || isGeminiFreeTierModel(s.textModel)),
+      image: s.imageProvider === 'openai' && hasOpenaiKey,
     },
   };
 }
 
-function key(keyring: Keyring, s: StoredAiSettings, provider: 'anthropic' | 'openai'): string {
-  const enc = provider === 'anthropic' ? s.anthropicKeyEnc : s.openaiKeyEnc;
+const PROVIDER_NAME: Record<SocialTextProvider, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  gemini: 'Gemini',
+};
+
+function key(keyring: Keyring, s: StoredAiSettings, provider: SocialTextProvider): string {
+  const enc =
+    provider === 'anthropic'
+      ? s.anthropicKeyEnc
+      : provider === 'openai'
+        ? s.openaiKeyEnc
+        : s.geminiKeyEnc;
   if (!enc)
     throw new SocialApiError(
-      `No ${provider === 'anthropic' ? 'Anthropic' : 'OpenAI'} API key is saved in Settings > Social media.`,
+      `No ${PROVIDER_NAME[provider]} API key is saved in Settings > Social media.`,
     );
   return decryptField(keyring, Buffer.from(enc, 'base64'), AI_KEY_CONTEXT(provider));
+}
+
+/**
+ * Gemini's free quota is used up (HTTP 429 RESOURCE_EXHAUSTED). `daily` is true when the
+ * requests-per-day limit was hit, which only resets at midnight Pacific time; otherwise it is a
+ * per-minute limit and trying again shortly can work. The message is safe to show to staff.
+ */
+export class AiQuotaError extends SocialApiError {
+  constructor(
+    message: string,
+    readonly daily: boolean,
+  ) {
+    super(message, 429);
+  }
+}
+
+export const GEMINI_QUOTA_MESSAGE =
+  "Gemini's free quota has run out for today (it resets at midnight Pacific time). Your draft is kept: write or edit the captions and send it for approval, or press Make again after the reset. Nothing was sent to a paid service.";
+export const GEMINI_RATE_MESSAGE =
+  "Gemini's free tier allows only a few requests a minute and that limit was reached. Your draft is kept: press Make again in a minute, or write the captions yourself and send it for approval. Nothing was sent to a paid service.";
+
+/** Reads Google's 429 body: QuotaFailure violations name the limit (…PerDay… or …PerMinute…). */
+export function geminiQuotaError(body: unknown): AiQuotaError {
+  const details = (body as { error?: { details?: unknown } } | null)?.error?.details;
+  const ids: string[] = [];
+  if (Array.isArray(details))
+    for (const d of details as Record<string, unknown>[]) {
+      const violations = d.violations;
+      if (Array.isArray(violations))
+        for (const v of violations as Record<string, unknown>[])
+          if (typeof v.quotaId === 'string') ids.push(v.quotaId);
+    }
+  // Without a named per-minute limit, treat it as the daily quota: retrying would not help.
+  const daily = ids.length === 0 || ids.some((id) => /PerDay/i.test(id));
+  return new AiQuotaError(daily ? GEMINI_QUOTA_MESSAGE : GEMINI_RATE_MESSAGE, daily);
 }
 
 const LANGUAGE: Record<StoredAiSettings['language'], string> = {
@@ -140,6 +207,11 @@ export function parseDraft(text: string, platforms: SocialPlatform[]): DraftText
   return { imagePrompt: d.data.imagePrompt, captions };
 }
 
+interface GeminiAnswer {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+  promptFeedback?: { blockReason?: string };
+}
+
 export async function writeDraft(
   fetcher: Fetch,
   keyring: Keyring,
@@ -170,6 +242,38 @@ export async function writeDraft(
       },
     );
     text = (r.data.content ?? []).map((c) => (c.type === 'text' ? (c.text ?? '') : '')).join('');
+  } else if (s.textProvider === 'gemini') {
+    // generateContent (ai.google.dev/api/generate-content), JSON mode. Free-tier models only.
+    if (!isGeminiFreeTierModel(s.textModel))
+      throw new SocialApiError(
+        `${s.textModel} is not a Gemini free-tier model. Choose one in Settings > Social media.`,
+      );
+    let r: { data: GeminiAnswer };
+    try {
+      r = await call<GeminiAnswer>(
+        fetcher,
+        'Gemini',
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.textModel)}:generateContent`,
+        {
+          headers: { 'x-goog-api-key': key(keyring, s, 'gemini') },
+          json: {
+            systemInstruction: { parts: [{ text: system }] },
+            contents: [{ role: 'user', parts: [{ text: user }] }],
+            generationConfig: { responseMimeType: 'application/json' },
+          },
+          timeoutMs: 120_000,
+        },
+      );
+    } catch (e) {
+      if (e instanceof SocialApiError && e.status === 429) throw geminiQuotaError(e.body);
+      throw e;
+    }
+    const block = r.data.promptFeedback?.blockReason;
+    if (block) throw new SocialApiError(`Gemini refused the brief (${block}). Reword it.`);
+    text = (r.data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? '')
+      .join('');
   } else {
     // Responses API (platform.openai.com).
     const r = await call<{
@@ -212,6 +316,9 @@ export async function drawImage(
   prompt: string,
   size: string,
 ): Promise<Uint8Array> {
+  // AI photos cost money: only when the admin turned them on.
+  if (s.imageProvider !== 'openai')
+    throw new SocialApiError('AI photos are off in Settings > Social media. Upload a photo.');
   const r = await call<{ data?: { b64_json?: string }[] }>(
     fetcher,
     'OpenAI',
@@ -238,4 +345,23 @@ export async function cutImage(
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
   return new Uint8Array(out);
+}
+
+/** Picture formats accepted when staff upload their own post photo. */
+const OWN_PHOTO_FORMATS: ReadonlySet<string> = new Set(['jpeg', 'png', 'webp']);
+
+/**
+ * Checks that an uploaded file really is a JPEG, PNG or WebP picture (by its content, not its
+ * name) and turns it upright, so the platform cuts that follow use the photo as people see it.
+ */
+export async function readOwnPhoto(src: Uint8Array): Promise<Uint8Array> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(src).metadata()).format;
+  } catch {
+    throw new SocialApiError('This file is not a picture. Choose a JPEG, PNG or WebP photo.');
+  }
+  if (!format || !OWN_PHOTO_FORMATS.has(format))
+    throw new SocialApiError('Choose a JPEG, PNG or WebP photo.');
+  return new Uint8Array(await sharp(src).rotate().toBuffer());
 }

@@ -2,7 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { appendAudit, type Prisma } from '@flydesk/db';
 import { nextPlanSlot, SOCIAL_PLATFORM_INFO, type SocialPlatform } from '@flydesk/shared';
 import { adapterFor } from './adapters/index.js';
-import { cutImage, drawImage, generationSize, loadAiSettings, writeDraft } from './ai.js';
+import {
+  AiQuotaError,
+  cutImage,
+  drawImage,
+  generationSize,
+  loadAiSettings,
+  writeDraft,
+} from './ai.js';
 import { SocialApiError } from './http.js';
 import { accessToken } from './oauth.js';
 import type { AccountRow, SocialDeps } from './types.js';
@@ -58,6 +65,21 @@ export async function createPost(
     },
   });
   return post.id;
+}
+
+/** Storage key of a photo staff uploaded for a post (never replaced by the AI). */
+export function ownPhotoKey(
+  organizationId: string,
+  postId: string,
+  width: number,
+  height: number,
+  id: string,
+): string {
+  return `social/${organizationId}/${postId}/own-${String(width)}x${String(height)}-${id}.jpg`;
+}
+
+export function isOwnPhotoKey(key: string | null | undefined): boolean {
+  return Boolean(key && /\/own-\d+x\d+-[^/]+\.jpg$/.test(key));
 }
 
 const errorText = (e: unknown) =>
@@ -144,8 +166,13 @@ export async function sweepGenerate(
       const platforms = [...new Set(post.targets.map((t) => t.platform))];
       const draft = await writeDraft(fetcher, deps.keyring, s, post.brief, platforms);
 
+      // Photos staff uploaded stay; the AI only draws when no own photo is there and the admin
+      // turned AI photos on (a paid service, never used without that choice).
+      const ownPhotos = post.targets.some((t) => isOwnPhotoKey(t.imageKey));
+      const wantsAiPhoto = post.withImage && !ownPhotos;
+      const aiPhotosOff = wantsAiPhoto && s.imageProvider !== 'openai';
       const images = new Map<string, { key: string; width: number; height: number }>();
-      if (post.withImage) {
+      if (wantsAiPhoto && !aiPhotosOff) {
         if (!deps.store)
           throw new SocialApiError('File storage (S3_*) is not configured on the server.');
         const sizes = new Map<string, { width: number; height: number }>();
@@ -171,13 +198,18 @@ export async function sweepGenerate(
         for (const t of post.targets) {
           const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
           const img = images.get(`${String(width)}x${String(height)}`);
+          const keep = isOwnPhotoKey(t.imageKey);
           await tx.socialPostTarget.update({
             where: { id: t.id },
             data: {
               caption: draft.captions[t.platform] ?? '',
-              imageKey: img?.key ?? null,
-              width: img?.width ?? null,
-              height: img?.height ?? null,
+              ...(keep
+                ? {}
+                : {
+                    imageKey: img?.key ?? null,
+                    width: img?.width ?? null,
+                    height: img?.height ?? null,
+                  }),
             },
           });
         }
@@ -187,7 +219,9 @@ export async function sweepGenerate(
             status: 'awaiting_approval',
             caption: draft.captions[platforms[0] ?? 'facebook'] ?? null,
             imagePrompt: draft.imagePrompt,
-            error: null,
+            error: aiPhotosOff
+              ? 'AI photos are off in Settings > Social media: upload your own photo before approving.'
+              : null,
             notifiedAt: null,
             version: { increment: 1 },
           },
@@ -203,14 +237,36 @@ export async function sweepGenerate(
       result.drafted++;
     } catch (e) {
       const attempts = post.attempts + 1;
-      const failed = attempts >= MAX_DRAFT_ATTEMPTS;
-      await deps.prisma.socialPost.update({
-        where: { id: post.id },
-        data: {
-          attempts,
-          error: errorText(e),
-          ...(failed ? { status: 'draft_failed', version: { increment: 1 } } : {}),
-        },
+      // Gemini's daily free quota will not come back before midnight Pacific: stop at once.
+      const failed = attempts >= MAX_DRAFT_ATTEMPTS || (e instanceof AiQuotaError && e.daily);
+      // Never lose work: a post that already had captions (asked to be made again) goes back to
+      // waiting for approval with them; a new post stays a draft people can finish by hand.
+      const kept = failed && post.targets.length > 0 && post.targets.every((t) => t.caption.trim());
+      await deps.prisma.$transaction(async (tx) => {
+        await tx.socialPost.update({
+          where: { id: post.id },
+          data: {
+            attempts,
+            error: errorText(e),
+            ...(failed
+              ? { status: kept ? 'awaiting_approval' : 'draft_failed', version: { increment: 1 } }
+              : {}),
+          },
+        });
+        if (failed)
+          await appendAudit(tx, {
+            organizationId: post.organizationId,
+            actorType: 'system',
+            action: 'social_post.draft_failed',
+            entityType: 'social_post',
+            entityId: post.id,
+            outcome: 'failure',
+            metadata: {
+              quota: e instanceof AiQuotaError,
+              keptPrevious: kept,
+              reason: errorText(e).slice(0, 300),
+            },
+          });
       });
       if (failed) result.failed++;
     }

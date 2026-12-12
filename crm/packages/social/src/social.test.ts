@@ -3,7 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { facebook, instagram } from './adapters/meta.js';
 import type { AdapterContext } from './adapters/types.js';
 import { x } from './adapters/x.js';
-import { cutImage, draftPrompt, generationSize, parseDraft, aiDefaults } from './ai.js';
+import {
+  AiQuotaError,
+  aiView,
+  cutImage,
+  draftPrompt,
+  drawImage,
+  generationSize,
+  parseDraft,
+  aiDefaults,
+  readOwnPhoto,
+  writeDraft,
+} from './ai.js';
+import { encryptField, parseKeyring } from '@flydesk/db';
+import { socialAiSettingsSchema } from '@flydesk/shared';
+import { isOwnPhotoKey, ownPhotoKey } from './posts.js';
+import { AI_KEY_CONTEXT } from './types.js';
 import { errorText, SocialApiError } from './http.js';
 import { metaEvents } from './meta-webhook.js';
 import { authorizeUrl } from './oauth.js';
@@ -349,6 +364,170 @@ describe('AI drafts', () => {
     const out = await cutImage(new Uint8Array(src), 1080, 1350);
     const meta = await sharp(out).metadata();
     expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 1080, 1350]);
+  });
+});
+
+describe('Gemini (free tier)', () => {
+  const keyring = parseKeyring(`1:${Buffer.alloc(32, 7).toString('base64')}`, 1);
+  const GEMINI_KEY = 'AIzaSyTEST-gemini-key-1234567890';
+  const settings = {
+    ...aiDefaults(),
+    textProvider: 'gemini' as const,
+    textModel: 'gemini-3.8-flash',
+    geminiKeyEnc: Buffer.from(encryptField(keyring, GEMINI_KEY, AI_KEY_CONTEXT('gemini'))).toString(
+      'base64',
+    ),
+  };
+
+  function answer(status: number, body: unknown, seen: Seen[]): typeof fetch {
+    return ((url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return Promise.resolve(new Response(JSON.stringify(body), { status }));
+    }) as typeof fetch;
+  }
+
+  it('drafts captions with generateContent, sending the key only in its header', async () => {
+    const seen: Seen[] = [];
+    const f = answer(
+      200,
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: 'thinking...', thought: true },
+                {
+                  text: '{"imagePrompt":"A cafe","captions":{"facebook":"Hi FB","instagram":"Hi IG"}}',
+                },
+              ],
+            },
+          },
+        ],
+      },
+      seen,
+    );
+    const d = await writeDraft(f, keyring, settings, 'Cafe for sale', ['facebook', 'instagram']);
+    expect(d.captions).toEqual({ facebook: 'Hi FB', instagram: 'Hi IG' });
+    expect(seen[0]?.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+    );
+    const headers = seen[0]?.init?.headers as Record<string, string>;
+    expect(headers['x-goog-api-key']).toBe(GEMINI_KEY);
+    expect(seen[0]?.url).not.toContain(GEMINI_KEY);
+    const body = JSON.parse(seen[0]?.init?.body as string) as Record<string, unknown>;
+    expect(body.generationConfig).toEqual({ responseMimeType: 'application/json' });
+  });
+
+  it('says the daily free quota ran out, without trying anything else', async () => {
+    const seen: Seen[] = [];
+    const f = answer(
+      429,
+      {
+        error: {
+          code: 429,
+          status: 'RESOURCE_EXHAUSTED',
+          message: 'You exceeded your current quota.',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+              violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+            },
+          ],
+        },
+      },
+      seen,
+    );
+    const e = await writeDraft(f, keyring, settings, 'Cafe', ['facebook']).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(AiQuotaError);
+    expect((e as AiQuotaError).daily).toBe(true);
+    expect((e as AiQuotaError).message).toContain('Your draft is kept');
+    expect((e as AiQuotaError).message).toContain('Nothing was sent to a paid service');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toContain('generativelanguage.googleapis.com');
+  });
+
+  it('treats a per-minute limit as worth trying again', async () => {
+    const f = answer(
+      429,
+      {
+        error: {
+          status: 'RESOURCE_EXHAUSTED',
+          details: [
+            { violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] },
+          ],
+        },
+      },
+      [],
+    );
+    const e = await writeDraft(f, keyring, settings, 'Cafe', ['facebook']).catch((x: unknown) => x);
+    expect((e as AiQuotaError).daily).toBe(false);
+  });
+
+  it('refuses models outside the free tier, in settings and when drafting', async () => {
+    const base = { textModel: 'gemini-3.8-flash', imageModel: 'gpt-image-2' };
+    expect(socialAiSettingsSchema.safeParse({ ...base, textProvider: 'gemini' }).success).toBe(
+      true,
+    );
+    const paid = socialAiSettingsSchema.safeParse({
+      ...base,
+      textProvider: 'gemini',
+      textModel: 'gemini-3.1-pro-preview',
+    });
+    expect(paid.success).toBe(false);
+    expect(paid.error?.issues[0]?.path).toEqual(['textModel']);
+    const seen: Seen[] = [];
+    await expect(
+      writeDraft(
+        answer(200, {}, seen),
+        keyring,
+        { ...settings, textModel: 'gemini-3.1-pro-preview' },
+        'Cafe',
+        ['facebook'],
+      ),
+    ).rejects.toThrow('not a Gemini free-tier model');
+    expect(seen).toHaveLength(0);
+    expect(aiView({ ...settings, textModel: 'gemini-3.1-pro-preview' }).ready.text).toBe(false);
+  });
+
+  it('uses AI photos (paid) only when the admin turned them on', async () => {
+    expect(aiView({ ...settings, openaiKeyEnc: 'x', imageProvider: 'none' }).ready).toEqual({
+      text: true,
+      image: false,
+    });
+    expect(aiView({ ...settings, openaiKeyEnc: 'x', imageProvider: 'openai' }).ready.image).toBe(
+      true,
+    );
+    const seen: Seen[] = [];
+    await expect(
+      drawImage(answer(200, {}, seen), keyring, settings, 'a cafe', '1024x1024'),
+    ).rejects.toThrow('AI photos are off');
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe('Own photos', () => {
+  it('accepts JPEG, PNG and WebP pictures, turned upright, and nothing else', async () => {
+    const png = await sharp({
+      create: { width: 40, height: 20, channels: 3, background: '#aa3300' },
+    })
+      .png()
+      .toBuffer();
+    const out = await readOwnPhoto(new Uint8Array(png));
+    expect((await sharp(out).metadata()).width).toBe(40);
+    await expect(readOwnPhoto(new TextEncoder().encode('<svg></svg>'))).rejects.toThrow(
+      SocialApiError,
+    );
+    await expect(readOwnPhoto(new TextEncoder().encode('%PDF-1.7 hello'))).rejects.toThrow(
+      'not a picture',
+    );
+  });
+
+  it('marks uploaded photos so the AI never replaces them', () => {
+    const key = ownPhotoKey('org', 'post', 1080, 1350, '0190abcd');
+    expect(key).toBe('social/org/post/own-1080x1350-0190abcd.jpg');
+    expect(isOwnPhotoKey(key)).toBe(true);
+    expect(isOwnPhotoKey('social/org/post/1080x1350-0.jpg')).toBe(false);
+    expect(isOwnPhotoKey(null)).toBe(false);
   });
 });
 

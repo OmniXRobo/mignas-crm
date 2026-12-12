@@ -1674,10 +1674,10 @@
     "title": "Social posts",
     "help": "The AI writes each post and makes its picture in the right size for every platform. Nothing goes out until someone approves it; then the CRM publishes it at its time.",
     "new": "New AI post",
-    "newHelp": "Say what the post is about. The AI drafts the text and picture, and you get a notification to approve it.",
+    "newHelp": "Say what the post is about and choose its photo. The AI drafts the captions, and you get a notification to approve it.",
     "loading": "Loading…",
     "empty": "No posts here.",
-    "aiNotReady": "The AI is not set up yet: add the API keys in Settings > Social media.",
+    "aiNotReady": "The text AI is not set up yet: add the API key in Settings > Social media.",
     "noAccounts": "No account that can publish is connected yet.",
     "openSettings": "Open settings",
     "tab": {
@@ -1757,7 +1757,25 @@
       "4": "Thu",
       "5": "Fri",
       "6": "Sat"
-    }
+    },
+    "photo": "Photo",
+    "photoChoice": {
+      "own": "Upload our own photo",
+      "ai": "Make a photo with AI (paid)",
+      "none": "No photo"
+    },
+    "aiPhotosOff": "AI photos are off in Settings > Social media.",
+    "photoFile": "Our photo",
+    "photoFileHint": "JPEG, PNG or WebP, up to 15 MB. It is cut to each platform’s size; check the previews before approving.",
+    "photoFailed": "The post was saved, but the photo did not upload. Upload it again from the post.",
+    "photoSaved": "Photo saved.",
+    "uploadPhoto": "Upload photo",
+    "replacePhoto": "Replace photo",
+    "removePhoto": "Remove photo",
+    "ownPhoto": "Our photo",
+    "submitForApproval": "Send for approval",
+    "submitted": "Sent for approval.",
+    "finishByHand": "Your post is kept. Write the captions yourself and send it for approval, or press Make again later."
   },
   "socialSettings": {
     "title": "Social media",
@@ -1825,7 +1843,7 @@
     "secretKeep": "Leave empty to keep the saved secret.",
     "save": "Save",
     "aiTitle": "AI for posts",
-    "aiHelp": "Text and pictures are made with the business's own AI accounts. Keys are stored encrypted.",
+    "aiHelp": "Text and pictures are made with the business's own AI accounts. Keys are stored encrypted. A paid service is only used when you choose it here.",
     "textReady": "Text: ready",
     "textNotReady": "Text: add a key",
     "imageReady": "Pictures: ready",
@@ -1878,6 +1896,17 @@
       "missingScopes": "Missing permissions: {scopes}",
       "connectedWithWarnings": "The Page is connected, but some features will not work until the token gets the missing permissions:",
       "close": "Close"
+    },
+    "geminiFree": "Google Gemini (free tier)",
+    "geminiModelHint": "Only models that Google's free tier covers are offered.",
+    "geminiKey": "Gemini API key",
+    "geminiKeyHint": "Create it in Google AI Studio, in a project without billing, so it stays on the free tier.",
+    "imageProvider": "Post photos",
+    "imageProviderHint": "AI photos use OpenAI, a paid service. With \"our own photos\" nothing is paid for pictures.",
+    "imageOwn": "Pictures: your own photos",
+    "imageSource": {
+      "none": "We upload our own photos (free)",
+      "openai": "AI photos with OpenAI (paid)"
     }
   },
   "attendance": {
