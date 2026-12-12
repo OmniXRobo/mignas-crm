@@ -15,6 +15,8 @@ export class SocialApiError extends Error {
     readonly authExpired = false,
     /** Meta's code and subcode when Meta answered with an error. */
     readonly meta: MetaErrorInfo | null = null,
+    /** The platform's parsed error body, for callers that need more than the message. */
+    readonly body: unknown = null,
   ) {
     super(message);
   }
@@ -184,6 +186,7 @@ export async function call<T>(
       res.status,
       res.status === 401 || code === 190,
       meta,
+      parsed,
     );
   }
   return { data: parsed as T, headers: res.headers, status: res.status };

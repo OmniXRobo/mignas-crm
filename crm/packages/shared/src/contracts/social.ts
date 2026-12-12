@@ -224,39 +224,83 @@ export interface SocialSetupView {
 
 // ───────────── AI settings ─────────────
 
-export const SOCIAL_TEXT_PROVIDERS = ['anthropic', 'openai'] as const;
+export const SOCIAL_TEXT_PROVIDERS = ['anthropic', 'openai', 'gemini'] as const;
+export type SocialTextProvider = (typeof SOCIAL_TEXT_PROVIDERS)[number];
 
-export const socialAiSettingsSchema = z.object({
-  textProvider: z.enum(SOCIAL_TEXT_PROVIDERS),
-  textModel: z.string().trim().min(2).max(100),
-  imageModel: z.string().trim().min(2).max(100),
-  /** Empty keeps the saved key; null removes it. */
-  anthropicKey: z.string().trim().max(300).nullable().optional(),
-  openaiKey: z.string().trim().max(300).nullable().optional(),
-  /** How the business sounds, what it sells, what to avoid. */
-  brandVoice: z.string().trim().max(3000).default(''),
-  /** Visual style for images (colours, people, settings). */
-  imageStyle: z.string().trim().max(1000).default(''),
-  /** en, ar, or both (English then Arabic). */
-  language: z.enum(['en', 'ar', 'both']).default('en'),
-  hashtags: z.string().trim().max(500).default(''),
-  /** Plans are drafted this many hours before their time. */
-  prepareHours: z.number().int().min(1).max(336).default(48),
-});
+/**
+ * Where post photos come from: `none` means people upload their own photos (no AI photos, no
+ * cost); `openai` draws them with the OpenAI image model, a paid service the admin must choose.
+ */
+export const SOCIAL_IMAGE_PROVIDERS = ['none', 'openai'] as const;
+export type SocialImageProvider = (typeof SOCIAL_IMAGE_PROVIDERS)[number];
+
+/**
+ * Gemini text models that Google's free tier covers (Gemini Developer API pricing page, checked
+ * 2026-12-12: "Free of charge" for text input and output, usable with generateContent). Live,
+ * speech and image models are left out. When Google changes the free tier, change this list.
+ */
+export const GEMINI_FREE_TIER_MODELS = [
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash (preview)' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+] as const;
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+
+export function isGeminiFreeTierModel(model: string): boolean {
+  return GEMINI_FREE_TIER_MODELS.some((m) => m.id === model);
+}
+
+export const socialAiSettingsSchema = z
+  .object({
+    textProvider: z.enum(SOCIAL_TEXT_PROVIDERS),
+    textModel: z.string().trim().min(2).max(100),
+    imageModel: z.string().trim().min(2).max(100),
+    /** Left out keeps the saved choice (or, never saved: AI photos when an OpenAI key is saved). */
+    imageProvider: z.enum(SOCIAL_IMAGE_PROVIDERS).optional(),
+    /** Empty keeps the saved key; null removes it. */
+    anthropicKey: z.string().trim().max(300).nullable().optional(),
+    openaiKey: z.string().trim().max(300).nullable().optional(),
+    geminiKey: z.string().trim().max(300).nullable().optional(),
+    /** How the business sounds, what it sells, what to avoid. */
+    brandVoice: z.string().trim().max(3000).default(''),
+    /** Visual style for images (colours, people, settings). */
+    imageStyle: z.string().trim().max(1000).default(''),
+    /** en, ar, or both (English then Arabic). */
+    language: z.enum(['en', 'ar', 'both']).default('en'),
+    hashtags: z.string().trim().max(500).default(''),
+    /** Plans are drafted this many hours before their time. */
+    prepareHours: z.number().int().min(1).max(336).default(48),
+  })
+  .superRefine((v, ctx) => {
+    if (v.textProvider === 'gemini' && !isGeminiFreeTierModel(v.textModel))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['textModel'],
+        message: "Choose a Gemini model that Google's free tier covers.",
+      });
+  });
 export type SocialAiSettingsInput = z.input<typeof socialAiSettingsSchema>;
 
 export interface SocialAiSettingsView {
-  textProvider: (typeof SOCIAL_TEXT_PROVIDERS)[number];
+  textProvider: SocialTextProvider;
   textModel: string;
   imageModel: string;
+  imageProvider: SocialImageProvider;
   hasAnthropicKey: boolean;
   hasOpenaiKey: boolean;
+  hasGeminiKey: boolean;
   brandVoice: string;
   imageStyle: string;
   language: 'en' | 'ar' | 'both';
   hashtags: string;
   prepareHours: number;
-  /** Text and images can be made (keys present for the chosen providers). */
+  /**
+   * Text and AI photos can be made (keys present for the chosen providers). Image is false when
+   * AI photos are off: people then upload their own.
+   */
   ready: { text: boolean; image: boolean };
 }
 
@@ -264,6 +308,7 @@ export const SOCIAL_AI_DEFAULTS = {
   textProvider: 'anthropic',
   textModel: 'claude-sonnet-5-5',
   imageModel: 'gpt-image-2',
+  imageProvider: 'none',
   brandVoice: '',
   imageStyle: '',
   language: 'en',
@@ -362,7 +407,20 @@ export const socialPostPatchSchema = z.object({
     .array(z.object({ targetId: z.uuid(), caption: z.string().max(5000) }))
     .max(20)
     .optional(),
+  /**
+   * Sends a draft whose AI drafting stopped (for example Gemini's free quota ran out) for
+   * approval with the captions people wrote themselves.
+   */
+  submit: z.boolean().optional(),
 });
+
+/** Multipart fields that come with an uploaded post photo. */
+export const socialPostPhotoFieldsSchema = z.object({
+  version: z.coerce.number().int().positive(),
+});
+
+/** Largest own photo accepted for a post (bytes). */
+export const SOCIAL_PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 
 export const socialPostDecisionSchema = z.object({
   version: z.number().int().positive(),
@@ -382,6 +440,8 @@ export interface SocialPostTargetView {
   caption: string;
   captionMax: number;
   hasImage: boolean;
+  /** The photo was uploaded by staff rather than drawn by the AI. */
+  ownPhoto: boolean;
   width: number | null;
   height: number | null;
   status: 'pending' | 'published' | 'failed';

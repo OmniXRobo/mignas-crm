@@ -1,6 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@flydesk/db';
-import { aiView, createPost, loadAiSettings, publishableAccounts } from '@flydesk/social';
+import {
+  aiView,
+  createPost,
+  cutImage,
+  isOwnPhotoKey,
+  loadAiSettings,
+  ownPhotoKey,
+  publishableAccounts,
+  readOwnPhoto,
+  SocialApiError,
+} from '@flydesk/social';
 import {
   nextPlanSlot,
   scopeFilter,
@@ -16,6 +26,7 @@ import {
   type SocialPostView,
 } from '@flydesk/shared';
 import type { Response } from 'express';
+import { uuidv7 } from 'uuidv7';
 import type { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
@@ -40,6 +51,17 @@ const STATUS_FILTER: Record<string, SocialPostStatus[] | null> = {
 
 /** Posts that are still only drafts and may be edited, regenerated or deleted. */
 const EDITABLE: ReadonlySet<string> = new Set(['awaiting_approval', 'draft_failed', 'rejected']);
+
+/** Posts whose photo may be uploaded or removed (also while the AI writes the captions). */
+const PHOTO_EDITABLE: ReadonlySet<string> = new Set([...EDITABLE, 'generating']);
+
+/** A photo uploaded with a post (multer's file). */
+export interface UploadedPostPhoto {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+  size: number;
+}
 
 /**
  * AI social posts (ADR 0047): someone with `social_post.create` asks for a post (or a plan makes
@@ -100,6 +122,7 @@ export class SocialPostsService {
         caption: t.caption,
         captionMax: SOCIAL_PLATFORM_INFO[t.platform].captionMax,
         hasImage: Boolean(t.imageKey),
+        ownPhoto: isOwnPhotoKey(t.imageKey),
         width: t.width,
         height: t.height,
         status: t.status === 'published' || t.status === 'failed' ? t.status : 'pending',
@@ -178,10 +201,20 @@ export class SocialPostsService {
         { path: 'accountIds', message: 'Choose accounts that can publish posts.' },
       ]);
     const ai = aiView(await loadAiSettings(this.prisma.db, actor.organizationId));
-    if (!ai.ready.text || (input.withImage && !ai.ready.image))
+    if (!ai.ready.text)
       throw Problem.notConfigured(
         'Add the AI keys in Settings > Social media before asking for posts.',
       );
+    if (input.withImage && !ai.ready.image)
+      throw Problem.validation([
+        {
+          path: 'withImage',
+          message:
+            ai.imageProvider === 'openai'
+              ? 'Add the OpenAI key in Settings > Social media for AI photos, or upload your own photo.'
+              : 'AI photos are off in Settings > Social media. Upload your own photo instead.',
+        },
+      ]);
     const id = await this.prisma.db.$transaction(async (tx) => {
       const postId = await createPost(tx, {
         organizationId: actor.organizationId,
@@ -216,6 +249,8 @@ export class SocialPostsService {
     if (p.version !== input.version) throw Problem.conflict();
     if (!EDITABLE.has(p.status))
       throw Problem.conflict('Only drafts can be changed. This post is already scheduled or out.');
+    if (input.submit && p.status !== 'draft_failed')
+      throw Problem.conflict('Only a draft the AI could not finish can be sent for approval.');
     for (const c of input.captions ?? []) {
       const t = p.targets.find((x) => x.id === c.targetId);
       if (!t) throw Problem.validation([{ path: 'captions', message: 'Unknown account.' }]);
@@ -227,12 +262,23 @@ export class SocialPostsService {
           },
         ]);
     }
+    if (input.submit) {
+      const edited = new Map((input.captions ?? []).map((c) => [c.targetId, c.caption]));
+      for (const t of p.targets)
+        if (!(edited.get(t.id) ?? t.caption).trim() && !t.imageKey)
+          throw Problem.validation([
+            { path: `captions.${t.id}`, message: `Write the ${t.account.name} caption first.` },
+          ]);
+    }
     await this.prisma.db.$transaction(async (tx) => {
       const bumped = await tx.socialPost.updateMany({
         where: { id, version: input.version },
         data: {
           version: { increment: 1 },
           ...(input.scheduledFor ? { scheduledFor: new Date(input.scheduledFor) } : {}),
+          ...(input.submit
+            ? { status: 'awaiting_approval', error: null, notifiedAt: null, attempts: 0 }
+            : {}),
         },
       });
       if (!bumped.count) throw Problem.conflict();
@@ -250,6 +296,7 @@ export class SocialPostsService {
         metadata: {
           captions: input.captions?.length ?? 0,
           scheduledFor: input.scheduledFor ?? null,
+          ...(input.submit ? { submittedForApproval: true } : {}),
         },
       });
     });
@@ -274,6 +321,13 @@ export class SocialPostsService {
         if (!t.caption.trim() && !t.imageKey)
           throw Problem.validation([
             { path: 'captions', message: `The ${t.account.name} post is empty.` },
+          ]);
+        if (t.platform === 'instagram' && !t.imageKey)
+          throw Problem.validation([
+            {
+              path: 'photo',
+              message: `Instagram needs a photo: upload one for ${t.account.name}.`,
+            },
           ]);
       }
     }
@@ -354,6 +408,102 @@ export class SocialPostsService {
         metadata: { brief: p.brief.slice(0, 200) },
       });
     });
+  }
+
+  /**
+   * Staff's own photo for a post: virus-scanned, checked to be a picture, then cut to each
+   * platform's recommended size. It replaces any AI photo, and the AI never replaces it.
+   */
+  async uploadPhoto(
+    actor: StaffActor,
+    id: string,
+    version: number,
+    file: UploadedPostPhoto,
+  ): Promise<SocialPostView> {
+    if (!this.canCreate(actor)) throw Problem.forbidden();
+    const p = await this.row(actor, id);
+    if (p.version !== version) throw Problem.conflict();
+    if (!PHOTO_EDITABLE.has(p.status))
+      throw Problem.conflict('The photo can only be changed while the post is a draft.');
+    const store = this.media.storage();
+    const bytes = new Uint8Array(file.buffer);
+    await this.media.scan(bytes);
+    let upright: Uint8Array;
+    try {
+      upright = await readOwnPhoto(bytes);
+    } catch (e) {
+      throw Problem.validation([
+        { path: 'file', message: e instanceof SocialApiError ? e.message : 'Choose a photo.' },
+      ]);
+    }
+    const cuts = new Map<string, { key: string; width: number; height: number }>();
+    const batch = uuidv7();
+    for (const t of p.targets) {
+      const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
+      const k = `${String(width)}x${String(height)}`;
+      if (cuts.has(k)) continue;
+      const key = ownPhotoKey(actor.organizationId, id, width, height, batch);
+      await store.put(key, await cutImage(upright, width, height), 'image/jpeg');
+      cuts.set(k, { key, width, height });
+    }
+    await this.prisma.db.$transaction(async (tx) => {
+      const bumped = await tx.socialPost.updateMany({
+        where: { id, version },
+        data: { version: { increment: 1 } },
+      });
+      if (!bumped.count) throw Problem.conflict();
+      for (const t of p.targets) {
+        const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
+        const c = cuts.get(`${String(width)}x${String(height)}`);
+        if (c)
+          await tx.socialPostTarget.update({
+            where: { id: t.id },
+            data: { imageKey: c.key, width: c.width, height: c.height },
+          });
+      }
+      // A note that asked for a photo no longer applies.
+      if (p.error?.startsWith('AI photos are off'))
+        await tx.socialPost.update({ where: { id }, data: { error: null } });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        action: 'social_post.photo_uploaded',
+        entityType: 'social_post',
+        entityId: id,
+        metadata: { bytes: bytes.byteLength, sizes: [...cuts.keys()] },
+      });
+    });
+    return this.get(actor, id);
+  }
+
+  /** Takes the photo off a draft (own or AI), so the post goes out as text. */
+  async removePhoto(actor: StaffActor, id: string, version: number): Promise<SocialPostView> {
+    if (!this.canCreate(actor)) throw Problem.forbidden();
+    const p = await this.row(actor, id);
+    if (p.version !== version) throw Problem.conflict();
+    if (!PHOTO_EDITABLE.has(p.status))
+      throw Problem.conflict('The photo can only be changed while the post is a draft.');
+    await this.prisma.db.$transaction(async (tx) => {
+      const bumped = await tx.socialPost.updateMany({
+        where: { id, version },
+        data: { version: { increment: 1 }, withImage: false },
+      });
+      if (!bumped.count) throw Problem.conflict();
+      await tx.socialPostTarget.updateMany({
+        where: { postId: id },
+        data: { imageKey: null, width: null, height: null },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        action: 'social_post.photo_removed',
+        entityType: 'social_post',
+        entityId: id,
+      });
+    });
+    return this.get(actor, id);
   }
 
   /** A target's image for staff who see posts. */

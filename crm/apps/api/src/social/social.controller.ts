@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -10,9 +11,11 @@ import {
   Put,
   Query,
   Res,
+  UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import {
   type MetaCheckView,
@@ -28,7 +31,9 @@ import {
   socialPostDecisionSchema,
   socialPostInputSchema,
   socialPostPatchSchema,
+  socialPostPhotoFieldsSchema,
   socialPostQuerySchema,
+  SOCIAL_PHOTO_MAX_BYTES,
   type SocialPostsView,
   type SocialPostView,
   socialReplySchema,
@@ -47,7 +52,7 @@ import { Problem } from '../common/problem.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
 import { SocialLiveInterceptor } from './social-live.interceptor.js';
 import { SocialInboxService } from './social-inbox.service.js';
-import { SocialPostsService } from './social-posts.service.js';
+import { SocialPostsService, type UploadedPostPhoto } from './social-posts.service.js';
 import { SocialSetupService } from './social-setup.service.js';
 
 const versionSchema = z.object({ version: z.number().int().positive() });
@@ -323,6 +328,35 @@ export class SocialPostsController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<void> {
     await this.posts.remove(actor, id);
+  }
+
+  /** Our own photo for the post (JPEG, PNG or WebP), cut to each platform's size. */
+  @Can('social_post.create')
+  @Post('posts/:id/photo')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: SOCIAL_PHOTO_MAX_BYTES, files: 1 } }),
+  )
+  uploadPhoto(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @UploadedFile() file: UploadedPostPhoto | undefined,
+    @Body(new ZodPipe(socialPostPhotoFieldsSchema))
+    fields: z.output<typeof socialPostPhotoFieldsSchema>,
+  ): Promise<SocialPostView> {
+    if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a photo.' }]);
+    return this.posts.uploadPhoto(actor, id, fields.version, file);
+  }
+
+  @Can('social_post.create')
+  @Delete('posts/:id/photo')
+  removePhoto(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(socialPostPhotoFieldsSchema))
+    q: z.output<typeof socialPostPhotoFieldsSchema>,
+  ): Promise<SocialPostView> {
+    return this.posts.removePhoto(actor, id, q.version);
   }
 
   @Get('targets/:id/image')

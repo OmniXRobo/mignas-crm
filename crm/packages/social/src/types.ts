@@ -26,7 +26,8 @@ export interface SocialDeps {
 
 export const ACCOUNT_CREDENTIALS_CONTEXT = 'social_account.credentials';
 export const appSecretContext = (platform: SocialPlatform) => `social_app.${platform}`;
-export const AI_KEY_CONTEXT = (provider: 'anthropic' | 'openai') => `social_ai.${provider}`;
+export const AI_KEY_CONTEXT = (provider: 'anthropic' | 'openai' | 'gemini') =>
+  `social_ai.${provider}`;
 export const AI_SETTINGS_KEY = 'social.ai';
 
 export interface Credentials {

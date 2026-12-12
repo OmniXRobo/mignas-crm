@@ -519,7 +519,7 @@ export class SocialSetupService {
     const org = actor.organizationId;
     const current = await loadAiSettings(this.prisma.db, org);
     const keyField = (
-      provider: 'anthropic' | 'openai',
+      provider: 'anthropic' | 'openai' | 'gemini',
       value: string | null | undefined,
       saved: string | null | undefined,
     ): string | null => {
@@ -531,8 +531,10 @@ export class SocialSetupService {
       textProvider: input.textProvider,
       textModel: input.textModel,
       imageModel: input.imageModel,
+      imageProvider: input.imageProvider ?? current.imageProvider,
       anthropicKeyEnc: keyField('anthropic', input.anthropicKey, current.anthropicKeyEnc),
       openaiKeyEnc: keyField('openai', input.openaiKey, current.openaiKeyEnc),
+      geminiKeyEnc: keyField('gemini', input.geminiKey, current.geminiKeyEnc),
       brandVoice: input.brandVoice,
       imageStyle: input.imageStyle,
       language: input.language,
@@ -560,8 +562,10 @@ export class SocialSetupService {
           textProvider: next.textProvider,
           textModel: next.textModel,
           imageModel: next.imageModel,
+          imageProvider: next.imageProvider,
           anthropicKeyChanged: next.anthropicKeyEnc !== current.anthropicKeyEnc,
           openaiKeyChanged: next.openaiKeyEnc !== current.openaiKeyEnc,
+          geminiKeyChanged: next.geminiKeyEnc !== current.geminiKeyEnc,
         },
       });
     });
