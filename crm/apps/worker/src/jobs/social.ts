@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@flydesk/db';
-import { claimApprovalAlerts } from '@flydesk/social';
+import { claimLeadNotifications } from '@flydesk/inbox';
+import { claimApprovalAlerts, claimFailureAlerts, claimManualReminders } from '@flydesk/social';
 import type { PushSender } from '../fcm.js';
 
 /**
@@ -47,4 +48,113 @@ export async function sweepSocialApprovals(
     }
   }
   return result;
+}
+
+type Alert = { id: string; title: string; body: string; url: string; userIds: string[] };
+
+async function pushAll(
+  prisma: PrismaClient,
+  sender: PushSender,
+  alerts: Alert[],
+  now: Date,
+): Promise<{ sent: number; invalid: number; failed: number }> {
+  const result = { sent: 0, invalid: 0, failed: 0 };
+  for (const a of alerts) {
+    if (!a.userIds.length) continue;
+    const devices = await prisma.pushDevice.findMany({
+      where: {
+        userId: { in: a.userIds },
+        revokedAt: null,
+        session: { revokedAt: null, stage: 'active', expiresAt: { gt: now } },
+        user: { status: 'active', deletedAt: null },
+      },
+    });
+    for (const d of devices) {
+      try {
+        const r = await sender.send({
+          token: d.token,
+          platform: d.platform === 'ios' ? 'ios' : 'android',
+          title: a.title,
+          body: a.body.slice(0, 180),
+          tag: a.id,
+          data: { url: a.url },
+        });
+        if (r === 'sent') result.sent++;
+        else if (r === 'invalid_token') {
+          result.invalid++;
+          await prisma.pushDevice.update({ where: { id: d.id }, data: { revokedAt: now } });
+        }
+      } catch {
+        result.failed++;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Library publishing (ADR 0051): tells publishers when a post failed, and reminds them of manual
+ * publications that are due. Both are claimed once; without phones set up they show on the
+ * Social media pages only.
+ */
+export async function sweepPublishingAlerts(
+  prisma: PrismaClient,
+  sender: PushSender | null,
+  now = new Date(),
+): Promise<{ failures: number; reminders: number; sent: number }> {
+  if (!sender) return { failures: 0, reminders: 0, sent: 0 };
+  const failures = await claimFailureAlerts({ prisma }, now);
+  const reminders = await claimManualReminders({ prisma }, now);
+  const r = await pushAll(
+    prisma,
+    sender,
+    [
+      ...failures.map((f) => ({
+        id: `social-failed-${f.postId}`,
+        title: 'Social post failed to publish',
+        body: f.title,
+        url: `/social/manage?tab=history`,
+        userIds: f.userIds,
+      })),
+      ...reminders.map((t) => ({
+        id: `social-manual-${t.taskId}`,
+        title: `Time to post on ${t.destination}`,
+        body: t.title,
+        url: `/social/manage?tab=manual`,
+        userIds: t.userIds,
+      })),
+    ],
+    now,
+  );
+  return { failures: failures.length, reminders: reminders.length, sent: r.sent };
+}
+
+const LEAD_TITLES: Record<string, string> = {
+  new: 'New lead assigned to you',
+  escalated: 'Lead handed to you (no reply in time)',
+  unanswered: 'A lead has not been answered',
+  unassigned: 'A new lead is waiting for someone',
+};
+
+/** Lead automation notifications (ADR 0052): new leads, escalations and unanswered leads. */
+export async function sweepLeadNotifications(
+  prisma: PrismaClient,
+  sender: PushSender | null,
+  now = new Date(),
+): Promise<{ leads: number; sent: number }> {
+  if (!sender) return { leads: 0, sent: 0 };
+  const rows = await claimLeadNotifications(prisma, now);
+  const r = await pushAll(
+    prisma,
+    sender,
+    rows.map((n) => ({
+      id: `lead-${n.intakeId}-${n.kind}`,
+      title: LEAD_TITLES[n.kind] ?? 'Lead update',
+      body: 'Open the CRM to see the lead and reply.',
+      url: n.conversationId ? `/inbox?c=${n.conversationId}` : '/lead-automation?tab=unassigned',
+      userIds: n.userIds,
+    })),
+    now,
+  );
+  return { leads: rows.length, sent: r.sent };
 }

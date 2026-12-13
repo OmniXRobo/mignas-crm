@@ -1,0 +1,50 @@
+# Social publishing: library, schedules and manual destinations
+
+Checked against the official documentation on 2026-12-13 (ADR 0051). Graph API version is the
+one pinned in configuration (`META_GRAPH_VERSION`).
+
+## What the CRM publishes automatically
+
+| Destination                    | Official API used                                                                                                                                                                                                | Media        | Notes                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
+| Facebook Page                  | Pages API `POST /{page-id}/feed` (text/link), `POST /{page-id}/photos`, Video API `POST /{page-id}/videos` (multipart `source`, `description`)                                                                   | photo, video | Page access token, `pages_manage_posts`                                                  |
+| Instagram professional account | Content Publishing: `POST /{ig-user-id}/media` (image `image_url`, or `media_type=REELS` with `video_url`), poll `GET /{container}?fields=status_code` until `FINISHED`, then `POST /{ig-user-id}/media_publish` | photo, Reel  | Instagram fetches the file from the CRM's public address (`PUBLIC_API_URL`); needs media |
+| LinkedIn Page                  | existing adapter (ADR 0047)                                                                                                                                                                                      | photo        | Video is by hand                                                                         |
+| X                              | existing adapter (ADR 0047)                                                                                                                                                                                      | photo        | Video is by hand                                                                         |
+
+Sources: [Instagram Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/),
+[IG User Media](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media),
+[IG Container](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-container).
+
+## Assisted manual publishing (no official API, or approval needed)
+
+| Kind                              | Why it is manual                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Facebook Group                    | Meta deprecated the Groups API with Graph API v19.0 (January 2024) and removed publishing to groups for all versions in April 2024. ([Meta developer community](https://developers.facebook.com/community/threads/2076398286093257/), [TechCrunch](https://techcrunch.com/2024/02/05/meta-cuts-off-third-party-access-to-facebook-groups-leaving-developers-and-customers-in-disarray/amp)) |
+| LinkedIn Group                    | LinkedIn offers no API for posting to groups.                                                                                                                                                                                                                                                                                                                                               |
+| LinkedIn personal profile         | Posting as a member needs LinkedIn to approve the app for member posting (`w_member_social`); until the business has it, by hand.                                                                                                                                                                                                                                                           |
+| TikTok                            | The Content Posting API needs an audited app; unaudited clients may only post privately. ([TikTok content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines), [Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started))                                                                                                      |
+| Pinterest                         | Creating pins needs an approved app with standard access; until then, by hand.                                                                                                                                                                                                                                                                                                              |
+| YouTube                           | `videos.insert` from unverified API projects created after 28 July 2020 are locked to private until the project passes Google's audit. ([videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert))                                                                                                                                                                       |
+| Snapchat                          | No general public posting API for organic content.                                                                                                                                                                                                                                                                                                                                          |
+| WhatsApp Channel, WhatsApp Status | The WhatsApp Business Platform has no API for Channels or Status.                                                                                                                                                                                                                                                                                                                           |
+
+For these the CRM prepares the caption (caption, link, WhatsApp link, hashtags), the files to
+download and a link to the destination, reminds the people who scheduled and approve posts 15
+minutes before, and records who posted it, when and the post's link.
+
+## Limits the CRM applies
+
+- Photos: JPEG, PNG or WebP up to 15 MB (stored as JPEG); videos: MP4 up to 200 MB; 10 files.
+- Publishing rules per organisation: minimum gap between posts on one account (default 60 min),
+  most posts per account per local day (10), no repeat of the same content on an account within
+  24 h, catch-up after downtime 60 min. These are the business's own safety rules, not platform
+  limits.
+- Platform rate limits (HTTP 429, Meta codes 4, 17, 32, 613, 80001) get three extra, slower tries;
+  an expired token stops retries and is shown on the account in Settings.
+
+## Not done (needs a later approval or work)
+
+- Engagement statistics (likes, comments, reach) are not read; the dashboard says so.
+- Automatic publishing to TikTok, Pinterest, YouTube and LinkedIn profiles once the business
+  obtains the platform approvals listed above.

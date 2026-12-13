@@ -10,3 +10,4 @@ export * from './poll.js';
 export * from './replies.js';
 export * from './discover.js';
 export * from './meta-check.js';
+export * from './library.js';

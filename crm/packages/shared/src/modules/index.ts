@@ -29,7 +29,14 @@ export const MODULES = {
     ] as const satisfies readonly Resource[],
     defaultEnabled: true,
     description:
-      'Social media: Facebook, Instagram, LinkedIn, X and YouTube inbox, and AI posts with approval',
+      'Social media: inbox, AI posts, content library, scheduling, recurring posts and publishing calendar',
+  },
+  /** Automatic lead assignment, campaign mapping and distribution (ADR 0052). */
+  lead_automation: {
+    resources: ['lead_routing'] as const satisfies readonly Resource[],
+    defaultEnabled: true,
+    description:
+      'Lead automation: campaign and WhatsApp mapping, assignment rules, distribution and escalation',
   },
   /** Sign in and out of work with the device's location, and optional live tracking (ADR 0048). */
   attendance: {

@@ -29,6 +29,8 @@ const CARD_TEXT = {
   audit: 'auditCard',
   flags: 'flagsCard',
   settings: 'settingsCard',
+  socialManage: 'socialManageCard',
+  leadAutomation: 'leadAutomationCard',
 } as const satisfies Record<Exclude<NavItem['label'], 'home'>, string>;
 
 export function HomePage() {

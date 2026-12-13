@@ -47,6 +47,11 @@ model Organization {
   socialAccounts      SocialAccount[]
   socialPosts         SocialPost[]
   socialPlans         SocialPlan[]
+  socialContents      SocialContent[]
+  socialSchedules     SocialSchedule[]
+  leadRoutingRules    LeadRoutingRule[]
+  leadPools           LeadPool[]
+  leadIntakes         LeadIntake[]
   attendanceSettings  AttendanceSettings?
   shifts              AttendanceShift[]
 
@@ -1767,11 +1772,21 @@ model SocialPost {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   version        Int       @default(1)
+  /// Library content this post was made from (ADR 0051); null for AI posts.
+  contentId      String?   @map("content_id") @db.Uuid
+  /// The schedule (once or recurring) that made it, and the run it is for: one post per run.
+  scheduleId     String?   @map("schedule_id") @db.Uuid
+  slotAt         DateTime? @map("slot_at") @db.Timestamptz(3)
 
   organization Organization       @relation(fields: [organizationId], references: [id])
   plan         SocialPlan?        @relation(fields: [planId], references: [id])
+  content      SocialContent?     @relation(fields: [contentId], references: [id])
+  schedule     SocialSchedule?    @relation(fields: [scheduleId], references: [id])
   targets      SocialPostTarget[]
+  manualTasks  SocialManualTask[]
 
+  @@unique([scheduleId, slotAt])
+  @@index([contentId])
   @@index([organizationId, scheduledFor])
   @@index([status, scheduledFor])
   @@map("social_posts")
@@ -1788,8 +1803,10 @@ model SocialPostTarget {
   imageKey       String?        @map("image_key")
   width          Int?
   height         Int?
-  /// pending, published or failed.
+  /// pending, published, failed or skipped (posting limits, ADR 0051).
   status         String         @default("pending")
+  /// A library video to publish instead of a photo (Facebook and Instagram, ADR 0051).
+  videoKey       String?        @map("video_key")
   externalId     String?        @map("external_id")
   url            String?
   error          String?
@@ -1986,4 +2003,367 @@ model TrackingConsent {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("tracking_consents")
+}
+
+// ───────────── Social library and scheduling (ADR 0051) ─────────────
+
+/// Reusable post content: caption, hashtags, links and files, organised by brand and campaign.
+model SocialContent {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  title           String
+  caption         String    @default("")
+  hashtags        String    @default("")
+  linkUrl         String?   @map("link_url")
+  whatsappUrl     String?   @map("whatsapp_url")
+  /// Company or brand inside the business (free text, the business's own names).
+  brand           String?
+  departmentId    String?   @map("department_id") @db.Uuid
+  category        String?
+  campaign        String?
+  isTemplate      Boolean   @default(false) @map("is_template")
+  /// draft, ready or archived.
+  status          String    @default("draft")
+  publishCount    Int       @default(0) @map("publish_count")
+  lastPublishedAt DateTime? @map("last_published_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  version         Int       @default(1)
+
+  organization Organization      @relation(fields: [organizationId], references: [id])
+  media        SocialMediaFile[]
+  schedules    SocialSchedule[]
+  posts        SocialPost[]
+
+  @@index([organizationId, updatedAt(sort: Desc)])
+  @@map("social_contents")
+}
+
+/// A photo or video in the library, virus-scanned and stored privately. Photo cuts per platform
+/// size are kept in `cuts` ({"1080x1350": key}) so content is reused without uploading again.
+model SocialMediaFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  contentId      String   @map("content_id") @db.Uuid
+  /// image or video.
+  kind           String
+  name           String
+  mimeType       String   @map("mime_type")
+  size           Int
+  sha256         String
+  storageKey     String   @map("storage_key")
+  width          Int?
+  height         Int?
+  position       Int      @default(0)
+  cuts           Json     @default("{}")
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  content SocialContent @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@index([contentId, position])
+  @@map("social_media_files")
+}
+
+/// A place posts are published to by hand, with a reminder and a prepared package (Facebook and
+/// LinkedIn groups, and platforms without an approved posting API).
+model SocialDestination {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String
+  name           String
+  url            String
+  brand          String?
+  notes          String?
+  enabled        Boolean   @default(true)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@map("social_destinations")
+}
+
+/// A named collection of accounts and destinations chosen together (e.g. "Tourism Marketing").
+model SocialPublishingGroup {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  accountIds     String[]  @default([]) @map("account_ids") @db.Uuid
+  destinationIds String[]  @default([]) @map("destination_ids") @db.Uuid
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@map("social_publishing_groups")
+}
+
+/// When library content goes out: now, once, on a recurrence, or as manual reminders. The worker
+/// makes one post per run (unique per schedule and run), so restarts never post twice.
+model SocialSchedule {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  contentId      String    @map("content_id") @db.Uuid
+  name           String?
+  /// now, once, recurring, manual or draft.
+  kind           String
+  /// draft, awaiting_approval, active, paused, completed or cancelled.
+  status         String
+  accountIds     String[]  @default([]) @map("account_ids") @db.Uuid
+  destinationIds String[]  @default([]) @map("destination_ids") @db.Uuid
+  groupIds       String[]  @default([]) @map("group_ids") @db.Uuid
+  timeZone       String    @default("Asia/Dubai") @map("time_zone")
+  startAt        DateTime? @map("start_at") @db.Timestamptz(3)
+  recurrence     Json?
+  /// [{ accountId, caption }] overrides of the content's caption.
+  captions       Json      @default("[]")
+  runCount       Int       @default(0) @map("run_count")
+  nextRunAt      DateTime? @map("next_run_at") @db.Timestamptz(3)
+  lastRunAt      DateTime? @map("last_run_at") @db.Timestamptz(3)
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  content      SocialContent @relation(fields: [contentId], references: [id])
+  posts        SocialPost[]
+
+  @@index([status, nextRunAt])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("social_schedules")
+}
+
+/// One manual publication: the caption and files are ready, someone posts and marks it done.
+model SocialManualTask {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  postId          String    @map("post_id") @db.Uuid
+  destinationId   String?   @map("destination_id") @db.Uuid
+  /// The destination kind or platform.
+  kind            String
+  destinationName String    @map("destination_name")
+  destinationUrl  String?   @map("destination_url")
+  reason          String
+  caption         String    @default("")
+  dueAt           DateTime  @map("due_at") @db.Timestamptz(3)
+  /// pending, done or skipped.
+  status          String    @default("pending")
+  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz(3)
+  doneBy          String?   @map("done_by") @db.Uuid
+  doneAt          DateTime? @map("done_at") @db.Timestamptz(3)
+  postedUrl       String?   @map("posted_url")
+  note            String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  post SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, destinationId])
+  @@index([organizationId, status, dueAt])
+  @@index([notifiedAt, dueAt])
+  @@map("social_manual_tasks")
+}
+
+// ───────────── Lead assignment and routing (ADR 0052) ─────────────
+
+/// A campaign mapping, WhatsApp mapping or general rule: conditions → actions.
+model LeadRoutingRule {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// campaign, whatsapp or rule.
+  kind           String
+  name           String
+  description    String?
+  enabled        Boolean   @default(false)
+  priority       Int       @default(100)
+  /// Where it sits in the precedence (computed from kind and conditions on save).
+  stage          String
+  conditions     Json
+  actions        Json
+  matchCount     Int       @default(0) @map("match_count")
+  lastMatchedAt  DateTime? @map("last_matched_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, enabled, stage, priority])
+  @@map("lead_routing_rules")
+}
+
+/// An assignment team: consultants and how leads are shared among them. `rrState` keeps the
+/// round-robin position (and weighted counters) and changes under a row lock.
+model LeadPool {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  name            String
+  departmentId    String?   @map("department_id") @db.Uuid
+  /// direct, round_robin, weighted_round_robin, least_workload or skill_based.
+  method          String    @default("round_robin")
+  /// [{ userId, weight, capacity, languages, countries, services }].
+  members         Json      @default("[]")
+  onlyAvailable   Boolean   @default(true) @map("only_available")
+  requireSignedIn Boolean   @default(false) @map("require_signed_in")
+  enabled         Boolean   @default(true)
+  rrState         Json      @default("{}") @map("rr_state")
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  version         Int       @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@map("lead_pools")
+}
+
+model LeadEscalationRule {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  name             String
+  enabled          Boolean   @default(true)
+  poolId           String?   @map("pool_id") @db.Uuid
+  responseMinutes  Int       @map("response_minutes")
+  /// reassign, notify or reassign_and_notify.
+  action           String
+  supervisorIds    String[]  @default([]) @map("supervisor_ids") @db.Uuid
+  maxReassignments Int       @default(2) @map("max_reassignments")
+  workingHoursOnly Boolean   @default(false) @map("working_hours_only")
+  createdBy        String?   @map("created_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+  version          Int       @default(1)
+
+  @@index([organizationId])
+  @@map("lead_escalation_rules")
+}
+
+/// One incoming lead and how it was routed: the rule or mapping responsible, the team and
+/// method, campaign attribution, and the response and escalation state. `(source, sourceRef)` is
+/// unique so repeated webhooks never make a second lead.
+model LeadIntake {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  source           String
+  /// The source's own id: WhatsApp message id, leadgen id, the website's lead id.
+  sourceRef        String    @map("source_ref")
+  contactId        String?   @map("contact_id") @db.Uuid
+  conversationId   String?   @map("conversation_id") @db.Uuid
+  channelAccountId String?   @map("channel_account_id") @db.Uuid
+  /// Campaign attribution and other non-personal facts (ids, names, UTM, referral headline).
+  facts            Json      @default("{}")
+  /// Name, email and message, AES-256-GCM (context `lead_intake.details`).
+  detailsEnc       Bytes?    @map("details_enc")
+  /// sha256 of the lower-case email and of the phone digits, for finding repeats.
+  emailHash        String?   @map("email_hash")
+  phoneHash        String?   @map("phone_hash")
+  /// assigned, unassigned or duplicate.
+  status           String
+  repeatOfId       String?   @map("repeat_of_id") @db.Uuid
+  ruleId           String?   @map("rule_id") @db.Uuid
+  ruleName         String?   @map("rule_name")
+  stage            String?
+  method           String?
+  poolId           String?   @map("pool_id") @db.Uuid
+  departmentId     String?   @map("department_id") @db.Uuid
+  assigneeId       String?   @map("assignee_id") @db.Uuid
+  category         String?
+  priority         String?
+  reason           String?
+  assignedAt       DateTime? @map("assigned_at") @db.Timestamptz(3)
+  firstResponseAt  DateTime? @map("first_response_at") @db.Timestamptz(3)
+  escalations      Int       @default(0)
+  lastEscalatedAt  DateTime? @map("last_escalated_at") @db.Timestamptz(3)
+  /// Everyone who held it (for not giving it back to someone who did not answer).
+  pastAssigneeIds  String[]  @default([]) @map("past_assignee_ids") @db.Uuid
+  /// People to tell on their phones (the consultant, the rule's people, supervisors), what about
+  /// (new, escalated, unanswered) and when it was sent.
+  notifyUserIds    String[]  @default([]) @map("notify_user_ids") @db.Uuid
+  notifyKind       String?   @map("notify_kind")
+  notifiedAt       DateTime? @map("notified_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, source, sourceRef])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, status])
+  @@index([status, firstResponseAt, assignedAt])
+  @@index([conversationId])
+  @@index([organizationId, phoneHash])
+  @@index([organizationId, emailHash])
+  @@index([notifiedAt])
+  @@map("lead_intakes")
+}
+
+/// Every assignment, reassignment and override of a lead, with the reason and the rule.
+model LeadAssignmentEvent {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  intakeId       String?  @map("intake_id") @db.Uuid
+  conversationId String?  @map("conversation_id") @db.Uuid
+  fromUserId     String?  @map("from_user_id") @db.Uuid
+  toUserId       String?  @map("to_user_id") @db.Uuid
+  byUserId       String?  @map("by_user_id") @db.Uuid
+  /// auto, manual_override, escalation, queue.
+  method         String
+  reason         String?
+  ruleId         String?  @map("rule_id") @db.Uuid
+  ruleName       String?  @map("rule_name")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([intakeId, createdAt])
+  @@map("lead_assignment_events")
+}
+
+/// A key a website, landing page or integration sends leads with (`POST /leads/intake`). Only
+/// the sha256 of the key is kept; the key is shown once.
+model LeadIntakeKey {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  prefix         String
+  keyHash        String    @unique @map("key_hash")
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@map("lead_intake_keys")
+}
+
+/// Campaigns, ad sets, ads and lead forms read from Meta, for choosing them in mappings and for
+/// naming a lead's ad when only its id arrives.
+model MetaAdCatalog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// campaign, adset, ad or form.
+  kind           String
+  externalId     String   @map("external_id")
+  name           String
+  campaignId     String?  @map("campaign_id")
+  adsetId        String?  @map("adset_id")
+  adAccountId    String?  @map("ad_account_id")
+  status         String?
+  syncedAt       DateTime @map("synced_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, kind, externalId])
+  @@map("meta_ad_catalog")
 }

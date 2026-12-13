@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
   CalendarClock,
+  CalendarDays,
   ClipboardList,
   Contact,
   Flag,
@@ -26,6 +27,7 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  Workflow,
   X,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -62,6 +64,8 @@ export interface NavItem {
     | 'leads'
     | 'social'
     | 'socialPosts'
+    | 'socialManage'
+    | 'leadAutomation'
     | 'store'
     | 'payments'
     | 'licences'
@@ -122,12 +126,24 @@ export const NAV: NavItem[] = [
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
+  {
+    href: '/lead-automation',
+    label: 'leadAutomation',
+    icon: Workflow,
+    permission: 'lead_routing.read',
+  },
   { href: '/social', label: 'social', icon: MessagesSquare, permission: 'social_inbox.read' },
   {
     href: '/social/posts',
     label: 'socialPosts',
     icon: Megaphone,
     permission: ['social_post.create', 'social_post.approve'],
+  },
+  {
+    href: '/social/manage',
+    label: 'socialManage',
+    icon: CalendarDays,
+    permission: ['social_post.create', 'social_post.approve', 'social_account.manage'],
   },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
   { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },

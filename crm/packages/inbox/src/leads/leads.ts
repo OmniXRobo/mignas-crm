@@ -8,6 +8,8 @@ import {
 } from '@flydesk/db';
 import { SOCIAL_PAGE_FIELDS } from '@flydesk/social';
 import { z } from 'zod';
+import { countryOfPhone, emptyFacts } from '@flydesk/shared';
+import { routeLead } from '../routing/engine.js';
 import { autoAssignee } from '../whatsapp/assign.js';
 import { resolveContact, type Tx } from '../whatsapp/contacts.js';
 
@@ -152,6 +154,12 @@ export function leadContact(answers: LeadAnswer[]): {
     phone: first((n) => n.includes('phone') || n.includes('whatsapp') || n === 'mobile'),
     email: first((n) => n.includes('email')),
   };
+}
+
+/** The service the person chose on the form, from a question about the service or interest. */
+export function leadService(answers: LeadAnswer[]): string | null {
+  const a = answers.find((x) => /service|interest|product|program/i.test(x.name));
+  return a?.values.find((v) => v.trim())?.trim() ?? null;
 }
 
 /** Digits of a phone number with its country code, or null (as WhatsApp ids are written). */
@@ -315,6 +323,43 @@ async function fileOne(deps: LeadDeps, id: string): Promise<'filed' | 'failed' |
           lastMessagePreview: preview,
         },
       });
+      // Lead automation (ADR 0052), when the business has switched it on.
+      const routed = await routeLead(tx, {
+        organizationId: lead.organizationId,
+        source: 'meta_lead_form',
+        sourceRef: `leadgen:${lead.leadgenId}`,
+        facts: {
+          ...emptyFacts('meta_lead_form'),
+          adId: filed.adId,
+          formId: lead.formId,
+          formName: form.name,
+          channelAccountId: account.id,
+          country: countryOfPhone(phone),
+          service: leadService(answers),
+          existingCustomer: Boolean(known),
+        },
+        contactId,
+        conversationId: conv.id,
+        channelAccountId: account.id,
+        currentOwnerId: conv.assigneeId,
+        phoneDigits: phone,
+        email: who.email,
+        details: { name: who.name, email: who.email },
+        keyring: deps.keyring,
+      });
+      if (routed) {
+        const fresh = await tx.conversation.findUniqueOrThrow({ where: { id: conv.id } });
+        await tx.conversation.update({
+          where: { id: conv.id },
+          data: { status: 'open', lastMessageAt: now, lastMessagePreview: preview },
+        });
+        await tx.lead.update({
+          where: { id },
+          data: { ...filed, contactId, conversationId: conv.id, assigneeId: fresh.assigneeId },
+        });
+        await audit(tx, lead.organizationId, id, conv.id);
+        return;
+      }
       // Form's people first, then the ad's (ADR 0028), then the number's own list (ADR 0027).
       let people = form.assignUserIds;
       if (!people.length && filed.adId) {

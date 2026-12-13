@@ -507,3 +507,118 @@ describe('sharing new chats by ad (ADR 0028)', () => {
     });
   });
 });
+
+describe('lead automation for WhatsApp (ADR 0052)', () => {
+  const T = 1_790_300_000;
+  const chatOf = async (waId: string) => {
+    const id = await identity({ waId });
+    return prisma.conversation.findFirstOrThrow({ where: { contactId: id.contactId } });
+  };
+
+  it('routes by the ad clicked, then by words in the first message, then to the queue', async () => {
+    const org = await prisma.organization.findFirstOrThrow();
+    const branch = await prisma.branch.findFirstOrThrow();
+    const person = (email: string) =>
+      prisma.user.create({
+        data: {
+          organizationId: org.id,
+          branchId: branch.id,
+          email,
+          displayName: email,
+          status: 'active',
+        },
+      });
+    const visa = await person('visa@routing.test');
+    const loans = await person('loans@routing.test');
+    const rule = (
+      name: string,
+      field: string,
+      operator: string,
+      values: string[],
+      userId: string,
+    ) =>
+      prisma.leadRoutingRule.create({
+        data: {
+          organizationId: org.id,
+          kind: 'whatsapp',
+          name,
+          enabled: true,
+          priority: 10,
+          stage: field === 'referral' ? 'wa_referral' : 'keyword',
+          conditions: { match: 'all', conditions: [{ field, operator, values }] },
+          actions: { userId },
+        },
+      });
+    await rule('Golden visa ad', 'referral', 'contains', ['golden visa'], visa.id);
+    await rule('Mortgage words', 'message', 'contains_any', ['mortgage', 'home loan'], loans.id);
+    await prisma.appSetting.upsert({
+      where: { organizationId_key: { organizationId: org.id, key: 'lead_routing.settings' } },
+      update: { value: { enabled: true } },
+      create: { organizationId: org.id, key: 'lead_routing.settings', value: { enabled: true } },
+    });
+
+    // Click-to-WhatsApp ad: the ad's headline decides.
+    await deliver(
+      webhook({
+        contacts: [{ profile: { name: 'Ad lead' }, wa_id: '971580000001' }],
+        messages: [
+          {
+            ...text('wamid.rt1', 'Hi', T, { from: '971580000001' }),
+            referral: {
+              source_url: 'https://fb.me/gv',
+              source_id: '120210000000099',
+              source_type: 'ad',
+              headline: 'Golden Visa in 30 days',
+              body: 'Apply now',
+            },
+          },
+        ],
+      }),
+    );
+    expect((await chatOf('971580000001')).assigneeId).toBe(visa.id);
+
+    // A keyword in the first message.
+    await deliver(
+      webhook({
+        contacts: [{ profile: { name: 'Loan lead' }, wa_id: '971580000002' }],
+        messages: [
+          text('wamid.rt2', 'I need a home loan for a villa', T + 1, { from: '971580000002' }),
+        ],
+      }),
+    );
+    const loanChat = await chatOf('971580000002');
+    expect(loanChat.assigneeId).toBe(loans.id);
+    // Keywords match whole words, so "homeloan" is not "home loan".
+    await deliver(
+      webhook({
+        contacts: [{ profile: { name: 'Other' }, wa_id: '971580000003' }],
+        messages: [text('wamid.rt3', 'Hello, homeloan?', T + 2, { from: '971580000003' })],
+      }),
+    );
+    expect((await chatOf('971580000003')).assigneeId).toBeNull();
+    const queued = await prisma.leadIntake.findFirstOrThrow({
+      where: { conversationId: (await chatOf('971580000003')).id },
+    });
+    expect(queued.status).toBe('unassigned');
+
+    // The same message delivered again by Meta is not a second lead.
+    await deliver(
+      webhook({
+        contacts: [{ profile: { name: 'Loan lead' }, wa_id: '971580000002' }],
+        messages: [
+          text('wamid.rt2', 'I need a home loan for a villa', T + 1, { from: '971580000002' }),
+        ],
+      }),
+    );
+    expect(await prisma.leadIntake.count({ where: { conversationId: loanChat.id } })).toBe(1);
+    const intake = await prisma.leadIntake.findFirstOrThrow({
+      where: { conversationId: loanChat.id },
+    });
+    expect(intake).toMatchObject({ status: 'assigned', stage: 'keyword', assigneeId: loans.id });
+
+    await prisma.appSetting.update({
+      where: { organizationId_key: { organizationId: org.id, key: 'lead_routing.settings' } },
+      data: { value: { enabled: false } },
+    });
+  });
+});

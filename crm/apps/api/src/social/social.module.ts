@@ -10,6 +10,8 @@ import {
   SocialSetupController,
 } from './social.controller.js';
 import { SocialDepsService } from './social-deps.service.js';
+import { SocialLibraryController } from './social-library.controller.js';
+import { SocialLibraryService } from './social-library.service.js';
 import { SocialInboxService } from './social-inbox.service.js';
 import { SocialLiveInterceptor } from './social-live.interceptor.js';
 import { SocialPostsService } from './social-posts.service.js';
@@ -24,6 +26,7 @@ import { SocialSetupService } from './social-setup.service.js';
     SocialInboxController,
     SocialPostsController,
     SocialMediaController,
+    SocialLibraryController,
   ],
   providers: [
     SocialDepsService,
@@ -31,6 +34,7 @@ import { SocialSetupService } from './social-setup.service.js';
     SocialInboxService,
     SocialPostsService,
     SocialLiveInterceptor,
+    SocialLibraryService,
   ],
 })
 export class SocialModule {}

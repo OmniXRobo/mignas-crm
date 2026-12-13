@@ -14,6 +14,11 @@ export interface PublishInput {
   caption: string;
   /** JPEG bytes cut to the platform's size, and the public address of the same image. */
   image: { bytes: Uint8Array; publicUrl: string | null } | null;
+  /**
+   * A library video (ADR 0051): only adapters that declare `publishesVideo` receive one; for the
+   * others the video becomes a manual publishing task.
+   */
+  video?: { bytes: Uint8Array; publicUrl: string | null; mimeType: string } | null;
 }
 
 export interface PublishResult {
@@ -38,6 +43,8 @@ export interface SocialAdapter {
     text: string,
   ): Promise<{ externalId: string }>;
   publish?(ctx: AdapterContext, input: PublishInput): Promise<PublishResult>;
+  /** The adapter publishes videos too (Facebook Page videos, Instagram Reels). */
+  publishesVideo?: boolean;
   poll?(ctx: AdapterContext): Promise<PollResult>;
   /** Minutes between polls. */
   pollEveryMin?: number;

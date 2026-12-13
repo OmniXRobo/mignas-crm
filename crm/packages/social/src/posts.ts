@@ -82,6 +82,14 @@ export function isOwnPhotoKey(key: string | null | undefined): boolean {
   return Boolean(key && /\/own-\d+x\d+-[^/]+\.jpg$/.test(key));
 }
 
+/** Meta's throttling codes (Graph API "Rate Limiting") or HTTP 429 from any platform. */
+export function isRateLimited(e: unknown): boolean {
+  if (!(e instanceof SocialApiError)) return false;
+  if (e.status === 429) return true;
+  const code = e.meta?.code ?? null;
+  return code === 4 || code === 17 || code === 32 || code === 613 || code === 80001;
+}
+
 const errorText = (e: unknown) =>
   e instanceof SocialApiError ? e.message : `Unexpected error: ${String(e).slice(0, 300)}`;
 
@@ -331,7 +339,25 @@ export async function sweepPublish(
         const parent = account.parentId ? await accountRow(deps, account.parentId) : null;
         const token = await accessToken(deps, account.id);
         let image: { bytes: Uint8Array; publicUrl: string | null } | null = null;
-        if (t.imageKey) {
+        let video: { bytes: Uint8Array; publicUrl: string | null; mimeType: string } | null = null;
+        if (t.videoKey) {
+          if (!adapter.publishesVideo)
+            throw new SocialApiError(
+              `${SOCIAL_PLATFORM_INFO[t.platform].label} videos are published by hand.`,
+            );
+          if (!deps.store) throw new SocialApiError('File storage (S3_*) is not configured.');
+          const bytes = await deps.store.bytes(t.videoKey);
+          let publicUrl: string | null = null;
+          if (deps.publicApiUrl) {
+            const publicToken = randomBytes(24).toString('base64url');
+            await deps.prisma.socialPostTarget.update({
+              where: { id: t.id },
+              data: { publicToken },
+            });
+            publicUrl = `${deps.publicApiUrl.replace(/\/$/, '')}/social/media/${publicToken}.mp4`;
+          }
+          video = { bytes, publicUrl, mimeType: 'video/mp4' };
+        } else if (t.imageKey) {
           if (!deps.store) throw new SocialApiError('File storage (S3_*) is not configured.');
           const bytes = await deps.store.bytes(t.imageKey);
           let publicUrl: string | null = null;
@@ -347,7 +373,7 @@ export async function sweepPublish(
         }
         const r = await adapter.publish(
           { deps, fetch: fetcher, account, parent, token },
-          { caption: t.caption, image },
+          { caption: t.caption, image, video },
         );
         await deps.prisma.socialPostTarget.update({
           where: { id: t.id },
@@ -361,11 +387,19 @@ export async function sweepPublish(
             attempts: { increment: 1 },
           },
         });
+        if (post.contentId)
+          await deps.prisma.socialContent.update({
+            where: { id: post.contentId },
+            data: { publishCount: { increment: 1 }, lastPublishedAt: new Date() },
+          });
         result.published++;
       } catch (e) {
         const attempts = t.attempts + 1;
+        const expired = e instanceof SocialApiError && e.authExpired;
+        // A platform's rate limit clears by itself: it gets a few more, slower tries.
+        const limited = isRateLimited(e);
         const final =
-          attempts >= MAX_PUBLISH_ATTEMPTS || (e instanceof SocialApiError && e.authExpired);
+          expired || attempts >= (limited ? MAX_PUBLISH_ATTEMPTS + 3 : MAX_PUBLISH_ATTEMPTS);
         await deps.prisma.socialPostTarget.update({
           where: { id: t.id },
           data: {
@@ -375,6 +409,12 @@ export async function sweepPublish(
             ...(final ? { status: 'failed' } : {}),
           },
         });
+        // An expired sign-in shows on the account, so Settings asks for it to be connected again.
+        if (expired)
+          await deps.prisma.socialAccount.update({
+            where: { id: t.accountId },
+            data: { lastError: errorText(e), lastErrorAt: new Date() },
+          });
         if (final) result.failed++;
       }
     }
@@ -394,7 +434,12 @@ export async function sweepPublish(
     await deps.prisma.$transaction(async (tx) => {
       await tx.socialPost.update({
         where: { id },
-        data: { status, ...(pending ? {} : { version: { increment: 1 } }) },
+        data: {
+          status,
+          ...(pending ? {} : { version: { increment: 1 } }),
+          // A failure is told to the people who publish (claimFailureAlerts).
+          ...(status === 'failed' || status === 'partly_published' ? { notifiedAt: null } : {}),
+        },
       });
       if (!pending)
         await appendAudit(tx, {
@@ -444,6 +489,61 @@ export async function claimApprovalAlerts(
       brief: p.brief,
       userIds: users.map((u) => u.id),
     });
+  }
+  return out;
+}
+
+/**
+ * Posts left "publishing" by a worker that stopped mid-way (a restart or deployment) go back to
+ * "scheduled" after 15 minutes. Targets that already went out stay published and are not sent
+ * again; only the pending ones are tried.
+ */
+export async function recoverStuckPublishing(
+  deps: Pick<SocialDeps, 'prisma'>,
+  now = new Date(),
+): Promise<{ recovered: number }> {
+  const r = await deps.prisma.socialPost.updateMany({
+    where: { status: 'publishing', updatedAt: { lt: new Date(now.getTime() - 15 * 60_000) } },
+    data: { status: 'scheduled' },
+  });
+  return { recovered: r.count };
+}
+
+/** Posts that failed (or partly) in the last day whose publishers were not told yet. */
+export async function claimFailureAlerts(
+  deps: Pick<SocialDeps, 'prisma'>,
+  now = new Date(),
+): Promise<{ postId: string; title: string; userIds: string[] }[]> {
+  const posts = await deps.prisma.socialPost.findMany({
+    where: {
+      status: { in: ['failed', 'partly_published'] },
+      notifiedAt: null,
+      updatedAt: { gt: new Date(now.getTime() - 86_400_000) },
+    },
+    select: { id: true, organizationId: true, brief: true, createdBy: true },
+    take: 50,
+  });
+  const out: { postId: string; title: string; userIds: string[] }[] = [];
+  for (const p of posts) {
+    const claim = await deps.prisma.socialPost.updateMany({
+      where: { id: p.id, notifiedAt: null },
+      data: { notifiedAt: now },
+    });
+    if (!claim.count) continue;
+    const approvers = await deps.prisma.user.findMany({
+      where: {
+        organizationId: p.organizationId,
+        status: 'active',
+        deletedAt: null,
+        roles: {
+          some: { role: { permissions: { some: { permissionKey: 'social_post.approve' } } } },
+        },
+      },
+      select: { id: true },
+    });
+    const ids = new Set(approvers.map((u) => u.id));
+    if (p.createdBy) ids.add(p.createdBy);
+    out.push({ postId: p.id, title: p.brief, userIds: [...ids] });
   }
   return out;
 }

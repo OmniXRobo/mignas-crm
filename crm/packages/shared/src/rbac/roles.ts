@@ -86,6 +86,9 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   g('trading_account.read', 'department'),
   // Attendance, sign-in points and routes of the people in their department (ADR 0048).
   g('attendance.read', 'department'),
+  // Lead assignment dashboard and manual overrides for their department (ADR 0052).
+  g('lead_routing.read', 'department'),
+  g('lead_routing.assign', 'department'),
 ];
 
 const STAFF_GRANTS: Grant[] = [
@@ -128,6 +131,8 @@ const ADMIN_GRANTS: Grant[] = [
   // Everyone's attendance (read comes from the team leader grants at `all`); attendance settings
   // and closing a shift someone forgot to sign out of (ADR 0048).
   g('attendance.manage', 'all'),
+  // Lead automation: mappings, rules, teams and escalation (ADR 0052).
+  g('lead_routing.manage', 'all'),
 ];
 
 /**
@@ -143,6 +148,47 @@ const SOCIAL_MANAGER_GRANTS: Grant[] = [
   g('social_post.create', 'all'),
   g('social_post.approve', 'all'),
 ];
+
+/**
+ * Marketing Manager (ADR 0052): runs social publishing (library, schedules, approvals) and maps
+ * ad campaigns to teams; sees the lead dashboard company-wide but does not hand out chats.
+ */
+const MARKETING_MANAGER_GRANTS: Grant[] = [
+  ...SOCIAL_MANAGER_GRANTS,
+  g('report.read', 'all'),
+  g('lead_routing.read', 'all'),
+  g('lead_routing.manage', 'all'),
+];
+
+/**
+ * Sales Manager (ADR 0052): every chat and lead, assignment rules and teams, manual overrides and
+ * the unassigned queue, company-wide.
+ */
+const SALES_MANAGER_GRANTS: Grant[] = [
+  ...STAFF_BASE,
+  g('conversation.read', 'all'),
+  g('conversation.reply', 'all'),
+  g('conversation.assign', 'all'),
+  g('conversation.export', 'all'),
+  g('note.read', 'all'),
+  g('note.create', 'all'),
+  g('contact.read', 'all'),
+  g('contact.update', 'all'),
+  g('lead.read', 'all'),
+  g('lead.update', 'all'),
+  g('deal.read', 'all'),
+  g('deal.update', 'all'),
+  g('user.read', 'all'),
+  g('report.read', 'all'),
+  g('settings.read', 'all'),
+  g('attendance.read', 'all'),
+  g('lead_routing.read', 'all'),
+  g('lead_routing.manage', 'all'),
+  g('lead_routing.assign', 'all'),
+];
+
+/** Department Manager (ADR 0052): a team leader for one department, with its lead dashboard. */
+const DEPARTMENT_MANAGER_GRANTS: Grant[] = [...TEAM_LEADER_GRANTS];
 
 const FOUNDER_APPROVAL: ReadonlySet<PermissionKey> = new Set<PermissionKey>([
   'contact.delete',
@@ -210,6 +256,27 @@ export function buildDefaultRoles(all: readonly PermissionKey[]): RoleDefinition
       level: 3,
       department: 'marketing',
       grants: SOCIAL_MANAGER_GRANTS,
+    },
+    {
+      key: 'marketing_manager',
+      name: 'Marketing Manager',
+      level: 2,
+      department: 'marketing',
+      grants: MARKETING_MANAGER_GRANTS,
+    },
+    {
+      key: 'sales_manager',
+      name: 'Sales Manager',
+      level: 2,
+      department: 'sales',
+      grants: SALES_MANAGER_GRANTS,
+    },
+    {
+      key: 'department_manager',
+      name: 'Department Manager',
+      level: 2,
+      department: 'sales',
+      grants: DEPARTMENT_MANAGER_GRANTS,
     },
     {
       key: 'staff',

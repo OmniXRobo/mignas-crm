@@ -7,6 +7,10 @@ import { loadEnv } from './env.js';
 import {
   downloadPendingMedia,
   fileLeads,
+  META_ADS_SETTINGS_KEY,
+  sweepEscalations,
+  sweepResponses,
+  syncMetaCatalog,
   type LeadDeps,
   type MediaDeps,
   ObjectStore,
@@ -20,13 +24,19 @@ import {
   sweepPoll,
   sweepProfiles,
   sweepPublish,
+  recoverStuckPublishing,
+  sweepSchedules,
 } from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
 import { attendanceHousekeeping, markAbsences, sweepAttendanceNotices } from './jobs/attendance.js';
 import { relayOutbox } from './jobs/outbox-relay.js';
 import { ensureAuditPartitions } from './jobs/partitions.js';
 import { prunePushSent, sweepAppointmentAlerts, sweepPush } from './jobs/push.js';
-import { sweepSocialApprovals } from './jobs/social.js';
+import {
+  sweepLeadNotifications,
+  sweepPublishingAlerts,
+  sweepSocialApprovals,
+} from './jobs/social.js';
 import { verifyAuditChains } from './jobs/verify-audit.js';
 import { sweepWebhooks } from './jobs/webhooks.js';
 import { createLog } from './log.js';
@@ -180,6 +190,17 @@ await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'med
 // Leads call Meta for each lead's answers, so they wait on their own queue too.
 const leadsQueue = new Queue('leads', { connection: redis });
 await leadsQueue.upsertJobScheduler('leads-sweep', { every: 5000 }, { name: 'leads.sweep' });
+// Lead automation (ADR 0052): first replies and escalation every minute, Meta campaigns nightly.
+await leadsQueue.upsertJobScheduler(
+  'leads-escalate',
+  { every: 60_000 },
+  { name: 'leads.escalate' },
+);
+await leadsQueue.upsertJobScheduler(
+  'leads-meta-sync',
+  { pattern: '40 3 * * *', tz: env.SCHEDULE_TIMEZONE },
+  { name: 'leads.meta-sync' },
+);
 // Payment checks call public blockchain APIs, so they get their own queue as well.
 const storeQueue = new Queue('store', { connection: redis });
 await storeQueue.upsertJobScheduler(
@@ -205,6 +226,7 @@ await pushQueue.upsertJobScheduler(
   { every: 30_000 },
   { name: 'attendance.notices' },
 );
+await pushQueue.upsertJobScheduler('lead-notices', { every: 15_000 }, { name: 'leads.notices' });
 await pushQueue.upsertJobScheduler(
   'push-prune',
   { pattern: '15 3 * * *', tz: env.SCHEDULE_TIMEZONE },
@@ -222,6 +244,17 @@ await socialQueue.upsertJobScheduler(
 );
 await socialQueue.upsertJobScheduler('social-poll', { every: 60_000 }, { name: 'social.poll' });
 await socialQueue.upsertJobScheduler('social-alerts', { every: 15_000 }, { name: 'social.alerts' });
+// Library schedules (ADR 0051): due runs become posts; posts left mid-publish by a restart resume.
+await socialQueue.upsertJobScheduler(
+  'social-schedules',
+  { every: 15_000 },
+  { name: 'social.schedules' },
+);
+await socialQueue.upsertJobScheduler(
+  'social-recover',
+  { every: 300_000 },
+  { name: 'social.recover' },
+);
 
 const worker = new Worker(
   MAINTENANCE,
@@ -282,7 +315,33 @@ const mediaWorker = new Worker(
 );
 const leadsWorker = new Worker(
   'leads',
-  async () => {
+  async (job) => {
+    if (job.name === 'leads.escalate') {
+      const answered = await sweepResponses(prisma);
+      const r = await sweepEscalations(prisma);
+      if (answered.answered || r.reassigned || r.notified)
+        log.info('lead responses and escalations', { ...answered, ...r });
+      if (r.reassigned) live(['inbox']);
+      return { ...answered, ...r };
+    }
+    if (job.name === 'leads.meta-sync') {
+      if (!leads) return { off: true };
+      const orgs = await prisma.appSetting.findMany({
+        where: { key: META_ADS_SETTINGS_KEY },
+        select: { organizationId: true },
+      });
+      for (const o of orgs) {
+        const r = await syncMetaCatalog(leads, o.organizationId);
+        log.info('meta campaigns synced', {
+          org: o.organizationId,
+          campaigns: r.campaigns,
+          ads: r.ads,
+          forms: r.forms,
+          errors: r.errors.length,
+        });
+      }
+      return { orgs: orgs.length };
+    }
     if (!leads) return { off: true };
     const r = await fileLeads(leads);
     if (r.filed || r.failed || r.retrying) log.info('leads swept', { ...r });
@@ -296,6 +355,11 @@ const pushWorker = new Worker(
   async (job) => {
     if (job.name === 'push.prune') return { pruned: await prunePushSent(prisma) };
     if (!push) return { off: true };
+    if (job.name === 'leads.notices') {
+      const r = await sweepLeadNotifications(prisma, push);
+      if (r.leads) log.info('lead notifications', r);
+      return r;
+    }
     if (job.name === 'attendance.notices') {
       const r = await sweepAttendanceNotices(prisma, push);
       if (r.notices) log.info('attendance notices', r);
@@ -366,6 +430,21 @@ const socialWorker = new Worker(
       case 'social.alerts': {
         const r = await sweepSocialApprovals(prisma, push);
         if (r.posts) log.info('social approval alerts', r);
+        const p = await sweepPublishingAlerts(prisma, push);
+        if (p.failures || p.reminders) log.info('social publishing alerts', p);
+        return { ...r, ...p };
+      }
+      case 'social.schedules': {
+        const r = await sweepSchedules(social);
+        if (r.runs || r.missed || r.errors) {
+          log.info('social schedules run', r);
+          live(['social']);
+        }
+        return r;
+      }
+      case 'social.recover': {
+        const r = await recoverStuckPublishing(social);
+        if (r.recovered) log.warn('social posts resumed after an interrupted publish', r);
         return r;
       }
       default:

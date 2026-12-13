@@ -16,7 +16,13 @@ export type AssignmentMethod =
   /** The consultant who owns a WhatsApp Business app number (ADR 0034). */
   | 'business_app'
   /** Staff moved a phone-app chat to the main number to continue it in the CRM (ADR 0034). */
-  | 'handover';
+  | 'handover'
+  /** Lead automation: a rule, mapping or team decided (ADR 0052). */
+  | 'auto_rule'
+  /** No reply in time: handed to the next consultant (ADR 0052). */
+  | 'escalation'
+  /** A manager overrode the automatic choice, with a reason (ADR 0052). */
+  | 'manual_override';
 
 export interface AssignmentChange {
   organizationId: string;

@@ -12,6 +12,8 @@ import {
   waWebhookSchema,
 } from './payload.js';
 import { autoAssignee, recordAutoAssign } from './assign.js';
+import { countryOfPhone, emptyFacts, type LeadFacts } from '@flydesk/shared';
+import { guessLanguage, routeLead } from '../routing/engine.js';
 import { ingestPageWebhook } from '../leads/leads.js';
 import { ingestSocialWebhook } from '@flydesk/social';
 import { ingestCallsValue } from './calls.js';
@@ -358,9 +360,19 @@ async function ingestMessage(
 
   // Messages can arrive out of order: only a newer one replaces the chat-list preview.
   const newer = !conversation.lastMessageAt || sentAt >= conversation.lastMessageAt;
-  const assignee = account.onBusinessApp
-    ? await ownerAssignee(tx, account, conversation.assigneeId)
-    : await autoAssignee(tx, account, conversation.assigneeId, ad?.assignUserIds);
+  // Lead automation (ADR 0052) decides for new chats and chats still waiting for someone, when
+  // the business has switched it on; otherwise the earlier sharing decides (ADR 0027/0028).
+  const routed =
+    !account.onBusinessApp &&
+    m.type !== 'system' &&
+    (!conversation.lastMessageAt || !conversation.assigneeId)
+      ? await routeWhatsAppLead(tx, account, conversation, contactId, m)
+      : null;
+  const assignee = routed
+    ? undefined
+    : account.onBusinessApp
+      ? await ownerAssignee(tx, account, conversation.assigneeId)
+      : await autoAssignee(tx, account, conversation.assigneeId, ad?.assignUserIds);
   if (assignee !== undefined)
     await recordAutoAssign(
       tx,
@@ -431,6 +443,67 @@ async function recordAd(tx: Tx, account: Account, m: WaMessage, at: Date) {
     where: { id: existing.id },
     data: at >= existing.lastSeenAt ? { ...details, lastSeenAt: at } : {},
   });
+}
+
+/** The customer's words in a first message: text, a button or list choice, or a caption. */
+export function messageText(m: WaMessage): string | null {
+  return (
+    m.text?.body ??
+    m.interactive?.button_reply?.title ??
+    m.interactive?.list_reply?.title ??
+    m.button?.text ??
+    null
+  );
+}
+
+/** The service a customer picked from buttons or a list, when they did. */
+function chosenService(m: WaMessage): string | null {
+  return (
+    m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.button?.text ?? null
+  );
+}
+
+async function routeWhatsAppLead(
+  tx: Tx,
+  account: Account,
+  conversation: { id: string; assigneeId: string | null; lastMessageAt: Date | null },
+  contactId: string,
+  m: WaMessage,
+): Promise<boolean> {
+  const r = m.referral;
+  const contact = await tx.contact.findUnique({
+    where: { id: contactId },
+    select: { ownerId: true, preferredLanguage: true, createdAt: true },
+  });
+  const text = messageText(m);
+  const waId = m.from ?? null;
+  const facts: LeadFacts = {
+    ...emptyFacts(r?.source_id ? 'click_to_whatsapp' : 'whatsapp'),
+    adId: r?.source_id && (r.source_type ?? 'ad') === 'ad' ? r.source_id : null,
+    channelAccountId: account.id,
+    referralHeadline: r?.headline ?? null,
+    referralBody: r?.body ?? null,
+    message: text,
+    country: countryOfPhone(waId),
+    language: guessLanguage(text, contact?.preferredLanguage ?? null),
+    service: chosenService(m),
+    // A contact that existed before this chat, or a chat that already had messages.
+    existingCustomer:
+      Boolean(conversation.lastMessageAt) ||
+      Boolean(contact && contact.createdAt.getTime() < Date.now() - 60_000),
+  };
+  const routed = await routeLead(tx, {
+    organizationId: account.organizationId,
+    source: facts.source,
+    sourceRef: `wa:${m.id}`,
+    facts,
+    contactId,
+    conversationId: conversation.id,
+    channelAccountId: account.id,
+    currentOwnerId: conversation.assigneeId ?? contact?.ownerId ?? null,
+    phoneDigits: waId,
+  });
+  return routed !== null;
 }
 
 const RANK: Record<MessageStatus, number> = {

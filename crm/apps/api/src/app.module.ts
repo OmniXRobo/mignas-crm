@@ -11,6 +11,7 @@ import { LibraryModule } from './library/library.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
 import { LeadsModule } from './leads/leads.module.js';
+import { LeadAutomationModule } from './lead-automation/lead-automation.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InboxModule } from './inbox/inbox.module.js';
 import { LiveModule } from './live/live.module.js';
@@ -43,6 +44,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     FlagsModule,
     LibraryModule,
     LeadsModule,
+    LeadAutomationModule,
     AppointmentsModule,
     AttendanceModule,
     PortalModule,

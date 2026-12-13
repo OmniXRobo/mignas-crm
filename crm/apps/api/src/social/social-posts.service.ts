@@ -45,7 +45,7 @@ type PostRow = Prisma.SocialPostGetPayload<{ include: typeof include }>;
 const STATUS_FILTER: Record<string, SocialPostStatus[] | null> = {
   waiting: ['generating', 'draft_failed', 'awaiting_approval'],
   upcoming: ['scheduled', 'publishing'],
-  done: ['published', 'partly_published', 'failed', 'rejected'],
+  done: ['published', 'partly_published', 'failed', 'rejected', 'manual'],
   all: null,
 };
 
@@ -125,7 +125,10 @@ export class SocialPostsService {
         ownPhoto: isOwnPhotoKey(t.imageKey),
         width: t.width,
         height: t.height,
-        status: t.status === 'published' || t.status === 'failed' ? t.status : 'pending',
+        status:
+          t.status === 'published' || t.status === 'failed' || t.status === 'skipped'
+            ? t.status
+            : 'pending',
         url: t.url,
         error: t.error,
         publishedAt: t.publishedAt?.toISOString() ?? null,
@@ -526,12 +529,14 @@ export class SocialPostsService {
    * The image under its short-lived random name, without sign-in: Instagram fetches post images
    * from a public address. The name exists only while the post is being published.
    */
-  async publicImage(token: string, res: Response): Promise<void> {
+  async publicImage(token: string, res: Response, video = false): Promise<void> {
     const t = await this.prisma.db.socialPostTarget.findUnique({ where: { publicToken: token } });
-    if (!t?.imageKey) throw Problem.notFound();
-    const obj = await this.media.storage().get(t.imageKey);
+    // Instagram Reels fetch the library video the same way (ADR 0051).
+    const key = video ? t?.videoKey : t?.imageKey;
+    if (!key) throw Problem.notFound();
+    const obj = await this.media.storage().get(key);
     res.status(200);
-    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Type', video ? 'video/mp4' : 'image/jpeg');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (obj.contentLength !== undefined) res.setHeader('Content-Length', String(obj.contentLength));

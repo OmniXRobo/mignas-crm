@@ -14,3 +14,7 @@ export * from './respondio/import.js';
 export * from './whatsapp/business-app.js';
 export * from './export/whatsapp-export.js';
 export * from './leads/leads.js';
+export * from './routing/engine.js';
+export * from './routing/distribution.js';
+export * from './routing/escalation.js';
+export * from './routing/meta-sync.js';

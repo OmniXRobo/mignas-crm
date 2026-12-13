@@ -1,0 +1,1497 @@
+import { createHash } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@flydesk/db';
+import {
+  firstRun,
+  loadPublishingSettings,
+  planRun,
+  readOwnPhoto,
+  resolveDestinations,
+  SocialApiError,
+} from '@flydesk/social';
+import {
+  type calendarMoveSchema,
+  LIBRARY_IMAGE_MAX_BYTES,
+  LIBRARY_MAX_FILES,
+  LIBRARY_VIDEO_MAX_BYTES,
+  type ManualDestinationKind,
+  type manualDestinationInputSchema,
+  type ManualDestinationView,
+  type manualTaskPatchSchema,
+  type ManualTaskStatus,
+  type ManualTaskView,
+  nextOccurrence,
+  occurrencesBetween,
+  type publishingGroupInputSchema,
+  type PublishingGroupView,
+  recurrenceSchema,
+  type RecurrenceRule,
+  scopeFilter,
+  shortestGapMinutes,
+  type SocialCalendarEvent,
+  type socialCalendarQuerySchema,
+  type socialContentInputSchema,
+  type socialContentPatchSchema,
+  type socialContentQuerySchema,
+  type SocialContentStatus,
+  type SocialContentView,
+  type SocialDashboardView,
+  type SocialHistoryRow,
+  type socialHistoryQuerySchema,
+  type SocialLibraryOptions,
+  type SocialMediaFileView,
+  SOCIAL_PLATFORM_INFO,
+  SOCIAL_PUBLISHING_SETTINGS_KEY,
+  type socialPublishingSettingsSchema,
+  type ScheduleKind,
+  type ScheduleStatus,
+  type socialScheduleInputSchema,
+  type socialSchedulePatchSchema,
+  type SocialScheduleView,
+} from '@flydesk/shared';
+import type { Response } from 'express';
+import { uuidv7 } from 'uuidv7';
+import type { z } from 'zod';
+import { AuditService } from '../audit/audit.service.js';
+import type { StaffActor } from '../auth/principal.js';
+import { Problem } from '../common/problem.js';
+import { sendStoredFile } from '../common/send-file.js';
+import { MediaService } from '../media/media.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { hiddenUserIds, MANAGEMENT } from '../users/founder-privacy.js';
+
+export interface UploadedLibraryFile {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+  size: number;
+}
+
+const contentInclude = { media: { orderBy: { position: 'asc' } } } as const;
+type ContentRow = Prisma.SocialContentGetPayload<{ include: typeof contentInclude }>;
+type ScheduleRow = Prisma.SocialScheduleGetPayload<{
+  include: { content: { select: { title: true } } };
+}>;
+
+/** MP4 files start with a box whose type is `ftyp` (ISO/IEC 14496-12). */
+function isMp4(bytes: Uint8Array): boolean {
+  return (
+    bytes.length > 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  );
+}
+
+const cleanName = (n: string) =>
+  Buffer.from(n, 'latin1')
+    .toString('utf8')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\p{Cc}/gu, '_')
+    .slice(0, 200) || 'file';
+
+/**
+ * The social media library (ADR 0051): content, files, destinations, publishing groups,
+ * schedules, the calendar, history, manual tasks and the dashboard. `social_post.create` makes and
+ * schedules content; `social_post.approve` approves schedules (and publishes without waiting);
+ * `social_account.manage` keeps destinations, groups and the posting rules.
+ */
+@Injectable()
+export class SocialLibraryService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly media: MediaService,
+  ) {}
+
+  private canCreate(a: StaffActor) {
+    return Boolean(scopeFilter(a, 'social_post.create'));
+  }
+  private canApprove(a: StaffActor) {
+    return Boolean(scopeFilter(a, 'social_post.approve'));
+  }
+  private canManage(a: StaffActor) {
+    return Boolean(scopeFilter(a, 'social_account.manage'));
+  }
+  private reader(a: StaffActor) {
+    if (!this.canCreate(a) && !this.canApprove(a) && !this.canManage(a)) throw Problem.forbidden();
+  }
+  private writer(a: StaffActor) {
+    if (!this.canCreate(a)) throw Problem.forbidden();
+  }
+  private manager(a: StaffActor) {
+    if (!this.canManage(a)) throw Problem.forbidden();
+  }
+
+  private async names(actor: StaffActor, ids: (string | null)[]): Promise<Map<string, string>> {
+    const want = [...new Set(ids.filter((x): x is string => Boolean(x)))];
+    if (!want.length) return new Map();
+    const [users, hidden] = await Promise.all([
+      this.prisma.db.user.findMany({
+        where: { id: { in: want } },
+        select: { id: true, displayName: true },
+      }),
+      hiddenUserIds(this.prisma, actor),
+    ]);
+    return new Map(users.map((u) => [u.id, hidden.includes(u.id) ? MANAGEMENT : u.displayName]));
+  }
+
+  private audited(
+    tx: Prisma.TransactionClient,
+    actor: StaffActor,
+    action: string,
+    entityType: string,
+    entityId: string,
+    metadata?: Record<string, unknown>,
+  ) {
+    return this.audit.recordIn(tx, {
+      organizationId: actor.organizationId,
+      actorId: actor.userId,
+      impersonatorId: actor.impersonatorId,
+      action,
+      entityType,
+      entityId,
+      ...(metadata ? { metadata: metadata as Prisma.InputJsonObject } : {}),
+    });
+  }
+
+  // ───────────── Options and settings ─────────────
+
+  async options(actor: StaffActor): Promise<SocialLibraryOptions> {
+    this.reader(actor);
+    const org = actor.organizationId;
+    const [accounts, destinations, groups, departments, facets, settings] = await Promise.all([
+      this.prisma.db.socialAccount.findMany({
+        where: { organizationId: org },
+        select: { id: true, name: true, platform: true, enabled: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.db.socialDestination.findMany({
+        where: { organizationId: org, deletedAt: null },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.db.socialPublishingGroup.findMany({
+        where: { organizationId: org, deletedAt: null },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.db.department.findMany({
+        where: { organizationId: org },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.db.socialContent.findMany({
+        where: { organizationId: org, deletedAt: null },
+        select: { brand: true, category: true, campaign: true },
+        distinct: ['brand', 'category', 'campaign'],
+        take: 1000,
+      }),
+      loadPublishingSettings(this.prisma.db, org),
+    ]);
+    const uniq = (xs: (string | null)[]) =>
+      [...new Set(xs.filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b));
+    return {
+      accounts: accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        platform: a.platform,
+        publish: a.enabled && SOCIAL_PLATFORM_INFO[a.platform].publish,
+      })),
+      destinations: destinations.map((d) => this.destinationView(d)),
+      groups: groups.map((g) => this.groupView(g)),
+      departments,
+      brands: uniq([...facets.map((f) => f.brand), ...destinations.map((d) => d.brand)]),
+      categories: uniq(facets.map((f) => f.category)),
+      campaigns: uniq(facets.map((f) => f.campaign)),
+      settings,
+      can: {
+        create: this.canCreate(actor),
+        approve: this.canApprove(actor),
+        manage: this.canManage(actor),
+      },
+    };
+  }
+
+  async saveSettings(
+    actor: StaffActor,
+    body: z.output<typeof socialPublishingSettingsSchema>,
+  ): Promise<void> {
+    this.manager(actor);
+    const before = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.appSetting.upsert({
+        where: {
+          organizationId_key: {
+            organizationId: actor.organizationId,
+            key: SOCIAL_PUBLISHING_SETTINGS_KEY,
+          },
+        },
+        create: {
+          organizationId: actor.organizationId,
+          key: SOCIAL_PUBLISHING_SETTINGS_KEY,
+          value: body,
+          updatedBy: actor.userId,
+        },
+        update: { value: body, updatedBy: actor.userId },
+      });
+      await this.audited(
+        tx,
+        actor,
+        'social_publishing.settings_changed',
+        'app_setting',
+        actor.organizationId,
+        {
+          before,
+          after: body,
+        },
+      );
+    });
+  }
+
+  // ───────────── Destinations ─────────────
+
+  private destinationView(d: Prisma.SocialDestinationGetPayload<object>): ManualDestinationView {
+    return {
+      id: d.id,
+      kind: d.kind as ManualDestinationKind,
+      name: d.name,
+      url: d.url,
+      brand: d.brand,
+      notes: d.notes,
+      enabled: d.enabled,
+      createdAt: d.createdAt.toISOString(),
+    };
+  }
+
+  async createDestination(
+    actor: StaffActor,
+    body: z.output<typeof manualDestinationInputSchema>,
+  ): Promise<ManualDestinationView> {
+    this.manager(actor);
+    const row = await this.prisma.db.$transaction(async (tx) => {
+      const d = await tx.socialDestination.create({
+        data: { ...body, organizationId: actor.organizationId, createdBy: actor.userId },
+      });
+      await this.audited(tx, actor, 'social_destination.created', 'social_destination', d.id, {
+        kind: d.kind,
+        name: d.name,
+      });
+      return d;
+    });
+    return this.destinationView(row);
+  }
+
+  async updateDestination(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof manualDestinationInputSchema>,
+  ): Promise<ManualDestinationView> {
+    this.manager(actor);
+    const before = await this.prisma.db.socialDestination.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+    });
+    if (!before) throw Problem.notFound();
+    const row = await this.prisma.db.$transaction(async (tx) => {
+      const d = await tx.socialDestination.update({ where: { id }, data: body });
+      await this.audited(tx, actor, 'social_destination.updated', 'social_destination', id, {
+        before: { name: before.name, url: before.url, enabled: before.enabled },
+        after: { name: d.name, url: d.url, enabled: d.enabled },
+      });
+      return d;
+    });
+    return this.destinationView(row);
+  }
+
+  async deleteDestination(actor: StaffActor, id: string): Promise<void> {
+    this.manager(actor);
+    const d = await this.prisma.db.socialDestination.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+    });
+    if (!d) throw Problem.notFound();
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialDestination.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.audited(tx, actor, 'social_destination.deleted', 'social_destination', id, {
+        name: d.name,
+      });
+    });
+  }
+
+  // ───────────── Publishing groups ─────────────
+
+  private groupView(g: Prisma.SocialPublishingGroupGetPayload<object>): PublishingGroupView {
+    return {
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      accountIds: g.accountIds,
+      destinationIds: g.destinationIds,
+      createdAt: g.createdAt.toISOString(),
+    };
+  }
+
+  private async checkTargets(
+    actor: StaffActor,
+    accountIds: string[],
+    destinationIds: string[],
+    groupIds: string[] = [],
+  ): Promise<void> {
+    const org = actor.organizationId;
+    const [a, d, g] = await Promise.all([
+      this.prisma.db.socialAccount.count({
+        where: { id: { in: accountIds }, organizationId: org },
+      }),
+      this.prisma.db.socialDestination.count({
+        where: { id: { in: destinationIds }, organizationId: org, deletedAt: null },
+      }),
+      this.prisma.db.socialPublishingGroup.count({
+        where: { id: { in: groupIds }, organizationId: org, deletedAt: null },
+      }),
+    ]);
+    if (
+      a !== new Set(accountIds).size ||
+      d !== new Set(destinationIds).size ||
+      g !== new Set(groupIds).size
+    )
+      throw Problem.validation([
+        {
+          path: 'accountIds',
+          message: 'One of the chosen accounts, destinations or groups is gone.',
+        },
+      ]);
+  }
+
+  async createGroup(
+    actor: StaffActor,
+    body: z.output<typeof publishingGroupInputSchema>,
+  ): Promise<PublishingGroupView> {
+    this.manager(actor);
+    await this.checkTargets(actor, body.accountIds, body.destinationIds);
+    const row = await this.prisma.db.$transaction(async (tx) => {
+      const g = await tx.socialPublishingGroup.create({
+        data: { ...body, organizationId: actor.organizationId, createdBy: actor.userId },
+      });
+      await this.audited(tx, actor, 'social_group.created', 'social_publishing_group', g.id, {
+        name: g.name,
+        accounts: g.accountIds.length,
+        destinations: g.destinationIds.length,
+      });
+      return g;
+    });
+    return this.groupView(row);
+  }
+
+  async updateGroup(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof publishingGroupInputSchema>,
+  ): Promise<PublishingGroupView> {
+    this.manager(actor);
+    const before = await this.prisma.db.socialPublishingGroup.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+    });
+    if (!before) throw Problem.notFound();
+    await this.checkTargets(actor, body.accountIds, body.destinationIds);
+    const row = await this.prisma.db.$transaction(async (tx) => {
+      const g = await tx.socialPublishingGroup.update({ where: { id }, data: body });
+      await this.audited(tx, actor, 'social_group.updated', 'social_publishing_group', id, {
+        before: {
+          name: before.name,
+          accountIds: before.accountIds,
+          destinationIds: before.destinationIds,
+        },
+        after: { name: g.name, accountIds: g.accountIds, destinationIds: g.destinationIds },
+      });
+      return g;
+    });
+    return this.groupView(row);
+  }
+
+  async deleteGroup(actor: StaffActor, id: string): Promise<void> {
+    this.manager(actor);
+    const g = await this.prisma.db.socialPublishingGroup.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+    });
+    if (!g) throw Problem.notFound();
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialPublishingGroup.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.audited(tx, actor, 'social_group.deleted', 'social_publishing_group', id, {
+        name: g.name,
+      });
+    });
+  }
+
+  // ───────────── Content ─────────────
+
+  private fileView(f: Prisma.SocialMediaFileGetPayload<object>): SocialMediaFileView {
+    return {
+      id: f.id,
+      kind: f.kind === 'video' ? 'video' : 'image',
+      name: f.name,
+      mimeType: f.mimeType,
+      size: f.size,
+      width: f.width,
+      height: f.height,
+      position: f.position,
+    };
+  }
+
+  private async contentViews(actor: StaffActor, rows: ContentRow[]): Promise<SocialContentView[]> {
+    const names = await this.names(
+      actor,
+      rows.map((r) => r.createdBy),
+    );
+    const deptIds = [
+      ...new Set(rows.map((r) => r.departmentId).filter((x): x is string => Boolean(x))),
+    ];
+    const depts = deptIds.length
+      ? await this.prisma.db.department.findMany({
+          where: { id: { in: deptIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const dn = new Map(depts.map((d) => [d.id, d.name]));
+    return rows.map((c) => ({
+      id: c.id,
+      title: c.title,
+      caption: c.caption,
+      hashtags: c.hashtags,
+      linkUrl: c.linkUrl,
+      whatsappUrl: c.whatsappUrl,
+      brand: c.brand,
+      departmentId: c.departmentId,
+      departmentName: c.departmentId ? (dn.get(c.departmentId) ?? null) : null,
+      category: c.category,
+      campaign: c.campaign,
+      isTemplate: c.isTemplate,
+      status: c.status as SocialContentStatus,
+      media: c.media.map((m) => this.fileView(m)),
+      publishCount: c.publishCount,
+      lastPublishedAt: c.lastPublishedAt?.toISOString() ?? null,
+      createdBy: c.createdBy ? (names.get(c.createdBy) ?? null) : null,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+      version: c.version,
+    }));
+  }
+
+  private async content(actor: StaffActor, id: string): Promise<ContentRow> {
+    const c = await this.prisma.db.socialContent.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+      include: contentInclude,
+    });
+    if (!c) throw Problem.notFound();
+    return c;
+  }
+
+  async listContents(
+    actor: StaffActor,
+    q: z.output<typeof socialContentQuerySchema>,
+  ): Promise<SocialContentView[]> {
+    this.reader(actor);
+    const rows = await this.prisma.db.socialContent.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        deletedAt: null,
+        ...(q.status === 'all' ? { status: { not: 'archived' } } : { status: q.status }),
+        ...(q.brand ? { brand: q.brand } : {}),
+        ...(q.category ? { category: q.category } : {}),
+        ...(q.campaign ? { campaign: q.campaign } : {}),
+        ...(q.departmentId ? { departmentId: q.departmentId } : {}),
+        ...(q.templates === 'only'
+          ? { isTemplate: true }
+          : q.templates === 'exclude'
+            ? { isTemplate: false }
+            : {}),
+        ...(q.q
+          ? {
+              OR: [
+                { title: { contains: q.q, mode: 'insensitive' } },
+                { caption: { contains: q.q, mode: 'insensitive' } },
+                { hashtags: { contains: q.q, mode: 'insensitive' } },
+                { campaign: { contains: q.q, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      include: contentInclude,
+      orderBy: { updatedAt: 'desc' },
+      take: 300,
+    });
+    return this.contentViews(actor, rows);
+  }
+
+  async getContent(actor: StaffActor, id: string): Promise<SocialContentView> {
+    this.reader(actor);
+    const [v] = await this.contentViews(actor, [await this.content(actor, id)]);
+    if (!v) throw Problem.notFound();
+    return v;
+  }
+
+  private async checkDepartment(actor: StaffActor, id: string | null | undefined) {
+    if (!id) return;
+    const d = await this.prisma.db.department.count({
+      where: { id, organizationId: actor.organizationId },
+    });
+    if (!d) throw Problem.validation([{ path: 'departmentId', message: 'Choose a department.' }]);
+  }
+
+  async createContent(
+    actor: StaffActor,
+    body: z.output<typeof socialContentInputSchema>,
+  ): Promise<SocialContentView> {
+    this.writer(actor);
+    await this.checkDepartment(actor, body.departmentId);
+    const id = await this.prisma.db.$transaction(async (tx) => {
+      const c = await tx.socialContent.create({
+        data: { ...body, organizationId: actor.organizationId, createdBy: actor.userId },
+      });
+      await this.audited(tx, actor, 'social_content.created', 'social_content', c.id, {
+        title: c.title,
+      });
+      return c.id;
+    });
+    return this.getContent(actor, id);
+  }
+
+  async updateContent(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof socialContentPatchSchema>,
+  ): Promise<SocialContentView> {
+    this.writer(actor);
+    const c = await this.content(actor, id);
+    if (c.version !== body.version) throw Problem.conflict();
+    await this.checkDepartment(actor, body.departmentId);
+    const { version, mediaOrder, ...fields } = body;
+    await this.prisma.db.$transaction(async (tx) => {
+      const bumped = await tx.socialContent.updateMany({
+        where: { id, version },
+        data: { ...fields, version: { increment: 1 } },
+      });
+      if (!bumped.count) throw Problem.conflict();
+      if (mediaOrder) {
+        const order = [
+          ...mediaOrder,
+          ...c.media.map((m) => m.id).filter((x) => !mediaOrder.includes(x)),
+        ];
+        for (const [i, fid] of order.entries())
+          await tx.socialMediaFile.updateMany({
+            where: { id: fid, contentId: id },
+            data: { position: i },
+          });
+      }
+      await this.audited(tx, actor, 'social_content.updated', 'social_content', id, {
+        fields: Object.keys(fields),
+        ...(fields.status ? { status: { from: c.status, to: fields.status } } : {}),
+      });
+    });
+    return this.getContent(actor, id);
+  }
+
+  /** A copy with the same files (stored once; the copy points at the same objects). */
+  async duplicateContent(actor: StaffActor, id: string): Promise<SocialContentView> {
+    this.writer(actor);
+    const c = await this.content(actor, id);
+    const copyId = await this.prisma.db.$transaction(async (tx) => {
+      const copy = await tx.socialContent.create({
+        data: {
+          organizationId: actor.organizationId,
+          title: `${c.title} (copy)`.slice(0, 200),
+          caption: c.caption,
+          hashtags: c.hashtags,
+          linkUrl: c.linkUrl,
+          whatsappUrl: c.whatsappUrl,
+          brand: c.brand,
+          departmentId: c.departmentId,
+          category: c.category,
+          campaign: c.campaign,
+          isTemplate: false,
+          status: 'draft',
+          createdBy: actor.userId,
+          media: {
+            create: c.media.map((m) => ({
+              organizationId: actor.organizationId,
+              kind: m.kind,
+              name: m.name,
+              mimeType: m.mimeType,
+              size: m.size,
+              sha256: m.sha256,
+              storageKey: m.storageKey,
+              width: m.width,
+              height: m.height,
+              position: m.position,
+              cuts: m.cuts as Prisma.InputJsonValue,
+              createdBy: actor.userId,
+            })),
+          },
+        },
+      });
+      await this.audited(tx, actor, 'social_content.duplicated', 'social_content', copy.id, {
+        from: id,
+      });
+      return copy.id;
+    });
+    return this.getContent(actor, copyId);
+  }
+
+  /** Deleting keeps history: content with posts is archived; content never used is removed. */
+  async deleteContent(actor: StaffActor, id: string): Promise<void> {
+    this.writer(actor);
+    const c = await this.content(actor, id);
+    const active = await this.prisma.db.socialSchedule.count({
+      where: { contentId: id, status: { in: ['active', 'paused', 'awaiting_approval'] } },
+    });
+    if (active) throw Problem.conflict('Cancel this content’s schedules before deleting it.');
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialContent.update({
+        where: { id },
+        data: { deletedAt: new Date(), status: 'archived', version: { increment: 1 } },
+      });
+      await this.audited(tx, actor, 'social_content.deleted', 'social_content', id, {
+        title: c.title,
+      });
+    });
+  }
+
+  async uploadMedia(
+    actor: StaffActor,
+    id: string,
+    file: UploadedLibraryFile,
+  ): Promise<SocialContentView> {
+    this.writer(actor);
+    const c = await this.content(actor, id);
+    if (c.media.length >= LIBRARY_MAX_FILES)
+      throw Problem.validation([
+        { path: 'file', message: `A post can have up to ${String(LIBRARY_MAX_FILES)} files.` },
+      ]);
+    const store = this.media.storage();
+    const bytes = new Uint8Array(file.buffer);
+    let kind: 'image' | 'video';
+    let stored: Uint8Array = bytes;
+    let mimeType: string;
+    if (isMp4(bytes)) {
+      if (bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
+        throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
+      kind = 'video';
+      mimeType = 'video/mp4';
+    } else {
+      if (bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)
+        throw Problem.validation([{ path: 'file', message: 'Photos can be up to 15 MB.' }]);
+      kind = 'image';
+      mimeType = 'image/jpeg';
+    }
+    await this.media.scan(bytes);
+    if (kind === 'image') {
+      try {
+        stored = await readOwnPhoto(bytes);
+      } catch (e) {
+        throw Problem.validation([
+          {
+            path: 'file',
+            message:
+              e instanceof SocialApiError
+                ? e.message
+                : 'Choose a JPEG, PNG or WebP photo, or an MP4 video.',
+          },
+        ]);
+      }
+    }
+    let width: number | null = null;
+    let height: number | null = null;
+    if (kind === 'image') {
+      const sharp = (await import('sharp')).default;
+      const meta = await sharp(stored).metadata();
+      width = meta.width;
+      height = meta.height;
+    }
+    const fileId = uuidv7();
+    const storageKey = `social/${actor.organizationId}/library/${fileId}${kind === 'video' ? '.mp4' : '.jpg'}`;
+    await store.put(storageKey, stored, mimeType);
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialMediaFile.create({
+        data: {
+          id: fileId,
+          organizationId: actor.organizationId,
+          contentId: id,
+          kind,
+          name: cleanName(file.originalname),
+          mimeType,
+          size: stored.byteLength,
+          sha256: createHash('sha256').update(stored).digest('hex'),
+          storageKey,
+          width,
+          height,
+          position: c.media.length,
+          createdBy: actor.userId,
+        },
+      });
+      await tx.socialContent.update({ where: { id }, data: { version: { increment: 1 } } });
+      await this.audited(tx, actor, 'social_content.file_added', 'social_content', id, {
+        fileId,
+        kind,
+        bytes: stored.byteLength,
+      });
+    });
+    return this.getContent(actor, id);
+  }
+
+  async removeMedia(actor: StaffActor, id: string, fileId: string): Promise<SocialContentView> {
+    this.writer(actor);
+    await this.content(actor, id);
+    await this.prisma.db.$transaction(async (tx) => {
+      const r = await tx.socialMediaFile.deleteMany({ where: { id: fileId, contentId: id } });
+      if (!r.count) throw Problem.notFound();
+      await tx.socialContent.update({ where: { id }, data: { version: { increment: 1 } } });
+      await this.audited(tx, actor, 'social_content.file_removed', 'social_content', id, {
+        fileId,
+      });
+    });
+    return this.getContent(actor, id);
+  }
+
+  async mediaFile(
+    actor: StaffActor,
+    fileId: string,
+    res: Response,
+    download: boolean,
+  ): Promise<void> {
+    this.reader(actor);
+    const f = await this.prisma.db.socialMediaFile.findFirst({
+      where: { id: fileId, organizationId: actor.organizationId },
+    });
+    if (!f) throw Problem.notFound();
+    const obj = await this.media.storage().get(f.storageKey);
+    sendStoredFile(
+      res,
+      {
+        body: obj.body,
+        fileName: f.name,
+        mimeType: f.mimeType,
+        contentLength: obj.contentLength,
+      },
+      { download },
+    );
+  }
+
+  // ───────────── Schedules ─────────────
+
+  private async scheduleViews(
+    actor: StaffActor,
+    rows: ScheduleRow[],
+  ): Promise<SocialScheduleView[]> {
+    const names = await this.names(
+      actor,
+      rows.flatMap((r) => [r.createdBy, r.approvedBy]),
+    );
+    const now = new Date();
+    return rows.map((s) => {
+      const rule = s.recurrence ? recurrenceSchema.safeParse(s.recurrence) : null;
+      const upcoming =
+        s.status === 'active' && s.kind === 'recurring' && rule?.success
+          ? occurrencesBetween(
+              rule.data,
+              s.timeZone,
+              s.nextRunAt ?? now,
+              new Date(now.getTime() + 62 * 86_400_000),
+              s.runCount,
+              5,
+            )
+          : s.nextRunAt && s.status === 'active'
+            ? [s.nextRunAt]
+            : [];
+      return {
+        id: s.id,
+        contentId: s.contentId,
+        contentTitle: s.content.title,
+        name: s.name,
+        kind: s.kind as ScheduleKind,
+        status: s.status as ScheduleStatus,
+        accountIds: s.accountIds,
+        destinationIds: s.destinationIds,
+        groupIds: s.groupIds,
+        timeZone: s.timeZone,
+        startAt: s.startAt?.toISOString() ?? null,
+        recurrence: rule?.success ? rule.data : null,
+        runCount: s.runCount,
+        nextRunAt: s.nextRunAt?.toISOString() ?? null,
+        lastRunAt: s.lastRunAt?.toISOString() ?? null,
+        upcoming: upcoming.map((d) => d.toISOString()),
+        createdBy: s.createdBy ? (names.get(s.createdBy) ?? null) : null,
+        approvedBy: s.approvedBy ? (names.get(s.approvedBy) ?? null) : null,
+        createdAt: s.createdAt.toISOString(),
+        version: s.version,
+      };
+    });
+  }
+
+  async listSchedules(actor: StaffActor, contentId?: string): Promise<SocialScheduleView[]> {
+    this.reader(actor);
+    const rows = await this.prisma.db.socialSchedule.findMany({
+      where: { organizationId: actor.organizationId, ...(contentId ? { contentId } : {}) },
+      include: { content: { select: { title: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+    });
+    return this.scheduleViews(actor, rows);
+  }
+
+  private async schedule(actor: StaffActor, id: string): Promise<ScheduleRow> {
+    const s = await this.prisma.db.socialSchedule.findFirst({
+      where: { id, organizationId: actor.organizationId },
+      include: { content: { select: { title: true } } },
+    });
+    if (!s) throw Problem.notFound();
+    return s;
+  }
+
+  async getSchedule(actor: StaffActor, id: string): Promise<SocialScheduleView> {
+    this.reader(actor);
+    const [v] = await this.scheduleViews(actor, [await this.schedule(actor, id)]);
+    if (!v) throw Problem.notFound();
+    return v;
+  }
+
+  /** Recurring rules must respect the business's minimum gap between posts. */
+  private async checkRule(actor: StaffActor, rule: RecurrenceRule | null, timeZone: string) {
+    if (!rule) return;
+    const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+    const gap = shortestGapMinutes(rule);
+    if (gap < settings.minIntervalMinutes)
+      throw Problem.validation([
+        {
+          path: 'recurrence',
+          message: `Runs are ${String(gap)} minutes apart; the posting rules ask for at least ${String(settings.minIntervalMinutes)}.`,
+        },
+      ]);
+    if (!nextOccurrence(rule, timeZone, new Date()))
+      throw Problem.validation([
+        { path: 'recurrence', message: 'This schedule has no future runs.' },
+      ]);
+  }
+
+  async createSchedule(
+    actor: StaffActor,
+    body: z.output<typeof socialScheduleInputSchema>,
+  ): Promise<SocialScheduleView> {
+    this.writer(actor);
+    const content = await this.content(actor, body.contentId);
+    if (content.status === 'archived')
+      throw Problem.conflict('Archived content cannot be scheduled; restore it first.');
+    await this.checkTargets(actor, body.accountIds, body.destinationIds, body.groupIds);
+    const startAt = body.startAt ? new Date(body.startAt) : null;
+    if (
+      (body.kind === 'once' || body.kind === 'manual') &&
+      startAt &&
+      startAt.getTime() < Date.now() - 5 * 60_000
+    )
+      throw Problem.validation([{ path: 'startAt', message: 'Choose a time in the future.' }]);
+    await this.checkRule(actor, body.kind === 'recurring' ? body.recurrence : null, body.timeZone);
+    const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+    const approved = this.canApprove(actor) || !settings.requireApproval;
+    const status: ScheduleStatus =
+      body.kind === 'draft' ? 'draft' : approved ? 'active' : 'awaiting_approval';
+    const now = new Date();
+    const next =
+      status === 'active'
+        ? firstRun(
+            { kind: body.kind, startAt, timeZone: body.timeZone, recurrence: body.recurrence },
+            now,
+          )
+        : null;
+    const id = await this.prisma.db.$transaction(async (tx) => {
+      const s = await tx.socialSchedule.create({
+        data: {
+          organizationId: actor.organizationId,
+          contentId: body.contentId,
+          name: body.name,
+          kind: body.kind,
+          status,
+          accountIds: body.accountIds,
+          destinationIds: body.destinationIds,
+          groupIds: body.groupIds,
+          timeZone: body.timeZone,
+          startAt,
+          recurrence: body.recurrence ?? undefined,
+          captions: body.captions,
+          nextRunAt: next,
+          approvedBy: approved && status === 'active' ? actor.userId : null,
+          approvedAt: approved && status === 'active' ? now : null,
+          createdBy: actor.userId,
+        },
+      });
+      if (content.status === 'draft' && status !== 'draft')
+        await tx.socialContent.update({ where: { id: content.id }, data: { status: 'ready' } });
+      await this.audited(tx, actor, 'social_schedule.created', 'social_schedule', s.id, {
+        contentId: body.contentId,
+        kind: body.kind,
+        status,
+        nextRunAt: next?.toISOString() ?? null,
+      });
+      return s.id;
+    });
+    return this.getSchedule(actor, id);
+  }
+
+  async updateSchedule(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof socialSchedulePatchSchema>,
+  ): Promise<SocialScheduleView> {
+    this.writer(actor);
+    const s = await this.schedule(actor, id);
+    if (s.version !== body.version) throw Problem.conflict();
+    if (s.status === 'cancelled' || s.status === 'completed')
+      throw Problem.conflict('This schedule has ended; make a new one.');
+    const { version, action, ...fields } = body;
+    if (fields.accountIds || fields.destinationIds || fields.groupIds)
+      await this.checkTargets(
+        actor,
+        fields.accountIds ?? s.accountIds,
+        fields.destinationIds ?? s.destinationIds,
+        fields.groupIds ?? s.groupIds,
+      );
+    const timeZone = fields.timeZone ?? s.timeZone;
+    const recurrence =
+      fields.recurrence !== undefined
+        ? fields.recurrence
+        : s.recurrence
+          ? recurrenceSchema.parse(s.recurrence)
+          : null;
+    if (fields.recurrence !== undefined || fields.timeZone)
+      await this.checkRule(actor, s.kind === 'recurring' ? recurrence : null, timeZone);
+    const startAt =
+      fields.startAt !== undefined ? (fields.startAt ? new Date(fields.startAt) : null) : s.startAt;
+    let status = s.status as ScheduleStatus;
+    const now = new Date();
+    let approvedBy = s.approvedBy;
+    if (action === 'approve') {
+      if (!this.canApprove(actor)) throw Problem.forbidden();
+      if (s.status !== 'awaiting_approval' && s.status !== 'draft')
+        throw Problem.conflict('Only schedules waiting for approval can be approved.');
+      status = 'active';
+      approvedBy = actor.userId;
+    } else if (action === 'pause') {
+      if (s.status !== 'active') throw Problem.conflict('Only running schedules can be paused.');
+      status = 'paused';
+    } else if (action === 'resume') {
+      if (s.status !== 'paused') throw Problem.conflict('Only paused schedules can be resumed.');
+      status = 'active';
+    } else if (action === 'cancel') status = 'cancelled';
+    // Editing what goes out needs approval again for people who cannot approve.
+    const edited = Object.keys(fields).length > 0;
+    const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+    if (edited && status === 'active' && !this.canApprove(actor) && settings.requireApproval) {
+      status = 'awaiting_approval';
+      approvedBy = null;
+    }
+    const nextRunAt =
+      status === 'active'
+        ? s.kind === 'recurring' && recurrence
+          ? nextOccurrence(recurrence, timeZone, new Date(now.getTime() - 1), s.runCount)
+          : s.runCount > 0
+            ? null
+            : firstRun({ kind: s.kind, startAt, timeZone, recurrence }, now)
+        : status === 'paused' || status === 'awaiting_approval'
+          ? null
+          : null;
+    await this.prisma.db.$transaction(async (tx) => {
+      const bumped = await tx.socialSchedule.updateMany({
+        where: { id, version },
+        data: {
+          ...(fields.name !== undefined ? { name: fields.name } : {}),
+          ...(fields.accountIds ? { accountIds: fields.accountIds } : {}),
+          ...(fields.destinationIds ? { destinationIds: fields.destinationIds } : {}),
+          ...(fields.groupIds ? { groupIds: fields.groupIds } : {}),
+          ...(fields.timeZone ? { timeZone: fields.timeZone } : {}),
+          ...(fields.startAt !== undefined ? { startAt } : {}),
+          ...(fields.recurrence !== undefined
+            ? { recurrence: fields.recurrence ?? undefined }
+            : {}),
+          status: status === 'active' && !nextRunAt ? 'completed' : status,
+          nextRunAt,
+          approvedBy,
+          approvedAt: approvedBy && approvedBy !== s.approvedBy ? now : undefined,
+          version: { increment: 1 },
+        },
+      });
+      if (!bumped.count) throw Problem.conflict();
+      // Cancelling or pausing also stops runs already made that have not gone out.
+      if (status === 'cancelled' || status === 'paused')
+        await tx.socialPost.updateMany({
+          where: { scheduleId: id, status: 'scheduled', scheduledFor: { gt: now } },
+          data: {
+            status: 'rejected',
+            rejectReason: `Schedule ${status}.`,
+            decidedBy: actor.userId,
+            decidedAt: now,
+          },
+        });
+      await this.audited(
+        tx,
+        actor,
+        `social_schedule.${action ?? 'updated'}`,
+        'social_schedule',
+        id,
+        {
+          status: { from: s.status, to: status },
+          fields: Object.keys(fields),
+        },
+      );
+    });
+    return this.getSchedule(actor, id);
+  }
+
+  // ───────────── Calendar ─────────────
+
+  async calendar(
+    actor: StaffActor,
+    q: z.output<typeof socialCalendarQuerySchema>,
+  ): Promise<SocialCalendarEvent[]> {
+    this.reader(actor);
+    const from = new Date(q.from);
+    const to = new Date(q.to);
+    const org = actor.organizationId;
+    const contentFilter = {
+      ...(q.brand ? { brand: q.brand } : {}),
+      ...(q.campaign ? { campaign: q.campaign } : {}),
+    };
+    const hasContentFilter = Object.keys(contentFilter).length > 0;
+    const posts = await this.prisma.db.socialPost.findMany({
+      where: {
+        organizationId: org,
+        scheduledFor: { gte: from, lt: to },
+        status: { notIn: ['rejected'] },
+        ...(hasContentFilter ? { content: contentFilter } : {}),
+        ...(q.platform ? { targets: { some: { platform: q.platform as never } } } : {}),
+      },
+      include: {
+        targets: { select: { platform: true } },
+        content: { select: { brand: true, campaign: true } },
+        manualTasks: { select: { kind: true } },
+      },
+      take: 2000,
+    });
+    const kindOf = (status: string): SocialCalendarEvent['kind'] =>
+      status === 'published'
+        ? 'published'
+        : status === 'partly_published'
+          ? 'partly_published'
+          : status === 'failed'
+            ? 'failed'
+            : status === 'manual'
+              ? 'manual'
+              : status === 'scheduled' || status === 'publishing'
+                ? 'scheduled'
+                : 'awaiting_approval';
+    const events: SocialCalendarEvent[] = posts.map((p) => ({
+      key: `post:${p.id}`,
+      kind: kindOf(p.status),
+      at: p.scheduledFor.toISOString(),
+      title: p.brief,
+      platforms: [
+        ...new Set([...p.targets.map((t) => t.platform), ...p.manualTasks.map((m) => m.kind)]),
+      ],
+      postId: p.id,
+      scheduleId: p.scheduleId,
+      taskId: null,
+      contentId: p.contentId,
+      brand: p.content?.brand ?? null,
+      campaign: p.content?.campaign ?? null,
+      movable:
+        (p.status === 'scheduled' || p.status === 'awaiting_approval') &&
+        p.scheduledFor > new Date(),
+      version: p.version,
+    }));
+    // Future runs of recurring schedules that are not posts yet.
+    const schedules = await this.prisma.db.socialSchedule.findMany({
+      where: {
+        organizationId: org,
+        status: { in: ['active', 'awaiting_approval'] },
+        ...(hasContentFilter ? { content: contentFilter } : {}),
+      },
+      include: { content: { select: { title: true, brand: true, campaign: true } } },
+    });
+    const now = new Date();
+    for (const s of schedules) {
+      const where = await resolveDestinations(this.prisma.db, org, s);
+      const accounts = where.accountIds.length
+        ? await this.prisma.db.socialAccount.findMany({
+            where: { id: { in: where.accountIds }, organizationId: org },
+            select: { platform: true },
+          })
+        : [];
+      const destinations = where.destinationIds.length
+        ? await this.prisma.db.socialDestination.findMany({
+            where: { id: { in: where.destinationIds }, organizationId: org },
+            select: { kind: true },
+          })
+        : [];
+      const platforms = [
+        ...new Set([...accounts.map((a) => a.platform), ...destinations.map((d) => d.kind)]),
+      ];
+      if (q.platform && !platforms.includes(q.platform)) continue;
+      let runs: Date[] = [];
+      if (s.kind === 'recurring' && s.recurrence) {
+        const rule = recurrenceSchema.safeParse(s.recurrence);
+        if (rule.success) {
+          const start = new Date(Math.max(from.getTime(), (s.nextRunAt ?? now).getTime()));
+          runs = occurrencesBetween(rule.data, s.timeZone, start, to, s.runCount, 400);
+        }
+      } else if (
+        s.status === 'awaiting_approval' &&
+        s.startAt &&
+        s.startAt >= from &&
+        s.startAt < to
+      )
+        runs = [s.startAt];
+      for (const at of runs)
+        events.push({
+          key: `run:${s.id}:${at.toISOString()}`,
+          kind: s.status === 'awaiting_approval' ? 'awaiting_approval' : 'recurring',
+          at: at.toISOString(),
+          title: s.name ?? s.content.title,
+          platforms,
+          postId: null,
+          scheduleId: s.id,
+          taskId: null,
+          contentId: s.contentId,
+          brand: s.content.brand,
+          campaign: s.content.campaign,
+          movable: false,
+          version: null,
+        });
+    }
+    return events.sort((a, b) => a.at.localeCompare(b.at));
+  }
+
+  /** Drag and drop: a single scheduled post (not a recurring run) to another time. */
+  async move(actor: StaffActor, body: z.output<typeof calendarMoveSchema>): Promise<void> {
+    this.writer(actor);
+    const p = await this.prisma.db.socialPost.findFirst({
+      where: { id: body.postId, organizationId: actor.organizationId },
+    });
+    if (!p) throw Problem.notFound();
+    if (p.version !== body.version) throw Problem.conflict();
+    if (!['scheduled', 'awaiting_approval', 'draft_failed'].includes(p.status))
+      throw Problem.conflict('Only posts that have not gone out can be moved.');
+    const at = new Date(body.scheduledFor);
+    if (at.getTime() < Date.now() + 60_000)
+      throw Problem.validation([{ path: 'scheduledFor', message: 'Choose a time in the future.' }]);
+    await this.prisma.db.$transaction(async (tx) => {
+      const r = await tx.socialPost.updateMany({
+        where: { id: p.id, version: body.version },
+        data: { scheduledFor: at, version: { increment: 1 } },
+      });
+      if (!r.count) throw Problem.conflict();
+      await tx.socialManualTask.updateMany({
+        where: { postId: p.id, status: 'pending' },
+        data: { dueAt: at, notifiedAt: null },
+      });
+      await this.audited(tx, actor, 'social_post.rescheduled', 'social_post', p.id, {
+        from: p.scheduledFor.toISOString(),
+        to: at.toISOString(),
+      });
+    });
+  }
+
+  // ───────────── History ─────────────
+
+  async history(
+    actor: StaffActor,
+    q: z.output<typeof socialHistoryQuerySchema>,
+  ): Promise<{ rows: SocialHistoryRow[]; more: boolean }> {
+    this.reader(actor);
+    const take = 50;
+    const rows = await this.prisma.db.socialPostTarget.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        ...(q.status === 'all'
+          ? { status: { in: ['published', 'failed', 'skipped'] } }
+          : { status: q.status }),
+        ...(q.platform ? { platform: q.platform as never } : {}),
+        ...(q.contentId ? { post: { contentId: q.contentId } } : {}),
+      },
+      include: {
+        account: { select: { name: true } },
+        post: {
+          select: {
+            scheduledFor: true,
+            contentId: true,
+            scheduleId: true,
+            brief: true,
+            content: { select: { title: true } },
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      skip: (q.page - 1) * take,
+      take: take + 1,
+    });
+    return {
+      rows: rows.slice(0, take).map((t) => ({
+        targetId: t.id,
+        postId: t.postId,
+        contentId: t.post.contentId,
+        contentTitle: t.post.content?.title ?? t.post.brief,
+        scheduleId: t.post.scheduleId,
+        accountName: t.account.name,
+        platform: t.platform,
+        status: (['published', 'failed', 'skipped'].includes(t.status)
+          ? t.status
+          : 'pending') as SocialHistoryRow['status'],
+        scheduledFor: t.post.scheduledFor.toISOString(),
+        publishedAt: t.publishedAt?.toISOString() ?? null,
+        url: t.url,
+        error: t.error,
+        attempts: t.attempts,
+        externalId: t.externalId,
+      })),
+      more: rows.length > take,
+    };
+  }
+
+  /** Republish one finished post's content now to the same accounts (reuses stored files). */
+  async retryTarget(actor: StaffActor, targetId: string): Promise<void> {
+    this.writer(actor);
+    const t = await this.prisma.db.socialPostTarget.findFirst({
+      where: { id: targetId, organizationId: actor.organizationId },
+      include: { post: true },
+    });
+    if (!t) throw Problem.notFound();
+    if (t.status !== 'failed')
+      throw Problem.conflict('Only failed publications can be tried again.');
+    if (!this.canApprove(actor) && t.post.decidedBy === null)
+      throw Problem.forbidden('An approver must approve this post first.');
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialPostTarget.update({
+        where: { id: t.id },
+        data: { status: 'pending', attempts: 0, error: null },
+      });
+      await tx.socialPost.update({
+        where: { id: t.postId },
+        data: { status: 'scheduled', scheduledFor: new Date(), version: { increment: 1 } },
+      });
+      await this.audited(tx, actor, 'social_post.retry', 'social_post', t.postId, { targetId });
+    });
+  }
+
+  // ───────────── Manual tasks ─────────────
+
+  async tasks(actor: StaffActor, status: ManualTaskStatus | 'all'): Promise<ManualTaskView[]> {
+    this.reader(actor);
+    const rows = await this.prisma.db.socialManualTask.findMany({
+      where: { organizationId: actor.organizationId, ...(status === 'all' ? {} : { status }) },
+      include: {
+        post: {
+          select: {
+            contentId: true,
+            content: { select: { title: true, media: { orderBy: { position: 'asc' } } } },
+          },
+        },
+      },
+      orderBy: { dueAt: status === 'pending' ? 'asc' : 'desc' },
+      take: 200,
+    });
+    const names = await this.names(
+      actor,
+      rows.map((r) => r.doneBy),
+    );
+    return rows.map((t) => ({
+      id: t.id,
+      postId: t.postId,
+      contentId: t.post.contentId,
+      contentTitle: t.post.content?.title ?? null,
+      destinationId: t.destinationId,
+      kind: t.kind,
+      destinationName: t.destinationName,
+      destinationUrl: t.destinationUrl,
+      reason: t.reason,
+      caption: t.caption,
+      media: (t.post.content?.media ?? []).map((m) => this.fileView(m)),
+      dueAt: t.dueAt.toISOString(),
+      status: t.status as ManualTaskStatus,
+      doneBy: t.doneBy ? (names.get(t.doneBy) ?? null) : null,
+      doneAt: t.doneAt?.toISOString() ?? null,
+      postedUrl: t.postedUrl,
+      note: t.note,
+    }));
+  }
+
+  async updateTask(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof manualTaskPatchSchema>,
+  ): Promise<void> {
+    this.writer(actor);
+    const t = await this.prisma.db.socialManualTask.findFirst({
+      where: { id, organizationId: actor.organizationId },
+    });
+    if (!t) throw Problem.notFound();
+    const done = body.status !== 'pending';
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialManualTask.update({
+        where: { id },
+        data: {
+          status: body.status,
+          postedUrl: body.postedUrl,
+          note: body.note,
+          doneBy: done ? actor.userId : null,
+          doneAt: done ? new Date() : null,
+        },
+      });
+      if (body.status === 'done') {
+        const post = await tx.socialPost.findUnique({
+          where: { id: t.postId },
+          select: { contentId: true },
+        });
+        if (post?.contentId)
+          await tx.socialContent.update({
+            where: { id: post.contentId },
+            data: { publishCount: { increment: 1 }, lastPublishedAt: new Date() },
+          });
+      }
+      await this.audited(tx, actor, `social_manual_task.${body.status}`, 'social_manual_task', id, {
+        destination: t.destinationName,
+        postedUrl: body.postedUrl,
+      });
+    });
+  }
+
+  // ───────────── Dashboard ─────────────
+
+  async dashboard(actor: StaffActor): Promise<SocialDashboardView> {
+    this.reader(actor);
+    const org = actor.organizationId;
+    const db = this.prisma.db;
+    const now = new Date();
+    const month = new Date(now.getTime() - 30 * 86_400_000);
+    const [
+      total,
+      templates,
+      archived,
+      scheduled,
+      awaiting,
+      published,
+      failed,
+      targetGroups,
+      activeRecurring,
+      pausedRecurring,
+      manualPending,
+      accounts,
+      manualDest,
+    ] = await Promise.all([
+      db.socialContent.count({ where: { organizationId: org, deletedAt: null } }),
+      db.socialContent.count({ where: { organizationId: org, deletedAt: null, isTemplate: true } }),
+      db.socialContent.count({
+        where: { organizationId: org, deletedAt: null, status: 'archived' },
+      }),
+      db.socialPost.count({
+        where: { organizationId: org, status: { in: ['scheduled', 'publishing'] } },
+      }),
+      db.socialPost.count({ where: { organizationId: org, status: 'awaiting_approval' } }),
+      db.socialPost.count({
+        where: { organizationId: org, status: { in: ['published', 'partly_published'] } },
+      }),
+      db.socialPost.count({ where: { organizationId: org, status: 'failed' } }),
+      db.socialPostTarget.groupBy({
+        by: ['platform', 'status'],
+        where: {
+          organizationId: org,
+          updatedAt: { gte: month },
+          status: { in: ['published', 'failed'] },
+        },
+        _count: { _all: true },
+      }),
+      db.socialSchedule.count({
+        where: { organizationId: org, kind: 'recurring', status: 'active' },
+      }),
+      db.socialSchedule.count({
+        where: { organizationId: org, kind: 'recurring', status: 'paused' },
+      }),
+      db.socialManualTask.count({ where: { organizationId: org, status: 'pending' } }),
+      db.socialAccount.findMany({
+        where: { organizationId: org },
+        select: { enabled: true, credentialsEnc: true, tokenExpiresAt: true, lastError: true },
+      }),
+      db.socialDestination.count({
+        where: { organizationId: org, deletedAt: null, enabled: true },
+      }),
+    ]);
+    const byPlatform = new Map<string, { published: number; failed: number }>();
+    let ok = 0;
+    let bad = 0;
+    for (const g of targetGroups) {
+      const row = byPlatform.get(g.platform) ?? { published: 0, failed: 0 };
+      if (g.status === 'published') {
+        row.published += g._count._all;
+        ok += g._count._all;
+      } else {
+        row.failed += g._count._all;
+        bad += g._count._all;
+      }
+      byPlatform.set(g.platform, row);
+    }
+    const upcoming = (
+      await this.calendar(actor, {
+        from: now.toISOString(),
+        to: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
+      })
+    )
+      .filter(
+        (e) =>
+          e.kind === 'scheduled' ||
+          e.kind === 'recurring' ||
+          e.kind === 'manual' ||
+          e.kind === 'awaiting_approval',
+      )
+      .slice(0, 10);
+    const failures = await this.history(actor, { status: 'failed', page: 1 });
+    const soon = now.getTime() + 7 * 86_400_000;
+    return {
+      library: { total, templates, archived },
+      posts: {
+        scheduled,
+        awaitingApproval: awaiting,
+        published,
+        failed,
+        successRate: ok + bad ? Math.round((ok / (ok + bad)) * 100) : null,
+      },
+      activeRecurring,
+      pausedRecurring,
+      manualPending,
+      accounts: {
+        connected: accounts.filter((a) => a.enabled && a.credentialsEnc).length,
+        expiringSoon: accounts.filter((a) => a.tokenExpiresAt && a.tokenExpiresAt.getTime() < soon)
+          .length,
+        withErrors: accounts.filter((a) => a.lastError).length,
+        manual: manualDest,
+      },
+      upcoming,
+      recentFailures: failures.rows.slice(0, 5),
+      byPlatform: [...byPlatform].map(([platform, v]) => ({ platform, ...v })),
+      engagement: null,
+    };
+  }
+
+  /** Preview of where a schedule would go and why (manual or skipped), without saving. */
+  async previewSchedule(
+    actor: StaffActor,
+    body: z.output<typeof socialScheduleInputSchema>,
+  ): Promise<{
+    automatic: { accountId: string; platform: string }[];
+    manual: { name: string; reason: string }[];
+  }> {
+    this.reader(actor);
+    const content = await this.content(actor, body.contentId);
+    const plan = await planRun(
+      { prisma: this.prisma.db, store: null },
+      { id: 'preview', organizationId: actor.organizationId, ...body },
+      content,
+      { skipCuts: true },
+    );
+    return {
+      automatic: plan.targets.map((t) => ({ accountId: t.accountId, platform: t.platform })),
+      manual: plan.manual.map((m) => ({ name: m.name, reason: m.reason })),
+    };
+  }
+}

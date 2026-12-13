@@ -1,0 +1,610 @@
+import { appendAudit, type Prisma } from '@flydesk/db';
+import {
+  composeCaption,
+  MANUAL_DESTINATION_INFO,
+  nextOccurrence,
+  recurrenceSchema,
+  SOCIAL_PLATFORM_INFO,
+  SOCIAL_PUBLISHING_DEFAULTS,
+  SOCIAL_PUBLISHING_SETTINGS_KEY,
+  type SocialPlatform,
+  type SocialPublishingSettings,
+  socialPublishingSettingsSchema,
+  zonedParts,
+  zonedTimeToUtc,
+} from '@flydesk/shared';
+import { adapterFor } from './adapters/index.js';
+import { cutImage } from './ai.js';
+import type { SocialDeps } from './types.js';
+
+type Tx = Prisma.TransactionClient;
+type Db = Tx | SocialDeps['prisma'];
+
+/**
+ * The social media library's publishing engine (ADR 0051). Schedules are stored in the database
+ * with their next run; the worker turns each due run into one post (unique per schedule and run,
+ * so a restart or a second worker never posts twice) and the existing publishing sweep sends it.
+ * Destinations without a posting API become manual tasks with the caption and files ready.
+ */
+
+export async function loadPublishingSettings(
+  db: Db,
+  organizationId: string,
+): Promise<SocialPublishingSettings> {
+  const row = await db.appSetting.findUnique({
+    where: { organizationId_key: { organizationId, key: SOCIAL_PUBLISHING_SETTINGS_KEY } },
+  });
+  const parsed = socialPublishingSettingsSchema.safeParse(row?.value ?? {});
+  return parsed.success ? parsed.data : SOCIAL_PUBLISHING_DEFAULTS;
+}
+
+/** Storage key of a library photo cut to one platform size. */
+export function libraryCutKey(
+  organizationId: string,
+  fileId: string,
+  width: number,
+  height: number,
+): string {
+  return `social/${organizationId}/library/${fileId}-${String(width)}x${String(height)}.jpg`;
+}
+
+interface FileRow {
+  id: string;
+  organizationId: string;
+  kind: string;
+  storageKey: string;
+  cuts: unknown;
+}
+
+/**
+ * The photo cut to each size these platforms need, made once and kept on the file, so content
+ * published again is not cut or uploaded again.
+ */
+export async function ensureCuts(
+  deps: Pick<SocialDeps, 'prisma' | 'store'>,
+  file: FileRow,
+  platforms: SocialPlatform[],
+): Promise<Record<string, string>> {
+  const cuts = { ...((file.cuts ?? {}) as Record<string, string>) };
+  if (file.kind !== 'image') return cuts;
+  const sizes = new Map<string, { width: number; height: number }>();
+  for (const p of platforms) {
+    const { width, height } = SOCIAL_PLATFORM_INFO[p].image;
+    sizes.set(`${String(width)}x${String(height)}`, { width, height });
+  }
+  const missing = [...sizes].filter(([k]) => !cuts[k]);
+  if (!missing.length) return cuts;
+  if (!deps.store) throw new Error('File storage (S3_*) is not configured on the server.');
+  const original = await deps.store.bytes(file.storageKey);
+  for (const [k, { width, height }] of missing) {
+    const key = libraryCutKey(file.organizationId, file.id, width, height);
+    await deps.store.put(key, await cutImage(original, width, height), 'image/jpeg');
+    cuts[k] = key;
+  }
+  await deps.prisma.socialMediaFile.update({ where: { id: file.id }, data: { cuts } });
+  return cuts;
+}
+
+/** Start and end of the local day that contains `at`. */
+function localDay(at: Date, timeZone: string): { start: Date; end: Date } {
+  const p = zonedParts(at, timeZone);
+  const start = zonedTimeToUtc(p.year, p.month, p.day, 0, 0, timeZone);
+  const next = new Date(Date.UTC(p.year, p.month - 1, p.day) + 86_400_000);
+  const end = zonedTimeToUtc(
+    next.getUTCFullYear(),
+    next.getUTCMonth() + 1,
+    next.getUTCDate(),
+    0,
+    0,
+    timeZone,
+  );
+  return { start, end };
+}
+
+/**
+ * Why this account may not get the post at `slot` under the business's posting rules, or null.
+ * Checks the minimum gap between posts, the daily limit and repeats of the same content.
+ */
+export async function complianceBlock(
+  db: Db,
+  input: {
+    accountId: string;
+    contentId: string;
+    slot: Date;
+    settings: SocialPublishingSettings;
+  },
+): Promise<string | null> {
+  const { accountId, contentId, slot, settings } = input;
+  const live = { in: ['pending', 'published'] };
+  if (settings.minIntervalMinutes > 0) {
+    const gap = settings.minIntervalMinutes * 60_000;
+    const near = await db.socialPostTarget.count({
+      where: {
+        accountId,
+        status: live,
+        post: {
+          scheduledFor: {
+            gt: new Date(slot.getTime() - gap),
+            lt: new Date(slot.getTime() + gap),
+          },
+          status: { notIn: ['rejected'] },
+        },
+      },
+    });
+    if (near > 0)
+      return `Another post goes to this account within ${String(settings.minIntervalMinutes)} minutes (posting rules).`;
+  }
+  const day = localDay(slot, settings.timeZone);
+  const today = await db.socialPostTarget.count({
+    where: {
+      accountId,
+      status: live,
+      post: { scheduledFor: { gte: day.start, lt: day.end }, status: { notIn: ['rejected'] } },
+    },
+  });
+  if (today >= settings.maxPostsPerDay)
+    return `This account already has ${String(settings.maxPostsPerDay)} posts that day (posting rules).`;
+  if (settings.duplicateWindowHours > 0) {
+    const window = settings.duplicateWindowHours * 3_600_000;
+    const same = await db.socialPostTarget.count({
+      where: {
+        accountId,
+        status: live,
+        post: {
+          contentId,
+          scheduledFor: {
+            gt: new Date(slot.getTime() - window),
+            lt: new Date(slot.getTime() + window),
+          },
+          status: { notIn: ['rejected'] },
+        },
+      },
+    });
+    if (same > 0)
+      return `The same content goes to this account within ${String(settings.duplicateWindowHours)} hours (duplicate prevention).`;
+  }
+  return null;
+}
+
+/** Accounts and manual destinations a schedule reaches, with its publishing groups expanded. */
+export async function resolveDestinations(
+  db: Db,
+  organizationId: string,
+  s: { accountIds: string[]; destinationIds: string[]; groupIds: string[] },
+): Promise<{ accountIds: string[]; destinationIds: string[] }> {
+  const groups = s.groupIds.length
+    ? await db.socialPublishingGroup.findMany({
+        where: { id: { in: s.groupIds }, organizationId, deletedAt: null },
+      })
+    : [];
+  return {
+    accountIds: [...new Set([...s.accountIds, ...groups.flatMap((g) => g.accountIds)])],
+    destinationIds: [...new Set([...s.destinationIds, ...groups.flatMap((g) => g.destinationIds)])],
+  };
+}
+
+export interface RunPlan {
+  /** Automatic targets: account, platform, caption, photo key per size or video key. */
+  targets: {
+    accountId: string;
+    platform: SocialPlatform;
+    caption: string;
+    imageKey: string | null;
+    width: number | null;
+    height: number | null;
+    videoKey: string | null;
+  }[];
+  manual: {
+    destinationId: string | null;
+    kind: string;
+    name: string;
+    url: string | null;
+    reason: string;
+    caption: string;
+  }[];
+}
+
+interface ScheduleLike {
+  id: string;
+  organizationId: string;
+  accountIds: string[];
+  destinationIds: string[];
+  groupIds: string[];
+  captions: unknown;
+}
+
+/**
+ * Works out where one run goes: each account automatically when its platform's API can publish
+ * this content, otherwise as a manual task; each manual destination as a manual task.
+ * Photos are cut (once) before the transaction that records the run.
+ */
+export async function planRun(
+  deps: Pick<SocialDeps, 'prisma' | 'store'>,
+  schedule: ScheduleLike,
+  content: {
+    id: string;
+    caption: string;
+    hashtags: string;
+    linkUrl: string | null;
+    whatsappUrl: string | null;
+    media: FileRow[];
+  },
+  /** Previews: say where it goes without cutting photos. */
+  opts: { skipCuts?: boolean } = {},
+): Promise<RunPlan> {
+  const plan: RunPlan = { targets: [], manual: [] };
+  const where = await resolveDestinations(deps.prisma, schedule.organizationId, schedule);
+  const overrides = new Map(
+    ((schedule.captions ?? []) as { accountId: string; caption: string }[]).map((c) => [
+      c.accountId,
+      c.caption,
+    ]),
+  );
+  const base = composeCaption(content);
+  const accounts = await deps.prisma.socialAccount.findMany({
+    where: { id: { in: where.accountIds }, organizationId: schedule.organizationId },
+    select: { id: true, name: true, platform: true, enabled: true, credentialsEnc: true },
+  });
+  const video = content.media.find((m) => m.kind === 'video') ?? null;
+  const photo = content.media.find((m) => m.kind === 'image') ?? null;
+  const autoPlatforms: SocialPlatform[] = [];
+  for (const a of accounts) {
+    const info = SOCIAL_PLATFORM_INFO[a.platform];
+    const caption = overrides.get(a.id) ?? base;
+    const adapter = adapterFor(a.platform);
+    const manual = (reason: string) =>
+      plan.manual.push({
+        destinationId: null,
+        kind: a.platform,
+        name: a.name,
+        url: null,
+        reason,
+        caption,
+      });
+    if (!a.enabled || !a.credentialsEnc) {
+      manual('The account is switched off or disconnected in Settings → Social media.');
+      continue;
+    }
+    if (!info.publish || !adapter?.publish) {
+      manual(`${info.label} does not allow publishing through its API for this account yet.`);
+      continue;
+    }
+    if (video && !adapter.publishesVideo) {
+      manual(
+        `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook and Instagram).`,
+      );
+      continue;
+    }
+    if (a.platform === 'instagram' && !video && !photo) {
+      manual('Instagram needs a photo or a video; this content has neither.');
+      continue;
+    }
+    if (caption.length > info.captionMax) {
+      manual(
+        `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
+      );
+      continue;
+    }
+    plan.targets.push({
+      accountId: a.id,
+      platform: a.platform,
+      caption,
+      imageKey: null,
+      width: null,
+      height: null,
+      videoKey: video && adapter.publishesVideo ? video.storageKey : null,
+    });
+    if (!video) autoPlatforms.push(a.platform);
+  }
+  if (photo && autoPlatforms.length && !opts.skipCuts) {
+    const cuts = await ensureCuts(deps, photo, autoPlatforms);
+    for (const t of plan.targets) {
+      if (t.videoKey) continue;
+      const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
+      const key = cuts[`${String(width)}x${String(height)}`] ?? null;
+      t.imageKey = key;
+      t.width = key ? width : null;
+      t.height = key ? height : null;
+    }
+  }
+  const destinations = where.destinationIds.length
+    ? await deps.prisma.socialDestination.findMany({
+        where: {
+          id: { in: where.destinationIds },
+          organizationId: schedule.organizationId,
+          enabled: true,
+          deletedAt: null,
+        },
+      })
+    : [];
+  for (const d of destinations) {
+    const info =
+      (
+        MANUAL_DESTINATION_INFO as Partial<
+          Record<string, (typeof MANUAL_DESTINATION_INFO)['other']>
+        >
+      )[d.kind] ?? MANUAL_DESTINATION_INFO.other;
+    plan.manual.push({
+      destinationId: d.id,
+      kind: d.kind,
+      name: d.name,
+      url: d.url,
+      reason: `${info.label}: no official publishing API is available, so it is posted by hand.`,
+      caption: base,
+    });
+  }
+  return plan;
+}
+
+/**
+ * Records one run as a post (status scheduled, or manual when nothing goes out automatically)
+ * with its targets and manual tasks. Accounts blocked by the posting rules are kept as skipped
+ * targets with the reason. Returns null when the run already exists.
+ */
+export async function recordRun(
+  tx: Tx,
+  input: {
+    organizationId: string;
+    scheduleId: string | null;
+    contentId: string;
+    title: string;
+    slot: Date;
+    plan: RunPlan;
+    settings: SocialPublishingSettings;
+    createdBy: string | null;
+    approvedBy: string | null;
+  },
+): Promise<{ postId: string; targets: number; skipped: number; manual: number } | null> {
+  if (input.scheduleId) {
+    const exists = await tx.socialPost.findUnique({
+      where: { scheduleId_slotAt: { scheduleId: input.scheduleId, slotAt: input.slot } },
+      select: { id: true },
+    });
+    if (exists) return null;
+  }
+  const targets: (RunPlan['targets'][number] & { skip: string | null })[] = [];
+  for (const t of input.plan.targets) {
+    const skip = await complianceBlock(tx, {
+      accountId: t.accountId,
+      contentId: input.contentId,
+      slot: input.slot,
+      settings: input.settings,
+    });
+    targets.push({ ...t, skip });
+  }
+  const live = targets.filter((t) => !t.skip).length;
+  const status = live ? 'scheduled' : input.plan.manual.length ? 'manual' : 'failed';
+  const post = await tx.socialPost.create({
+    data: {
+      organizationId: input.organizationId,
+      status,
+      source: input.scheduleId ? 'schedule' : 'library',
+      brief: input.title,
+      caption: targets[0]?.caption ?? input.plan.manual[0]?.caption ?? null,
+      withImage: targets.some((t) => t.imageKey),
+      scheduledFor: input.slot,
+      contentId: input.contentId,
+      scheduleId: input.scheduleId,
+      slotAt: input.scheduleId ? input.slot : null,
+      createdBy: input.createdBy,
+      decidedBy: input.approvedBy,
+      decidedAt: input.approvedBy ? new Date() : null,
+      // Nothing to approve: the schedule was approved. Failure alerts reuse this mark.
+      notifiedAt: new Date(),
+      error:
+        !live && targets.length
+          ? `Every account was skipped: ${targets.map((t) => t.skip).join(' ')}`.slice(0, 1000)
+          : null,
+      targets: {
+        create: targets.map((t) => ({
+          organizationId: input.organizationId,
+          accountId: t.accountId,
+          platform: t.platform,
+          caption: t.caption,
+          imageKey: t.imageKey,
+          width: t.width,
+          height: t.height,
+          videoKey: t.videoKey,
+          status: t.skip ? 'skipped' : 'pending',
+          error: t.skip,
+        })),
+      },
+      manualTasks: {
+        create: input.plan.manual.map((m) => ({
+          organizationId: input.organizationId,
+          destinationId: m.destinationId,
+          kind: m.kind,
+          destinationName: m.name,
+          destinationUrl: m.url,
+          reason: m.reason,
+          caption: m.caption,
+          dueAt: input.slot,
+        })),
+      },
+    },
+  });
+  return {
+    postId: post.id,
+    targets: live,
+    skipped: targets.length - live,
+    manual: input.plan.manual.length,
+  };
+}
+
+/**
+ * Due runs of active schedules become posts. Each schedule row is locked while its run is made
+ * (`FOR UPDATE SKIP LOCKED`), the post is unique per schedule and run, and the next run is
+ * computed from the rule, so schedules carry on after restarts and deployments. Runs missed for
+ * longer than the business's catch-up time (server down) are skipped, not posted late in a burst.
+ */
+export async function sweepSchedules(
+  deps: Pick<SocialDeps, 'prisma' | 'store'>,
+  now = new Date(),
+): Promise<{ runs: number; missed: number; completed: number; errors: number }> {
+  const result = { runs: 0, missed: 0, completed: 0, errors: 0 };
+  const due = await deps.prisma.socialSchedule.findMany({
+    where: { status: 'active', nextRunAt: { lte: now } },
+    select: { id: true },
+    orderBy: { nextRunAt: 'asc' },
+    take: 20,
+  });
+  for (const { id } of due) {
+    try {
+      const schedule = await deps.prisma.socialSchedule.findUniqueOrThrow({
+        where: { id },
+        include: { content: { include: { media: { orderBy: { position: 'asc' } } } } },
+      });
+      if (schedule.status !== 'active' || !schedule.nextRunAt) continue;
+      const settings = await loadPublishingSettings(deps.prisma, schedule.organizationId);
+      const plan = await planRun(deps, schedule, schedule.content);
+      const outcome = await deps.prisma.$transaction(
+        async (tx) => {
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM social_schedules
+            WHERE id = ${id}::uuid AND status = 'active' AND next_run_at <= ${now}
+            FOR UPDATE SKIP LOCKED`;
+          if (!locked.length) return null;
+          const fresh = await tx.socialSchedule.findUniqueOrThrow({ where: { id } });
+          const rule =
+            fresh.kind === 'recurring' && fresh.recurrence
+              ? recurrenceSchema.parse(fresh.recurrence)
+              : null;
+          let slot: Date | null = fresh.nextRunAt;
+          let runs = fresh.runCount;
+          let made = 0;
+          let missed = 0;
+          const catchUp = settings.catchUpMinutes * 60_000;
+          // Catch up at most the runs inside the catch-up window; older ones are skipped.
+          while (slot && slot.getTime() <= now.getTime()) {
+            /** A slot already recorded (a replay after a restart) does not count again. */
+            let counted = true;
+            if (now.getTime() - slot.getTime() > catchUp && fresh.kind !== 'now') {
+              missed++;
+              await appendAudit(tx, {
+                organizationId: fresh.organizationId,
+                actorType: 'system',
+                action: 'social_schedule.run_missed',
+                entityType: 'social_schedule',
+                entityId: id,
+                outcome: 'failure',
+                metadata: { slot: slot.toISOString() },
+              });
+            } else {
+              const r = await recordRun(tx, {
+                organizationId: fresh.organizationId,
+                scheduleId: id,
+                contentId: fresh.contentId,
+                title: schedule.name ?? schedule.content.title,
+                slot,
+                plan,
+                settings,
+                createdBy: fresh.createdBy,
+                approvedBy: fresh.approvedBy,
+              });
+              if (!r) counted = false;
+              else {
+                made++;
+                await appendAudit(tx, {
+                  organizationId: fresh.organizationId,
+                  actorType: 'system',
+                  action: 'social_schedule.run',
+                  entityType: 'social_schedule',
+                  entityId: id,
+                  metadata: { slot: slot.toISOString(), ...r },
+                });
+              }
+            }
+            if (counted) runs++;
+            slot = rule ? nextOccurrence(rule, fresh.timeZone, slot, runs) : null;
+          }
+          const finished = !slot;
+          await tx.socialSchedule.update({
+            where: { id },
+            data: {
+              runCount: runs,
+              lastRunAt: now,
+              nextRunAt: slot,
+              ...(finished ? { status: 'completed' } : {}),
+              version: { increment: 1 },
+            },
+          });
+          return { made, missed, finished };
+        },
+        { timeout: 30_000 },
+      );
+      if (!outcome) continue;
+      result.runs += outcome.made;
+      result.missed += outcome.missed;
+      if (outcome.finished) result.completed++;
+    } catch {
+      result.errors++;
+    }
+  }
+  return result;
+}
+
+/**
+ * Manual publishing tasks that are due within 15 minutes and whose people were not reminded:
+ * claimed once, with who to remind (the schedule's author and everyone who approves posts).
+ */
+export async function claimManualReminders(
+  deps: Pick<SocialDeps, 'prisma'>,
+  now = new Date(),
+): Promise<{ taskId: string; title: string; destination: string; userIds: string[] }[]> {
+  const tasks = await deps.prisma.socialManualTask.findMany({
+    where: {
+      status: 'pending',
+      notifiedAt: null,
+      dueAt: { lte: new Date(now.getTime() + 15 * 60_000) },
+    },
+    include: { post: { select: { brief: true, createdBy: true, organizationId: true } } },
+    take: 50,
+  });
+  const out: { taskId: string; title: string; destination: string; userIds: string[] }[] = [];
+  for (const t of tasks) {
+    const claim = await deps.prisma.socialManualTask.updateMany({
+      where: { id: t.id, notifiedAt: null },
+      data: { notifiedAt: now },
+    });
+    if (!claim.count) continue;
+    const users = await deps.prisma.user.findMany({
+      where: {
+        organizationId: t.organizationId,
+        status: 'active',
+        deletedAt: null,
+        roles: {
+          some: { role: { permissions: { some: { permissionKey: 'social_post.approve' } } } },
+        },
+      },
+      select: { id: true },
+    });
+    const ids = new Set(users.map((u) => u.id));
+    if (t.post.createdBy) ids.add(t.post.createdBy);
+    out.push({
+      taskId: t.id,
+      title: t.post.brief,
+      destination: t.destinationName,
+      userIds: [...ids],
+    });
+  }
+  return out;
+}
+
+/** The first run of a schedule from now (once/manual: its start; recurring: the rule's next). */
+export function firstRun(
+  s: {
+    kind: string;
+    startAt: Date | null;
+    timeZone: string;
+    recurrence: unknown;
+  },
+  now = new Date(),
+): Date | null {
+  if (s.kind === 'now') return now;
+  if (s.kind === 'once' || s.kind === 'manual') return s.startAt;
+  if (s.kind === 'recurring' && s.recurrence) {
+    const rule = recurrenceSchema.parse(s.recurrence);
+    return nextOccurrence(rule, s.timeZone, new Date(now.getTime() - 1), 0);
+  }
+  return null;
+}

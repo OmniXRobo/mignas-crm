@@ -52,6 +52,7 @@ const TONE: Record<SocialPostStatus, 'neutral' | 'success' | 'warning' | 'danger
   partly_published: 'warning',
   failed: 'danger',
   rejected: 'neutral',
+  manual: 'neutral',
 };
 
 const EDITABLE: ReadonlySet<SocialPostStatus> = new Set([

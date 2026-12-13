@@ -1,0 +1,440 @@
+import { z } from 'zod';
+import { isTimeZone } from './appointments.js';
+import { recurrenceSchema, type RecurrenceRule } from './recurrence.js';
+import type { SocialPlatform } from './social.js';
+
+/**
+ * Social media library, scheduling and publishing (ADR 0051): reusable content with photos and
+ * videos, publishing groups, one-off and recurring schedules, assisted manual publishing where a
+ * platform offers no posting API, a calendar and a dashboard. Automatic publishing goes through
+ * the existing approval and publishing pipeline (ADR 0047).
+ */
+
+// ───────────── Manual (assisted) destinations ─────────────
+
+/**
+ * Places the CRM cannot post to through an official API (or not yet, until the platform approves
+ * the business): it prepares the caption and files, reminds people, and opens the destination.
+ */
+export const MANUAL_DESTINATION_KINDS = [
+  'facebook_group',
+  'linkedin_group',
+  'linkedin_profile',
+  'tiktok',
+  'pinterest',
+  'snapchat',
+  'youtube',
+  'whatsapp_channel',
+  'whatsapp_status',
+  'telegram',
+  'other',
+] as const;
+export type ManualDestinationKind = (typeof MANUAL_DESTINATION_KINDS)[number];
+
+/** Why each kind is manual (checked 2026-12-13, docs/integrations/social-publishing.md). */
+export const MANUAL_DESTINATION_INFO: Record<
+  ManualDestinationKind,
+  { label: string; reasonKey: string }
+> = {
+  facebook_group: { label: 'Facebook Group', reasonKey: 'facebookGroup' },
+  linkedin_group: { label: 'LinkedIn Group', reasonKey: 'linkedinGroup' },
+  linkedin_profile: { label: 'LinkedIn personal profile', reasonKey: 'linkedinProfile' },
+  tiktok: { label: 'TikTok', reasonKey: 'tiktok' },
+  pinterest: { label: 'Pinterest', reasonKey: 'pinterest' },
+  snapchat: { label: 'Snapchat', reasonKey: 'snapchat' },
+  youtube: { label: 'YouTube', reasonKey: 'youtube' },
+  whatsapp_channel: { label: 'WhatsApp Channel', reasonKey: 'whatsappChannel' },
+  whatsapp_status: { label: 'WhatsApp Status', reasonKey: 'whatsappStatus' },
+  telegram: { label: 'Telegram', reasonKey: 'other' },
+  other: { label: 'Other', reasonKey: 'other' },
+};
+
+const httpsUrl = z
+  .url({ protocol: /^https$/, message: 'Use a full https:// link.' })
+  .max(1000, 'Use a shorter link.');
+
+export const manualDestinationInputSchema = z.object({
+  kind: z.enum(MANUAL_DESTINATION_KINDS),
+  name: z.string().trim().min(1).max(120),
+  url: httpsUrl,
+  brand: z.string().trim().max(80).nullable().default(null),
+  notes: z.string().trim().max(1000).nullable().default(null),
+  enabled: z.boolean().default(true),
+});
+
+export interface ManualDestinationView {
+  id: string;
+  kind: ManualDestinationKind;
+  name: string;
+  url: string;
+  brand: string | null;
+  notes: string | null;
+  enabled: boolean;
+  createdAt: string;
+}
+
+// ───────────── Publishing groups ─────────────
+
+export const publishingGroupInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(500).nullable().default(null),
+    accountIds: z.array(z.uuid()).max(100).default([]),
+    destinationIds: z.array(z.uuid()).max(100).default([]),
+  })
+  .refine((g) => g.accountIds.length + g.destinationIds.length > 0, {
+    message: 'Add at least one account or destination.',
+    path: ['accountIds'],
+  });
+
+export interface PublishingGroupView {
+  id: string;
+  name: string;
+  description: string | null;
+  accountIds: string[];
+  destinationIds: string[];
+  createdAt: string;
+}
+
+// ───────────── Library ─────────────
+
+export const SOCIAL_CONTENT_STATUSES = ['draft', 'ready', 'archived'] as const;
+export type SocialContentStatus = (typeof SOCIAL_CONTENT_STATUSES)[number];
+
+const optionalText = (max: number) => z.string().trim().max(max).nullable().default(null);
+
+export const socialContentInputSchema = z.object({
+  title: z.string().trim().min(1, 'Give the post a title.').max(200),
+  caption: z.string().trim().max(5000).default(''),
+  hashtags: z.string().trim().max(1000).default(''),
+  linkUrl: httpsUrl.nullable().default(null),
+  /** A wa.me link or other https link that opens a WhatsApp chat. */
+  whatsappUrl: httpsUrl.nullable().default(null),
+  brand: optionalText(80),
+  departmentId: z.uuid().nullable().default(null),
+  category: optionalText(80),
+  campaign: optionalText(120),
+  isTemplate: z.boolean().default(false),
+  status: z.enum(['draft', 'ready']).default('draft'),
+});
+
+export const socialContentPatchSchema = socialContentInputSchema.partial().extend({
+  version: z.number().int().positive(),
+  status: z.enum(SOCIAL_CONTENT_STATUSES).optional(),
+  /** New order of the content's files (ids); files left out are kept at the end. */
+  mediaOrder: z.array(z.uuid()).max(20).optional(),
+});
+
+export const socialContentQuerySchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  status: z.enum([...SOCIAL_CONTENT_STATUSES, 'all']).default('all'),
+  brand: z.string().trim().max(80).optional(),
+  category: z.string().trim().max(80).optional(),
+  campaign: z.string().trim().max(120).optional(),
+  departmentId: z.uuid().optional(),
+  templates: z.enum(['only', 'exclude', 'all']).default('all'),
+});
+
+/** Largest photo and video accepted in the library (bytes). */
+export const LIBRARY_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
+export const LIBRARY_VIDEO_MAX_BYTES = 200 * 1024 * 1024;
+export const LIBRARY_MAX_FILES = 10;
+
+export interface SocialMediaFileView {
+  id: string;
+  kind: 'image' | 'video';
+  name: string;
+  mimeType: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  position: number;
+}
+
+export interface SocialContentView {
+  id: string;
+  title: string;
+  caption: string;
+  hashtags: string;
+  linkUrl: string | null;
+  whatsappUrl: string | null;
+  brand: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
+  category: string | null;
+  campaign: string | null;
+  isTemplate: boolean;
+  status: SocialContentStatus;
+  media: SocialMediaFileView[];
+  /** How many times it was published (each target that went out). */
+  publishCount: number;
+  lastPublishedAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+/** The full text that goes out: caption, hashtags and links, in that order. */
+export function composeCaption(c: {
+  caption: string;
+  hashtags: string;
+  linkUrl: string | null;
+  whatsappUrl: string | null;
+}): string {
+  return [c.caption.trim(), c.linkUrl ?? '', c.whatsappUrl ?? '', c.hashtags.trim()]
+    .filter((p) => p.length > 0)
+    .join('\n\n');
+}
+
+// ───────────── Schedules ─────────────
+
+export const SCHEDULE_KINDS = ['now', 'once', 'recurring', 'manual', 'draft'] as const;
+export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
+
+export const SCHEDULE_STATUSES = [
+  'draft',
+  'awaiting_approval',
+  'active',
+  'paused',
+  'completed',
+  'cancelled',
+] as const;
+export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
+
+export const DEFAULT_SOCIAL_TIME_ZONE = 'Asia/Dubai';
+
+const timeZone = z.string().trim().min(1).max(64).refine(isTimeZone, 'Choose a time zone.');
+
+export const socialScheduleInputSchema = z
+  .object({
+    contentId: z.uuid(),
+    name: z.string().trim().max(120).nullable().default(null),
+    /**
+     * now: publish at once; once: at `startAt`; recurring: by `recurrence`; manual: reminders and
+     * a prepared package only, at `startAt`; draft: saved without running.
+     */
+    kind: z.enum(SCHEDULE_KINDS),
+    accountIds: z.array(z.uuid()).max(100).default([]),
+    destinationIds: z.array(z.uuid()).max(100).default([]),
+    groupIds: z.array(z.uuid()).max(50).default([]),
+    timeZone: timeZone.default(DEFAULT_SOCIAL_TIME_ZONE),
+    startAt: z.iso.datetime({ offset: true }).nullable().default(null),
+    recurrence: recurrenceSchema.nullable().default(null),
+    /** Per account caption overrides (otherwise the content's caption). */
+    captions: z
+      .array(z.object({ accountId: z.uuid(), caption: z.string().max(5000) }))
+      .max(100)
+      .default([]),
+  })
+  .superRefine((s, ctx) => {
+    if (s.accountIds.length + s.destinationIds.length + s.groupIds.length === 0)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accountIds'],
+        message: 'Choose at least one account, destination or publishing group.',
+      });
+    if ((s.kind === 'once' || s.kind === 'manual') && !s.startAt)
+      ctx.addIssue({ code: 'custom', path: ['startAt'], message: 'Choose the date and time.' });
+    if (s.kind === 'recurring' && !s.recurrence)
+      ctx.addIssue({ code: 'custom', path: ['recurrence'], message: 'Set how often it repeats.' });
+  });
+export type SocialScheduleInput = z.input<typeof socialScheduleInputSchema>;
+
+export const socialSchedulePatchSchema = z.object({
+  version: z.number().int().positive(),
+  /** pause, resume, cancel (stops all future runs) or approve. */
+  action: z.enum(['pause', 'resume', 'cancel', 'approve']).optional(),
+  name: z.string().trim().max(120).nullable().optional(),
+  accountIds: z.array(z.uuid()).max(100).optional(),
+  destinationIds: z.array(z.uuid()).max(100).optional(),
+  groupIds: z.array(z.uuid()).max(50).optional(),
+  timeZone: timeZone.optional(),
+  startAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  recurrence: recurrenceSchema.nullable().optional(),
+});
+
+export interface SocialScheduleView {
+  id: string;
+  contentId: string;
+  contentTitle: string;
+  name: string | null;
+  kind: ScheduleKind;
+  status: ScheduleStatus;
+  accountIds: string[];
+  destinationIds: string[];
+  groupIds: string[];
+  timeZone: string;
+  startAt: string | null;
+  recurrence: RecurrenceRule | null;
+  runCount: number;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  /** The next few runs (for the screen), in UTC. */
+  upcoming: string[];
+  createdBy: string | null;
+  approvedBy: string | null;
+  createdAt: string;
+  version: number;
+}
+
+// ───────────── Manual publishing tasks ─────────────
+
+export const MANUAL_TASK_STATUSES = ['pending', 'done', 'skipped'] as const;
+export type ManualTaskStatus = (typeof MANUAL_TASK_STATUSES)[number];
+
+export const manualTaskPatchSchema = z.object({
+  status: z.enum(['done', 'skipped', 'pending']),
+  postedUrl: httpsUrl.nullable().default(null),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+
+export interface ManualTaskView {
+  id: string;
+  postId: string;
+  contentId: string | null;
+  contentTitle: string | null;
+  destinationId: string | null;
+  kind: string;
+  destinationName: string;
+  destinationUrl: string | null;
+  /** Why it is manual (no API, video not supported by the API, approval pending…). */
+  reason: string;
+  caption: string;
+  media: SocialMediaFileView[];
+  dueAt: string;
+  status: ManualTaskStatus;
+  doneBy: string | null;
+  doneAt: string | null;
+  postedUrl: string | null;
+  note: string | null;
+}
+
+// ───────────── Calendar and history ─────────────
+
+export const socialCalendarQuerySchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+    platform: z.string().trim().max(40).optional(),
+    brand: z.string().trim().max(80).optional(),
+    campaign: z.string().trim().max(120).optional(),
+  })
+  .refine((q) => new Date(q.to).getTime() - new Date(q.from).getTime() <= 62 * 86_400_000, {
+    message: 'Show at most two months at once.',
+    path: ['to'],
+  });
+
+export type CalendarEventKind =
+  | 'scheduled'
+  | 'awaiting_approval'
+  | 'recurring'
+  | 'published'
+  | 'partly_published'
+  | 'failed'
+  | 'manual';
+
+export interface SocialCalendarEvent {
+  /** post:<id>, run:<scheduleId>:<iso>, task:<id>. */
+  key: string;
+  kind: CalendarEventKind;
+  at: string;
+  title: string;
+  platforms: string[];
+  postId: string | null;
+  scheduleId: string | null;
+  taskId: string | null;
+  contentId: string | null;
+  brand: string | null;
+  campaign: string | null;
+  /** Can be dragged to another time (a single post that has not gone out yet). */
+  movable: boolean;
+  /** The post's version, sent back when it is moved. */
+  version: number | null;
+}
+
+export const calendarMoveSchema = z.object({
+  postId: z.uuid(),
+  version: z.number().int().positive(),
+  scheduledFor: z.iso.datetime({ offset: true }),
+});
+
+export const socialHistoryQuerySchema = z.object({
+  contentId: z.uuid().optional(),
+  status: z.enum(['published', 'failed', 'all']).default('all'),
+  platform: z.string().trim().max(40).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+
+export interface SocialHistoryRow {
+  targetId: string;
+  postId: string;
+  contentId: string | null;
+  contentTitle: string | null;
+  scheduleId: string | null;
+  accountName: string;
+  platform: SocialPlatform;
+  status: 'pending' | 'published' | 'failed' | 'skipped';
+  scheduledFor: string;
+  publishedAt: string | null;
+  url: string | null;
+  error: string | null;
+  attempts: number;
+  /** The platform's id for the published post. */
+  externalId: string | null;
+}
+
+// ───────────── Publishing rules (compliance) ─────────────
+
+export const socialPublishingSettingsSchema = z.object({
+  /** At least this many minutes between two posts on one account. */
+  minIntervalMinutes: z.number().int().min(0).max(10_080).default(60),
+  /** At most this many posts per account per day (Dubai day by default). */
+  maxPostsPerDay: z.number().int().min(1).max(100).default(10),
+  /** The same content is not posted to the same account again within this many hours. */
+  duplicateWindowHours: z.number().int().min(0).max(8760).default(24),
+  /** Runs missed while the server was down are made up if not older than this (minutes). */
+  catchUpMinutes: z.number().int().min(0).max(1440).default(60),
+  /** Posts from people without approval rights wait for an approver. */
+  requireApproval: z.boolean().default(true),
+  timeZone: timeZone.default(DEFAULT_SOCIAL_TIME_ZONE),
+});
+export type SocialPublishingSettings = z.output<typeof socialPublishingSettingsSchema>;
+export const SOCIAL_PUBLISHING_DEFAULTS: SocialPublishingSettings =
+  socialPublishingSettingsSchema.parse({});
+export const SOCIAL_PUBLISHING_SETTINGS_KEY = 'social.publishing';
+
+// ───────────── Dashboard ─────────────
+
+export interface SocialDashboardView {
+  library: { total: number; templates: number; archived: number };
+  posts: {
+    scheduled: number;
+    awaitingApproval: number;
+    published: number;
+    failed: number;
+    /** Published targets ÷ finished targets in the last 30 days, 0–100, or null. */
+    successRate: number | null;
+  };
+  activeRecurring: number;
+  pausedRecurring: number;
+  manualPending: number;
+  accounts: { connected: number; expiringSoon: number; withErrors: number; manual: number };
+  upcoming: SocialCalendarEvent[];
+  recentFailures: SocialHistoryRow[];
+  byPlatform: { platform: string; published: number; failed: number }[];
+  /** Engagement is not read from the platforms yet; null says so on the screen. */
+  engagement: null;
+}
+
+export interface SocialLibraryOptions {
+  accounts: { id: string; name: string; platform: SocialPlatform; publish: boolean }[];
+  destinations: ManualDestinationView[];
+  groups: PublishingGroupView[];
+  departments: { id: string; name: string }[];
+  brands: string[];
+  categories: string[];
+  campaigns: string[];
+  settings: SocialPublishingSettings;
+  can: { create: boolean; approve: boolean; manage: boolean };
+}
