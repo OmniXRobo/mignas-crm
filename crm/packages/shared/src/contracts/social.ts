@@ -389,6 +389,8 @@ export const SOCIAL_POST_STATUSES = [
   'partly_published',
   'failed',
   'rejected',
+  /** Library posts that only go to manual destinations (ADR 0051). */
+  'manual',
 ] as const;
 export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
 
@@ -444,7 +446,7 @@ export interface SocialPostTargetView {
   ownPhoto: boolean;
   width: number | null;
   height: number | null;
-  status: 'pending' | 'published' | 'failed';
+  status: 'pending' | 'published' | 'failed' | 'skipped';
   url: string | null;
   error: string | null;
   publishedAt: string | null;

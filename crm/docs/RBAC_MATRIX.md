@@ -121,3 +121,14 @@ monthly counts: ADR 0049.
 5. **UI** hides what can't be used, but is never the control.
 
 Test matrix: for each role × resource × action × scope, a fixture world (two branches, three departments, records owned by different users, one client, one candidate) asserts allowed rows returned, denied rows absent, masked fields masked.
+
+## Social library and lead automation (ADRs 0051, 0052)
+
+| Resource · action                                                      | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ---------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Social library, schedules (`social_post.create`)                       | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Approve schedules (`social_post.approve`)                              | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Destinations, groups, publishing rules (`social_account.manage`)       | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Lead automation · read (`lead_routing.read`)                           | A                       | ✗                    | A                 | A             | D                          | ✗     |
+| Lead automation · rules, teams, settings, keys (`lead_routing.manage`) | A                       | ✗                    | A                 | A             | ✗                          | ✗     |
+| Assign or reassign a lead (`lead_routing.assign`)                      | A                       | ✗                    | ✗                 | A             | D                          | ✗     |

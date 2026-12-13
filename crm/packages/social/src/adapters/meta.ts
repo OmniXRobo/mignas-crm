@@ -60,8 +60,27 @@ export const facebook: SocialAdapter = {
   },
 
   /** POST /{page-id}/photos (image with message) or /{page-id}/feed (text only). */
+  publishesVideo: true,
+
   async publish(ctx, input: PublishInput): Promise<PublishResult> {
     const page = ctx.account.externalId;
+    if (input.video) {
+      // Pages API, Video API: POST /{page-id}/videos with the file (multipart `source`).
+      const form = new FormData();
+      form.set('description', input.caption);
+      form.set(
+        'source',
+        new Blob([input.video.bytes], { type: input.video.mimeType }),
+        'video.mp4',
+      );
+      const r = await call<{ id?: string }>(ctx.fetch, 'Meta', graph(ctx, `${page}/videos`), {
+        headers: auth(ctx),
+        body: form,
+        timeoutMs: 600_000,
+      });
+      if (!r.data.id) throw new SocialApiError('Meta did not return the video id.');
+      return { externalId: r.data.id, url: `https://www.facebook.com/${page}/videos/${r.data.id}` };
+    }
     if (input.image) {
       const form = new FormData();
       form.set('message', input.caption);
@@ -87,6 +106,9 @@ export const facebook: SocialAdapter = {
 
 const CONTAINER_WAIT_MS = 3000;
 const CONTAINER_TRIES = 10;
+/** Reels take longer to process than photos (up to about five minutes here). */
+const VIDEO_CONTAINER_TRIES = 60;
+const VIDEO_CONTAINER_WAIT_MS = 5000;
 
 export const instagram: SocialAdapter = {
   dmBlocked,
@@ -112,26 +134,31 @@ export const instagram: SocialAdapter = {
    * Content publishing: POST /{ig-user-id}/media (image_url, caption) → wait for the container →
    * POST /{ig-user-id}/media_publish. Instagram fetches the JPEG from our public address.
    */
+  publishesVideo: true,
+
   async publish(ctx, input: PublishInput): Promise<PublishResult> {
-    if (!input.image) throw new SocialApiError('Instagram posts need an image.');
-    if (!input.image.publicUrl)
+    const media = input.video ?? input.image;
+    if (!media) throw new SocialApiError('Instagram posts need a photo or a video.');
+    if (!media.publicUrl)
       throw new SocialApiError(
-        'Instagram needs the image at a public address: set PUBLIC_API_URL on the server.',
+        'Instagram needs the file at a public address: set PUBLIC_API_URL on the server.',
       );
     const ig = ctx.account.externalId;
+    // Content publishing: a video goes out as a Reel (media_type REELS, video_url).
+    const body = input.video
+      ? { media_type: 'REELS', video_url: media.publicUrl, caption: input.caption }
+      : { image_url: media.publicUrl, caption: input.caption };
     const container = await call<{ id?: string }>(
       ctx.fetch,
       'Instagram',
       graph(ctx, `${ig}/media`),
-      {
-        headers: auth(ctx),
-        json: { image_url: input.image.publicUrl, caption: input.caption },
-        timeoutMs: 120_000,
-      },
+      { headers: auth(ctx), json: body, timeoutMs: 120_000 },
     );
     const creationId = container.data.id;
     if (!creationId) throw new SocialApiError('Instagram did not return a media container.');
-    for (let i = 0; i < CONTAINER_TRIES; i++) {
+    const tries = input.video ? VIDEO_CONTAINER_TRIES : CONTAINER_TRIES;
+    const wait = input.video ? VIDEO_CONTAINER_WAIT_MS : CONTAINER_WAIT_MS;
+    for (let i = 0; i < tries; i++) {
       const s = await call<{ status_code?: string; status?: string }>(
         ctx.fetch,
         'Instagram',
@@ -140,8 +167,8 @@ export const instagram: SocialAdapter = {
       );
       if (s.data.status_code === 'FINISHED') break;
       if (s.data.status_code === 'ERROR' || s.data.status_code === 'EXPIRED')
-        throw new SocialApiError(`Instagram could not use the image: ${s.data.status ?? 'error'}`);
-      await new Promise((r) => setTimeout(r, CONTAINER_WAIT_MS));
+        throw new SocialApiError(`Instagram could not use the file: ${s.data.status ?? 'error'}`);
+      await new Promise((r) => setTimeout(r, wait));
     }
     const pub = await call<{ id?: string }>(
       ctx.fetch,

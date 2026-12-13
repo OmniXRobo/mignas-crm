@@ -109,7 +109,7 @@ test('invite a colleague who then sets a password and an authenticator', async (
   await dialog.getByLabel('Full name').fill(STAFF.name);
   await dialog.getByLabel('An email').check();
   await dialog.getByLabel('Email', { exact: true }).fill(STAFF.email);
-  await dialog.getByLabel('Department').selectOption('sales');
+  await dialog.getByLabel('Department', { exact: true }).selectOption('sales');
   await dialog.getByLabel('Staff', { exact: true }).check();
   await dialog.getByLabel('Send an invite link').check();
   await shot(page, 'invite-dialog-light-en');
@@ -168,7 +168,7 @@ test('create a colleague with a temporary password, and give them a new one', as
   await dialog.getByLabel('Full name').fill(TEMP.name);
   await dialog.getByLabel('An email').check();
   await dialog.getByLabel('Email', { exact: true }).fill(TEMP.email);
-  await dialog.getByLabel('Department').selectOption('sales');
+  await dialog.getByLabel('Department', { exact: true }).selectOption('sales');
   await dialog.getByLabel('Staff', { exact: true }).check();
   await expect(dialog.getByLabel('Give them a temporary password')).toBeChecked();
   await dialog.getByRole('button', { name: /create account/i }).click();
@@ -213,7 +213,7 @@ test('a staff ID with no email signs in with the ID', async ({ page, browser }) 
   await dialog.getByLabel('Full name').fill('Rashid Visa');
   await expect(dialog.getByLabel('A staff ID (no email needed)')).toBeChecked();
   await dialog.getByLabel('Staff ID', { exact: true }).fill('rashid.v');
-  await dialog.getByLabel('Department').selectOption('support');
+  await dialog.getByLabel('Department', { exact: true }).selectOption('support');
   await dialog.getByLabel('Staff', { exact: true }).check();
   await shot(page, 'staff-id-dialog-light-en');
   await dialog.getByRole('button', { name: /create account/i }).click();

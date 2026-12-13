@@ -42,6 +42,9 @@ export const RESOURCES = {
 
   // Attendance and field tracking (ADR 0048)
   attendance: ['record', 'read', 'manage'],
+
+  // Lead assignment, campaign mapping and distribution (ADR 0052)
+  lead_routing: ['read', 'manage', 'assign'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;

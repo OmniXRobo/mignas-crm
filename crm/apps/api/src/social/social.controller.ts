@@ -419,8 +419,8 @@ export class SocialMediaController {
   @Get(':file')
   @ApiExcludeEndpoint()
   async media(@Param('file') file: string, @Res() res: Response): Promise<void> {
-    const m = /^([A-Za-z0-9_-]{32})\.jpg$/.exec(file);
+    const m = /^([A-Za-z0-9_-]{32})\.(jpg|mp4)$/.exec(file);
     if (!m?.[1]) throw Problem.notFound();
-    await this.posts.publicImage(m[1], res);
+    await this.posts.publicImage(m[1], res, m[2] === 'mp4');
   }
 }

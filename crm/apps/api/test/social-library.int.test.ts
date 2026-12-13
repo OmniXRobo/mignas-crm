@@ -1,0 +1,467 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { INestApplication } from '@nestjs/common';
+import { createPrismaClient, hashPassword, parseKeyring, type PrismaClient } from '@flydesk/db';
+import { ObjectStore } from '@flydesk/inbox';
+import {
+  encryptCredentials,
+  recoverStuckPublishing,
+  sweepPublish,
+  sweepSchedules,
+} from '@flydesk/social';
+import type {
+  ManualDestinationView,
+  ManualTaskView,
+  PublishingGroupView,
+  SocialCalendarEvent,
+  SocialContentView,
+  SocialDashboardView,
+  SocialHistoryRow,
+  SocialLibraryOptions,
+  SocialScheduleView,
+} from '@flydesk/shared';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { createApp } from '../src/bootstrap.js';
+import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
+
+/**
+ * The social media library over real HTTP (ADR 0051): content with photos and videos, publishing
+ * groups mixing an API account and a by-hand destination, publish-now, one-off and recurring
+ * schedules through the worker's sweeps against a stand-in for graph.facebook.com, the
+ * publishing rules, failure and retry, restart recovery, the calendar and company isolation.
+ */
+const PASSWORD = 'a long enough password 1';
+const PAGE = '777000999222';
+const PAGE_TOKEN = 'EAAG-library-page-token-0000000000';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** The start of an MP4 file: an `ftyp` box (enough for the type check). */
+const MP4 = Buffer.concat([
+  Buffer.from([0, 0, 0, 0x18]),
+  Buffer.from('ftypmp42'),
+  Buffer.from([0, 0, 0, 0]),
+  Buffer.from('mp42isom'),
+  Buffer.alloc(64),
+]);
+
+let app: INestApplication;
+let db: PrismaClient;
+let graph: Server;
+let graphUrl = '';
+let manager: Agent;
+let viewer: Agent;
+let accountId = '';
+let store: ObjectStore;
+const published: { message?: string }[] = [];
+
+function startGraph(): Promise<string> {
+  graph = createServer((req, res) => {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    };
+    const url = new URL(req.url ?? '/', 'http://graph.test');
+    let body = '';
+    req.on('data', (c: Buffer) => (body += c.toString()));
+    req.on('end', () => {
+      if (req.headers.authorization !== `Bearer ${PAGE_TOKEN}`) {
+        send(400, { error: { message: 'Invalid OAuth access token', code: 190 } });
+        return;
+      }
+      if (url.pathname === `/v25.0/${PAGE}/feed` && req.method === 'POST') {
+        const msg = JSON.parse(body) as { message?: string };
+        if (msg.message?.includes('FAIL')) {
+          send(500, { error: { message: 'An unexpected error has occurred', code: 2 } });
+          return;
+        }
+        published.push(msg);
+        send(200, { id: `${PAGE}_${String(published.length)}` });
+        return;
+      }
+      send(404, { error: { message: 'Unknown path', code: 100 } });
+    });
+  });
+  return new Promise((resolve) => {
+    graph.listen(0, '127.0.0.1', () => {
+      resolve(`http://127.0.0.1:${String((graph.address() as AddressInfo).port)}`);
+    });
+  });
+}
+
+async function staff(email: string, roleKey: string) {
+  const org = await db.organization.findFirstOrThrow({ orderBy: { createdAt: 'asc' } });
+  const branch = await db.branch.findFirstOrThrow({ where: { organizationId: org.id } });
+  const role = await db.role.findFirstOrThrow({ where: { key: roleKey, organizationId: org.id } });
+  const user = await db.user.upsert({
+    where: { organizationId_email: { organizationId: org.id, email } },
+    update: {},
+    create: {
+      organizationId: org.id,
+      branchId: branch.id,
+      email,
+      displayName: email.split('@')[0] ?? email,
+      status: 'active',
+      passwordHash: await hashPassword(PASSWORD),
+      roles: { create: { roleId: role.id } },
+    },
+  });
+  return { id: user.id, agent: (await signInAndEnroll(app, email, PASSWORD)).agent };
+}
+
+const keyring = () => parseKeyring(`1:${inject('encryptionKey')}`, 1);
+const deps = () => ({
+  prisma: db,
+  keyring: keyring(),
+  store,
+  graphBase: graphUrl,
+  graphVersion: 'v25.0',
+  linkedinVersion: '202605',
+  publicApiUrl: null,
+});
+
+async function newContent(title: string, caption: string): Promise<SocialContentView> {
+  return (
+    await manager
+      .post('/api/v1/social/library/contents')
+      .send({ title, caption, hashtags: '#Dubai', status: 'ready' })
+      .expect(201)
+  ).body as SocialContentView;
+}
+
+async function schedule(body: Record<string, unknown>): Promise<SocialScheduleView> {
+  return (await manager.post('/api/v1/social/library/schedules').send(body).expect(201))
+    .body as SocialScheduleView;
+}
+
+beforeAll(async () => {
+  graphUrl = await startGraph();
+  applyTestEnv({ META_GRAPH_BASE_URL: graphUrl, WEBHOOK_BASE_URL: undefined });
+  app = await createApp({ logger: false });
+  await app.init();
+  db = createPrismaClient({ connectionString: inject('databaseUrl'), max: 2 });
+  store = new ObjectStore({
+    endpoint: inject('s3Endpoint'),
+    region: 'us-east-1',
+    accessKey: 'flydesk-test',
+    secretKey: 'flydesk-test-secret',
+    bucket: 'flydesk-media',
+  });
+  manager = (await staff('sl.manager@demo.test', 'social_manager')).agent;
+  viewer = (await staff('sl.viewer@demo.test', 'staff')).agent;
+  const org = await db.organization.findFirstOrThrow({ orderBy: { createdAt: 'asc' } });
+  accountId = (
+    await db.socialAccount.create({
+      data: {
+        organizationId: org.id,
+        platform: 'facebook',
+        externalId: PAGE,
+        name: 'Library test page',
+        credentialsEnc: encryptCredentials(keyring(), { accessToken: PAGE_TOKEN }),
+        subscribedAt: new Date(),
+      },
+    })
+  ).id;
+});
+
+afterAll(async () => {
+  store.destroy();
+  await db.$disconnect();
+  await app.close();
+  await new Promise((r) => graph.close(r));
+});
+
+describe('content library', () => {
+  it('keeps people without social rights out', async () => {
+    await viewer.get('/api/v1/social/library/options').expect(403);
+    await viewer.post('/api/v1/social/library/contents').send({ title: 'x' }).expect(403);
+    const o = (await manager.get('/api/v1/social/library/options').expect(200))
+      .body as SocialLibraryOptions;
+    expect(o.can).toEqual({ create: true, approve: true, manage: true });
+    expect(o.settings.timeZone).toBe('Asia/Dubai');
+    expect(o.accounts.some((a) => a.id === accountId && a.publish)).toBe(true);
+  });
+
+  it('creates, edits with version checks, searches, and holds photos and videos', async () => {
+    const c = await newContent('Office space promo', 'Offices from AED 20,000 a year.');
+    expect(c.status).toBe('ready');
+    await manager
+      .patch(`/api/v1/social/library/contents/${c.id}`)
+      .send({ version: c.version + 5, title: 'Stale' })
+      .expect(409);
+    const edited = (
+      await manager
+        .patch(`/api/v1/social/library/contents/${c.id}`)
+        .send({ version: c.version, campaign: 'Q1 offices', brand: 'Mignas' })
+        .expect(200)
+    ).body as SocialContentView;
+    expect(edited.campaign).toBe('Q1 offices');
+    const withPhoto = (
+      await manager
+        .post(`/api/v1/social/library/contents/${c.id}/media`)
+        .attach('file', PNG, 'photo.png')
+        .expect(201)
+    ).body as SocialContentView;
+    expect(withPhoto.media).toHaveLength(1);
+    expect(withPhoto.media[0]).toMatchObject({ kind: 'image', mimeType: 'image/jpeg' });
+    const withVideo = (
+      await manager
+        .post(`/api/v1/social/library/contents/${c.id}/media`)
+        .attach('file', MP4, 'clip.mp4')
+        .expect(201)
+    ).body as SocialContentView;
+    expect(withVideo.media.map((m) => m.kind)).toEqual(['image', 'video']);
+    await manager
+      .post(`/api/v1/social/library/contents/${c.id}/media`)
+      .attach('file', Buffer.from('not a picture'), 'x.txt')
+      .expect(400);
+    const file = await manager
+      .get(`/api/v1/social/library/media/${withPhoto.media[0]?.id ?? ''}`)
+      .expect(200);
+    expect(file.headers['content-type']).toContain('image/jpeg');
+    const found = (
+      await manager
+        .get('/api/v1/social/library/contents?q=offices&campaign=Q1%20offices')
+        .expect(200)
+    ).body as SocialContentView[];
+    expect(found.map((x) => x.id)).toContain(c.id);
+    const copy = (
+      await manager.post(`/api/v1/social/library/contents/${c.id}/duplicate`).expect(201)
+    ).body as SocialContentView;
+    expect(copy.id).not.toBe(c.id);
+    expect(copy.media).toHaveLength(2);
+    // Removing a never-used item deletes it; the original keeps its files.
+    await manager.delete(`/api/v1/social/library/contents/${copy.id}`).expect(204);
+    await manager.get(`/api/v1/social/library/contents/${copy.id}`).expect(404);
+    const again = (await manager.get(`/api/v1/social/library/contents/${c.id}`).expect(200))
+      .body as SocialContentView;
+    expect(again.media).toHaveLength(2);
+  });
+});
+
+describe('publishing', () => {
+  let destination = '';
+  let group = '';
+
+  it('makes a publishing group of a Page and a Facebook Group posted by hand', async () => {
+    // No gap between posts in these tests; the duplicate window stays at 24 hours.
+    await manager
+      .put('/api/v1/social/library/settings')
+      .send({ minIntervalMinutes: 0, maxPostsPerDay: 100 })
+      .expect(204);
+    destination = (
+      (
+        await manager
+          .post('/api/v1/social/library/destinations')
+          .send({
+            kind: 'facebook_group',
+            name: 'Dubai business owners',
+            url: 'https://www.facebook.com/groups/123',
+          })
+          .expect(201)
+      ).body as ManualDestinationView
+    ).id;
+    group = (
+      (
+        await manager
+          .post('/api/v1/social/library/groups')
+          .send({ name: 'Everywhere', accountIds: [accountId], destinationIds: [destination] })
+          .expect(201)
+      ).body as PublishingGroupView
+    ).id;
+  });
+
+  it('publishes now to the Page and leaves a by-hand task for the Group', async () => {
+    const c = await newContent('Publish now', 'Business setup in 3 days.');
+    const preview = (
+      await manager
+        .post('/api/v1/social/library/schedules/preview')
+        .send({ contentId: c.id, kind: 'now', groupIds: [group] })
+        .expect(200)
+    ).body as { automatic: { accountId: string }[]; manual: { name: string }[] };
+    expect(preview.automatic.map((a) => a.accountId)).toEqual([accountId]);
+    expect(preview.manual.map((m) => m.name)).toEqual(['Dubai business owners']);
+    const s = await schedule({ contentId: c.id, kind: 'now', groupIds: [group] });
+    expect(s.status).toBe('active');
+    expect((await sweepSchedules(deps())).runs).toBe(1);
+    expect(await sweepPublish(deps())).toEqual({ published: 1, failed: 0 });
+    expect(published.at(-1)?.message).toBe('Business setup in 3 days.\n\n#Dubai');
+    const history = (await manager.get('/api/v1/social/library/history').expect(200)).body as {
+      rows: SocialHistoryRow[];
+    };
+    expect(history.rows.find((r) => r.contentId === c.id)).toMatchObject({
+      status: 'published',
+      url: `https://www.facebook.com/${PAGE}_${String(published.length)}`,
+    });
+    const tasks = (await manager.get('/api/v1/social/library/tasks').expect(200))
+      .body as ManualTaskView[];
+    const task = tasks.find((t) => t.contentId === c.id);
+    expect(task).toMatchObject({ destinationName: 'Dubai business owners', status: 'pending' });
+    expect(task?.caption).toContain('Business setup in 3 days.');
+    await manager
+      .patch(`/api/v1/social/library/tasks/${task?.id ?? ''}`)
+      .send({ status: 'done', postedUrl: 'https://www.facebook.com/groups/123/posts/9' })
+      .expect(204);
+    const content = (await manager.get(`/api/v1/social/library/contents/${c.id}`).expect(200))
+      .body as SocialContentView;
+    // Once on the Page and once by hand in the Group.
+    expect(content.publishCount).toBe(2);
+  });
+
+  it('does not post the same content to the same Page again within the duplicate window', async () => {
+    const c = (
+      (await manager.get('/api/v1/social/library/contents?q=Publish%20now').expect(200))
+        .body as SocialContentView[]
+    )[0];
+    const before = published.length;
+    await schedule({ contentId: c?.id, kind: 'now', accountIds: [accountId] });
+    await sweepSchedules(deps());
+    await sweepPublish(deps());
+    expect(published.length).toBe(before);
+    const history = (await manager.get('/api/v1/social/library/history').expect(200)).body as {
+      rows: SocialHistoryRow[];
+    };
+    const skipped = history.rows.find((r) => r.contentId === c?.id && r.status === 'skipped');
+    expect(skipped?.error).toBeTruthy();
+  });
+
+  it('retries a failed post, then lets a person try again', async () => {
+    const c = await newContent('Failing post', 'FAIL on purpose');
+    await schedule({ contentId: c.id, kind: 'now', accountIds: [accountId] });
+    await sweepSchedules(deps());
+    const t0 = Date.now();
+    let failed = 0;
+    for (let i = 0; i < 3; i++)
+      failed += (await sweepPublish(deps(), new Date(t0 + i * 10 * 60_000))).failed;
+    expect(failed).toBe(1);
+    const row = (
+      (await manager.get('/api/v1/social/library/history?status=failed').expect(200)).body as {
+        rows: SocialHistoryRow[];
+      }
+    ).rows.find((r) => r.contentId === c.id);
+    expect(row).toMatchObject({ status: 'failed', attempts: 3 });
+    expect(row?.error).toContain('unexpected error');
+    await manager.post(`/api/v1/social/library/history/${row?.targetId ?? ''}/retry`).expect(204);
+    const target = await db.socialPostTarget.findUniqueOrThrow({
+      where: { id: row?.targetId ?? '' },
+    });
+    expect(target.status).toBe('pending');
+  });
+
+  it('puts posts stuck in publishing after a restart back in the queue', async () => {
+    const post = await db.socialPost.findFirstOrThrow({ where: { status: 'scheduled' } });
+    await db.$executeRaw`UPDATE social_posts SET status = 'publishing', updated_at = now() - interval '1 hour' WHERE id = ${post.id}::uuid`;
+    expect(await recoverStuckPublishing({ prisma: db })).toEqual({ recovered: 1 });
+    expect((await db.socialPost.findUniqueOrThrow({ where: { id: post.id } })).status).toBe(
+      'scheduled',
+    );
+  });
+});
+
+describe('schedules', () => {
+  it('runs a recurring schedule once per slot, even if the sweep repeats', async () => {
+    const c = await newContent('Daily tip', 'Tip of the day.');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
+    const s = await schedule({
+      contentId: c.id,
+      kind: 'recurring',
+      accountIds: [accountId],
+      recurrence: { freq: 'daily', interval: 2, times: ['09:00', '18:00'], startDate: today },
+    });
+    expect(s.status).toBe('active');
+    expect(s.upcoming.length).toBeGreaterThan(2);
+    const at = new Date(s.nextRunAt ?? '');
+    const r = await sweepSchedules(deps(), at);
+    expect(r.runs).toBe(1);
+    // Restart mid-run: the same slot comes round again and is not posted twice.
+    await db.socialSchedule.update({ where: { id: s.id }, data: { nextRunAt: at } });
+    await sweepSchedules(deps(), at);
+    expect(await db.socialPost.count({ where: { scheduleId: s.id } })).toBe(1);
+    const fresh = await db.socialSchedule.findUniqueOrThrow({ where: { id: s.id } });
+    expect(fresh.runCount).toBe(1);
+    expect(fresh.nextRunAt?.getTime()).toBeGreaterThan(at.getTime());
+
+    const view = (await manager.get(`/api/v1/social/library/schedules/${s.id}`).expect(200))
+      .body as SocialScheduleView;
+    const paused = (
+      await manager
+        .patch(`/api/v1/social/library/schedules/${s.id}`)
+        .send({ version: view.version, action: 'pause' })
+        .expect(200)
+    ).body as SocialScheduleView;
+    expect(paused.status).toBe('paused');
+    expect((await sweepSchedules(deps(), new Date(at.getTime() + 30 * 86_400_000))).runs).toBe(0);
+    const resumed = (
+      await manager
+        .patch(`/api/v1/social/library/schedules/${s.id}`)
+        .send({ version: paused.version, action: 'resume' })
+        .expect(200)
+    ).body as SocialScheduleView;
+    expect(resumed.status).toBe('active');
+    const stopped = (
+      await manager
+        .patch(`/api/v1/social/library/schedules/${s.id}`)
+        .send({ version: resumed.version, action: 'cancel' })
+        .expect(200)
+    ).body as SocialScheduleView;
+    expect(stopped.status).toBe('cancelled');
+  });
+
+  it('shows one-off posts on the calendar and moves them by drag and drop', async () => {
+    const c = await newContent('Event invite', 'Join our seminar.');
+    const when = new Date(Date.now() + 3 * 86_400_000);
+    await schedule({
+      contentId: c.id,
+      kind: 'once',
+      accountIds: [accountId],
+      startAt: when.toISOString(),
+    });
+    await sweepSchedules(deps(), when);
+    const from = new Date(Date.now() - 86_400_000).toISOString();
+    const to = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const events = (
+      await manager
+        .get(
+          `/api/v1/social/library/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        )
+        .expect(200)
+    ).body as SocialCalendarEvent[];
+    const e = events.find((x) => x.contentId === c.id && x.postId);
+    expect(e?.movable).toBe(true);
+    const later = new Date(when.getTime() + 86_400_000).toISOString();
+    await manager
+      .post('/api/v1/social/library/calendar/move')
+      .send({ postId: e?.postId, version: e?.version, scheduledFor: later })
+      .expect(204);
+    const post = await db.socialPost.findUniqueOrThrow({ where: { id: e?.postId ?? '' } });
+    expect(post.scheduledFor.toISOString()).toBe(later);
+    // The old version is refused.
+    await manager
+      .post('/api/v1/social/library/calendar/move')
+      .send({ postId: e?.postId, version: e?.version, scheduledFor: later })
+      .expect(409);
+  });
+
+  it('sums it all up on the dashboard', async () => {
+    const d = (await manager.get('/api/v1/social/library/dashboard').expect(200))
+      .body as SocialDashboardView;
+    expect(d.posts.published).toBeGreaterThanOrEqual(1);
+    expect(d.posts.failed).toBeGreaterThanOrEqual(0);
+    expect(d.library.total).toBeGreaterThanOrEqual(4);
+    expect(d.engagement).toBeNull();
+  });
+});
+
+describe('company isolation', () => {
+  it('never shows another company’s content', async () => {
+    const other = await db.organization.create({ data: { name: 'Other social co' } });
+    const foreign = await db.socialContent.create({
+      data: { organizationId: other.id, title: 'Secret plan', caption: '', hashtags: '' },
+    });
+    await manager.get(`/api/v1/social/library/contents/${foreign.id}`).expect(404);
+    await manager.post(`/api/v1/social/library/contents/${foreign.id}/duplicate`).expect(404);
+    const list = (await manager.get('/api/v1/social/library/contents').expect(200))
+      .body as SocialContentView[];
+    expect(list.some((x) => x.id === foreign.id)).toBe(false);
+  });
+});
