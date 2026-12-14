@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { isTimeZone } from './appointments.js';
 import { recurrenceSchema, type RecurrenceRule } from './recurrence.js';
+import {
+  countryList,
+  type GroupOptions,
+  groupOptionsSchema,
+  languageList,
+  type SocialProtectionSettings,
+} from './social-groups.js';
 import type { SocialPlatform } from './social.js';
 
 /**
@@ -116,6 +123,13 @@ export const socialContentInputSchema = z.object({
   campaign: optionalText(120),
   isTemplate: z.boolean().default(false),
   status: z.enum(['draft', 'ready']).default('draft'),
+  /** Targeting used to match Facebook and LinkedIn groups (ADR 0054). */
+  targetCountries: countryList,
+  languages: languageList,
+  audience: optionalText(300),
+  products: optionalText(500),
+  objective: optionalText(300),
+  keywords: optionalText(500),
 });
 
 export const socialContentPatchSchema = socialContentInputSchema.partial().extend({
@@ -165,6 +179,12 @@ export interface SocialContentView {
   campaign: string | null;
   isTemplate: boolean;
   status: SocialContentStatus;
+  targetCountries: string[];
+  languages: string[];
+  audience: string | null;
+  products: string | null;
+  objective: string | null;
+  keywords: string | null;
   media: SocialMediaFileView[];
   /** How many times it was published (each target that went out). */
   publishCount: number;
@@ -216,7 +236,7 @@ export const socialScheduleInputSchema = z
      */
     kind: z.enum(SCHEDULE_KINDS),
     accountIds: z.array(z.uuid()).max(100).default([]),
-    destinationIds: z.array(z.uuid()).max(100).default([]),
+    destinationIds: z.array(z.uuid()).max(2000).default([]),
     groupIds: z.array(z.uuid()).max(50).default([]),
     timeZone: timeZone.default(DEFAULT_SOCIAL_TIME_ZONE),
     startAt: z.iso.datetime({ offset: true }).nullable().default(null),
@@ -226,6 +246,8 @@ export const socialScheduleInputSchema = z
       .array(z.object({ accountId: z.uuid(), caption: z.string().max(5000) }))
       .max(100)
       .default([]),
+    /** How Facebook and LinkedIn groups were chosen, and this campaign's limits (ADR 0054). */
+    groupOptions: groupOptionsSchema.nullable().default(null),
   })
   .superRefine((s, ctx) => {
     if (s.accountIds.length + s.destinationIds.length + s.groupIds.length === 0)
@@ -247,8 +269,9 @@ export const socialSchedulePatchSchema = z.object({
   action: z.enum(['pause', 'resume', 'cancel', 'approve']).optional(),
   name: z.string().trim().max(120).nullable().optional(),
   accountIds: z.array(z.uuid()).max(100).optional(),
-  destinationIds: z.array(z.uuid()).max(100).optional(),
+  destinationIds: z.array(z.uuid()).max(2000).optional(),
   groupIds: z.array(z.uuid()).max(50).optional(),
+  groupOptions: groupOptionsSchema.nullable().optional(),
   timeZone: timeZone.optional(),
   startAt: z.iso.datetime({ offset: true }).nullable().optional(),
   recurrence: recurrenceSchema.nullable().optional(),
@@ -264,6 +287,7 @@ export interface SocialScheduleView {
   accountIds: string[];
   destinationIds: string[];
   groupIds: string[];
+  groupOptions: GroupOptions | null;
   timeZone: string;
   startAt: string | null;
   recurrence: RecurrenceRule | null;
@@ -280,13 +304,19 @@ export interface SocialScheduleView {
 
 // ───────────── Manual publishing tasks ─────────────
 
-export const MANUAL_TASK_STATUSES = ['pending', 'done', 'skipped'] as const;
+/** rejected: the group's moderators declined it; held: publishing there is paused (ADR 0054). */
+export const MANUAL_TASK_STATUSES = ['pending', 'done', 'skipped', 'rejected', 'held'] as const;
 export type ManualTaskStatus = (typeof MANUAL_TASK_STATUSES)[number];
 
 export const manualTaskPatchSchema = z.object({
-  status: z.enum(['done', 'skipped', 'pending']),
+  status: z.enum(['done', 'skipped', 'pending', 'rejected']),
   postedUrl: httpsUrl.nullable().default(null),
   note: z.string().trim().max(500).nullable().default(null),
+  /**
+   * The platform warned or restricted the account used to post (group tasks): publishing to that
+   * platform's groups pauses until an administrator resumes it.
+   */
+  problem: z.enum(['warning', 'restriction']).nullable().default(null),
 });
 
 export interface ManualTaskView {
@@ -304,6 +334,10 @@ export interface ManualTaskView {
   media: SocialMediaFileView[];
   dueAt: string;
   status: ManualTaskStatus;
+  /** Group tasks: relevance when chosen and the reference code in the post's links. */
+  score: number | null;
+  refCode: string | null;
+  problem: string | null;
   doneBy: string | null;
   doneAt: string | null;
   postedUrl: string | null;
@@ -436,5 +470,9 @@ export interface SocialLibraryOptions {
   categories: string[];
   campaigns: string[];
   settings: SocialPublishingSettings;
+  /** Group limits and account protection (ADR 0054). */
+  protection: SocialProtectionSettings;
+  /** Facebook and LinkedIn groups in the library that can be chosen (enabled, not blacklisted). */
+  groupCount: { facebook_group: number; linkedin_group: number };
   can: { create: boolean; approve: boolean; manage: boolean };
 }

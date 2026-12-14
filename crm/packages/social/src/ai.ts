@@ -220,9 +220,25 @@ export async function writeDraft(
   platforms: SocialPlatform[],
 ): Promise<DraftText> {
   const { system, user } = draftPrompt(s, brief, platforms);
-  let text: string;
+  return parseDraft(await askText(fetcher, keyring, s, system, user), platforms);
+}
+
+/**
+ * One request to the business's chosen text model (Anthropic Messages, OpenAI Responses or
+ * Gemini generateContent, JSON mode), optionally with one JPEG photo for the model to look at.
+ * Returns the model's text. Used for post drafts (ADR 0047) and group matching (ADR 0054).
+ */
+export async function askText(
+  fetcher: Fetch,
+  keyring: Keyring,
+  s: StoredAiSettings,
+  system: string,
+  user: string,
+  image: Uint8Array | null = null,
+): Promise<string> {
+  const photo = image ? Buffer.from(image).toString('base64') : null;
   if (s.textProvider === 'anthropic') {
-    // Messages API (docs.anthropic.com).
+    // Messages API (docs.anthropic.com): base64 image blocks before the text.
     const r = await call<{ content?: { type: string; text?: string }[] }>(
       fetcher,
       'Anthropic',
@@ -236,13 +252,27 @@ export async function writeDraft(
           model: s.textModel,
           max_tokens: 4000,
           system,
-          messages: [{ role: 'user', content: user }],
+          messages: [
+            {
+              role: 'user',
+              content: photo
+                ? [
+                    {
+                      type: 'image',
+                      source: { type: 'base64', media_type: 'image/jpeg', data: photo },
+                    },
+                    { type: 'text', text: user },
+                  ]
+                : user,
+            },
+          ],
         },
         timeoutMs: 120_000,
       },
     );
-    text = (r.data.content ?? []).map((c) => (c.type === 'text' ? (c.text ?? '') : '')).join('');
-  } else if (s.textProvider === 'gemini') {
+    return (r.data.content ?? []).map((c) => (c.type === 'text' ? (c.text ?? '') : '')).join('');
+  }
+  if (s.textProvider === 'gemini') {
     // generateContent (ai.google.dev/api/generate-content), JSON mode. Free-tier models only.
     if (!isGeminiFreeTierModel(s.textModel))
       throw new SocialApiError(
@@ -258,7 +288,15 @@ export async function writeDraft(
           headers: { 'x-goog-api-key': key(keyring, s, 'gemini') },
           json: {
             systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: 'user', parts: [{ text: user }] }],
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  ...(photo ? [{ inlineData: { mimeType: 'image/jpeg', data: photo } }] : []),
+                  { text: user },
+                ],
+              },
+            ],
             generationConfig: { responseMimeType: 'application/json' },
           },
           timeoutMs: 120_000,
@@ -270,26 +308,38 @@ export async function writeDraft(
     }
     const block = r.data.promptFeedback?.blockReason;
     if (block) throw new SocialApiError(`Gemini refused the brief (${block}). Reword it.`);
-    text = (r.data.candidates?.[0]?.content?.parts ?? [])
+    return (r.data.candidates?.[0]?.content?.parts ?? [])
       .filter((p) => !p.thought)
       .map((p) => p.text ?? '')
       .join('');
-  } else {
-    // Responses API (platform.openai.com).
-    const r = await call<{
-      output?: { type: string; content?: { type: string; text?: string }[] }[];
-    }>(fetcher, 'OpenAI', 'https://api.openai.com/v1/responses', {
-      headers: { Authorization: `Bearer ${key(keyring, s, 'openai')}` },
-      json: { model: s.textModel, instructions: system, input: user },
-      timeoutMs: 120_000,
-    });
-    text = (r.data.output ?? [])
-      .filter((o) => o.type === 'message')
-      .flatMap((o) => o.content ?? [])
-      .map((c) => (c.type === 'output_text' ? (c.text ?? '') : ''))
-      .join('');
   }
-  return parseDraft(text, platforms);
+  // Responses API (platform.openai.com): input_text and input_image (data URL) parts.
+  const r = await call<{
+    output?: { type: string; content?: { type: string; text?: string }[] }[];
+  }>(fetcher, 'OpenAI', 'https://api.openai.com/v1/responses', {
+    headers: { Authorization: `Bearer ${key(keyring, s, 'openai')}` },
+    json: {
+      model: s.textModel,
+      instructions: system,
+      input: photo
+        ? [
+            {
+              role: 'user',
+              content: [
+                { type: 'input_text', text: user },
+                { type: 'input_image', image_url: `data:image/jpeg;base64,${photo}` },
+              ],
+            },
+          ]
+        : user,
+    },
+    timeoutMs: 120_000,
+  });
+  return (r.data.output ?? [])
+    .filter((o) => o.type === 'message')
+    .flatMap((o) => o.content ?? [])
+    .map((c) => (c.type === 'output_text' ? (c.text ?? '') : ''))
+    .join('');
 }
 
 /**

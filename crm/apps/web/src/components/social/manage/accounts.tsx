@@ -2,6 +2,7 @@
 
 import {
   MANUAL_DESTINATION_KINDS,
+  isGroupKind,
   type ManualDestinationKind,
   type ManualDestinationView,
   type ManualTaskView,
@@ -62,9 +63,11 @@ export function AccountsTab({ options }: { options: SocialLibraryOptions }) {
   );
 }
 
+const TASK_TABS = ['pending', 'held', 'done', 'rejected', 'skipped', 'all'] as const;
+
 function TasksCard() {
   const t = useTranslations('socialManage');
-  const [status, setStatus] = useState<'pending' | 'done' | 'skipped' | 'all'>('pending');
+  const [status, setStatus] = useState<(typeof TASK_TABS)[number]>('pending');
   const tasks = useQuery({
     queryKey: ['social', 'library', 'tasks', status],
     queryFn: () => api<ManualTaskView[]>(`/social/library/tasks?status=${status}`),
@@ -76,7 +79,7 @@ function TasksCard() {
       <p className="text-sm text-muted">{t('tasksHelp')}</p>
       <TabBar
         label={t('tasks')}
-        tabs={(['pending', 'done', 'skipped', 'all'] as const).map((k) => ({
+        tabs={TASK_TABS.map((k) => ({
           key: k,
           label: t(`taskStatus.${k}`),
         }))}
@@ -107,11 +110,18 @@ function TaskItem({ task }: { task: ManualTaskView }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [postedUrl, setPostedUrl] = useState(task.postedUrl ?? '');
+  const [problem, setProblem] = useState<'' | 'warning' | 'restriction'>('');
+  const group = isGroupKind(task.kind);
   const update = useMutation({
-    mutationFn: (status: 'done' | 'skipped' | 'pending') =>
+    mutationFn: (status: 'done' | 'skipped' | 'pending' | 'rejected') =>
       api(`/social/library/tasks/${task.id}`, {
         method: 'PATCH',
-        body: { status, postedUrl: postedUrl.trim() || null, note: null },
+        body: {
+          status,
+          postedUrl: postedUrl.trim() || null,
+          note: null,
+          problem: problem || null,
+        },
       }),
     onSuccess: () => {
       toast(t('saved'));
@@ -129,13 +139,29 @@ function TaskItem({ task }: { task: ManualTaskView }) {
         <p className="min-w-0 flex-1 font-medium">
           {task.destinationName} · {task.contentTitle ?? t('untitled')}
         </p>
-        <Badge tone={task.status === 'pending' ? 'warning' : 'neutral'}>
+        {task.score !== null ? (
+          <Badge tone="neutral">{t('taskScore', { n: task.score })}</Badge>
+        ) : null}
+        <Badge
+          tone={
+            task.status === 'pending'
+              ? 'warning'
+              : task.status === 'held' || task.status === 'rejected'
+                ? 'danger'
+                : 'neutral'
+          }
+        >
           {t(`taskStatus.${task.status}`)}
         </Badge>
       </div>
       <p className="text-xs text-muted">
         {t('due', { at: d.dateTime(task.dueAt) })} · {task.reason}
+        {task.refCode ? ` · ${t('taskRef', { ref: task.refCode })}` : ''}
       </p>
+      {task.status === 'held' ? <p className="text-xs text-danger">{t('taskHeld')}</p> : null}
+      {task.problem ? (
+        <p className="text-xs text-danger">{t(`taskProblem.${task.problem}`)}</p>
+      ) : null}
       <p className="max-h-32 overflow-y-auto rounded bg-surface2 p-2 text-sm whitespace-pre-line">
         {task.caption}
       </p>
@@ -201,6 +227,35 @@ function TaskItem({ task }: { task: ManualTaskView }) {
           >
             {t('skip')}
           </Button>
+          {group ? (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                busy={update.isPending}
+                onClick={() => {
+                  update.mutate('rejected');
+                }}
+              >
+                {t('markRejected')}
+              </Button>
+              <Field label={t('taskProblemLabel')} hint={t('taskProblemHint')}>
+                {(p) => (
+                  <Select
+                    {...p}
+                    value={problem}
+                    onChange={(e) => {
+                      setProblem(e.target.value as typeof problem);
+                    }}
+                  >
+                    <option value="">{t('taskProblem.none')}</option>
+                    <option value="warning">{t('taskProblem.warning')}</option>
+                    <option value="restriction">{t('taskProblem.restriction')}</option>
+                  </Select>
+                )}
+              </Field>
+            </>
+          ) : null}
         </div>
       ) : (
         <p className="text-xs text-muted">
@@ -247,6 +302,11 @@ function DestinationsCard({ options }: { options: SocialLibraryOptions }) {
         ) : null}
       </div>
       <p className="text-sm text-muted">{t('destinationsHelp')}</p>
+      <p className="text-sm">
+        <Link href="/social/manage?tab=grouplib" className="text-link">
+          {t('groupsMoved')}
+        </Link>
+      </p>
       <ProblemNote error={remove.error} />
       {options.destinations.length === 0 ? (
         <p className="text-sm text-muted">{t('noDestinations')}</p>
@@ -310,7 +370,7 @@ function DestinationDialog({
 }) {
   const t = useTranslations('socialManage');
   const qc = useQueryClient();
-  const [kind, setKind] = useState<ManualDestinationKind>(destination?.kind ?? 'facebook_group');
+  const [kind, setKind] = useState<ManualDestinationKind>(destination?.kind ?? 'linkedin_profile');
   const [name, setName] = useState(destination?.name ?? '');
   const [url, setUrl] = useState(destination?.url ?? '');
   const [brand, setBrand] = useState(destination?.brand ?? '');
@@ -353,7 +413,9 @@ function DestinationDialog({
                 setKind(e.target.value as ManualDestinationKind);
               }}
             >
-              {MANUAL_DESTINATION_KINDS.map((k) => (
+              {MANUAL_DESTINATION_KINDS.filter(
+                (k) => !isGroupKind(k) || k === destination?.kind,
+              ).map((k) => (
                 <option key={k} value={k}>
                   {t(`kind.${k}`)}
                 </option>

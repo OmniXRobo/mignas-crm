@@ -15,6 +15,21 @@ import {
 } from '@flydesk/shared';
 import { adapterFor } from './adapters/index.js';
 import { cutImage } from './ai.js';
+import {
+  type ContentRow,
+  existingGroupTimes,
+  groupCaption,
+  type GroupRow,
+  loadProtectionSettings,
+  lockGroupPlanning,
+  openHolds,
+  paceGroups,
+  parseGroupOptions,
+  type RankedGroup,
+  rankGroups,
+  selectForRun,
+  uniqueRef,
+} from './group-engine.js';
 import type { SocialDeps } from './types.js';
 
 type Tx = Prisma.TransactionClient;
@@ -202,6 +217,45 @@ export interface RunPlan {
     reason: string;
     caption: string;
   }[];
+  /** Facebook and LinkedIn groups chosen for the run (ADR 0054): checked and paced per run. */
+  groups: GroupRow[];
+}
+
+/** A run's groups after revalidation, before they get times (outside the transaction). */
+export interface PreparedGroups {
+  keep: RankedGroup[];
+  dropped: { group: RankedGroup; reason: string }[];
+  options: ReturnType<typeof parseGroupOptions>;
+  limits: Awaited<ReturnType<typeof loadProtectionSettings>>['groupLimits'];
+  aiNote: string | null;
+}
+
+/**
+ * Revalidates a run's groups now (ADR 0054): relevance, the group's rules and permission, holds,
+ * frequency and repeats, with the AI scores reused while neither content nor group changed.
+ */
+export async function prepareGroups(
+  deps: Pick<SocialDeps, 'prisma' | 'store' | 'keyring' | 'fetch'>,
+  schedule: { organizationId: string; groupOptions?: unknown },
+  content: ContentRow,
+  groups: GroupRow[],
+  at: Date,
+  opts: { allowAiCalls: boolean },
+): Promise<PreparedGroups | null> {
+  if (!groups.length) return null;
+  const settings = await loadProtectionSettings(deps.prisma, schedule.organizationId);
+  const options = parseGroupOptions(schedule.groupOptions);
+  // The schedule's groups were chosen by a person: include both platforms they picked from.
+  const ranked = await rankGroups(deps, {
+    content,
+    groups,
+    options: { ...options, includeFacebook: true, includeLinkedin: true },
+    settings,
+    at,
+    allowAiCalls: opts.allowAiCalls,
+  });
+  const { keep, dropped } = selectForRun(ranked.groups, options, ranked.minScore);
+  return { keep, dropped, options, limits: settings.groupLimits, aiNote: ranked.aiNote };
 }
 
 interface ScheduleLike {
@@ -232,7 +286,7 @@ export async function planRun(
   /** Previews: say where it goes without cutting photos. */
   opts: { skipCuts?: boolean } = {},
 ): Promise<RunPlan> {
-  const plan: RunPlan = { targets: [], manual: [] };
+  const plan: RunPlan = { targets: [], manual: [], groups: [] };
   const where = await resolveDestinations(deps.prisma, schedule.organizationId, schedule);
   const overrides = new Map(
     ((schedule.captions ?? []) as { accountId: string; caption: string }[]).map((c) => [
@@ -312,12 +366,18 @@ export async function planRun(
         where: {
           id: { in: where.destinationIds },
           organizationId: schedule.organizationId,
-          enabled: true,
           deletedAt: null,
         },
       })
     : [];
   for (const d of destinations) {
+    // Groups are checked, scored and paced per run (ADR 0054), switched-off ones included so
+    // the run records why they were left out.
+    if (d.kind === 'facebook_group' || d.kind === 'linkedin_group') {
+      plan.groups.push(d);
+      continue;
+    }
+    if (!d.enabled) continue;
     const info =
       (
         MANUAL_DESTINATION_INFO as Partial<
@@ -353,6 +413,14 @@ export async function recordRun(
     settings: SocialPublishingSettings;
     createdBy: string | null;
     approvedBy: string | null;
+    /** The content's caption parts, for group posts' tracked links (ADR 0054). */
+    content?: {
+      caption: string;
+      hashtags: string;
+      linkUrl: string | null;
+      whatsappUrl: string | null;
+    };
+    groups?: PreparedGroups | null;
   },
 ): Promise<{ postId: string; targets: number; skipped: number; manual: number } | null> {
   if (input.scheduleId) {
@@ -363,7 +431,13 @@ export async function recordRun(
     if (exists) return null;
   }
   const targets: (RunPlan['targets'][number] & { skip: string | null })[] = [];
+  const holds = input.plan.targets.length ? await openHolds(tx, input.organizationId) : null;
   for (const t of input.plan.targets) {
+    const held = holds?.accounts.get(t.accountId);
+    if (held) {
+      targets.push({ ...t, skip: `Publishing on this account is paused: ${held}` });
+      continue;
+    }
     const skip = await complianceBlock(tx, {
       accountId: t.accountId,
       contentId: input.contentId,
@@ -373,7 +447,12 @@ export async function recordRun(
     targets.push({ ...t, skip });
   }
   const live = targets.filter((t) => !t.skip).length;
-  const status = live ? 'scheduled' : input.plan.manual.length ? 'manual' : 'failed';
+  const groupTasks = input.groups ? await groupTaskRows(tx, input) : [];
+  const status = live
+    ? 'scheduled'
+    : input.plan.manual.length || groupTasks.length
+      ? 'manual'
+      : 'failed';
   const post = await tx.socialPost.create({
     data: {
       organizationId: input.organizationId,
@@ -410,16 +489,19 @@ export async function recordRun(
         })),
       },
       manualTasks: {
-        create: input.plan.manual.map((m) => ({
-          organizationId: input.organizationId,
-          destinationId: m.destinationId,
-          kind: m.kind,
-          destinationName: m.name,
-          destinationUrl: m.url,
-          reason: m.reason,
-          caption: m.caption,
-          dueAt: input.slot,
-        })),
+        create: [
+          ...input.plan.manual.map((m) => ({
+            organizationId: input.organizationId,
+            destinationId: m.destinationId,
+            kind: m.kind,
+            destinationName: m.name,
+            destinationUrl: m.url,
+            reason: m.reason,
+            caption: m.caption,
+            dueAt: input.slot,
+          })),
+          ...groupTasks,
+        ],
       },
     },
   });
@@ -427,8 +509,63 @@ export async function recordRun(
     postId: post.id,
     targets: live,
     skipped: targets.length - live,
-    manual: input.plan.manual.length,
+    manual: input.plan.manual.length + groupTasks.filter((g) => g.status === 'pending').length,
   };
+}
+
+const GROUP_REASON =
+  'Facebook and LinkedIn offer no official API to post in groups, so it is posted by hand.';
+
+/**
+ * A run's group tasks: the kept groups get times within the limits (under a per-business lock,
+ * counting what is already planned), each with its reference code; groups left out are kept as
+ * skipped tasks with the reason, so the history shows why.
+ */
+async function groupTaskRows(
+  tx: Tx,
+  input: {
+    organizationId: string;
+    slot: Date;
+    content?: {
+      caption: string;
+      hashtags: string;
+      linkUrl: string | null;
+      whatsappUrl: string | null;
+    };
+    groups?: PreparedGroups | null;
+  },
+) {
+  const g = input.groups;
+  if (!g) return [];
+  await lockGroupPlanning(tx, input.organizationId);
+  const existing = g.limits
+    ? await existingGroupTimes(tx, input.organizationId, input.slot)
+    : new Map<string, number[]>();
+  const paced = paceGroups(g.keep, input.slot, g.limits, g.options, existing);
+  const parts = input.content ?? { caption: '', hashtags: '', linkUrl: null, whatsappUrl: null };
+  const row = (r: RankedGroup, status: string, dueAt: Date, note: string | null) => {
+    const ref = status === 'pending' ? uniqueRef() : null;
+    return {
+      organizationId: input.organizationId,
+      destinationId: r.destinationId,
+      kind: r.kind,
+      destinationName: r.name,
+      destinationUrl: r.url,
+      reason: GROUP_REASON,
+      caption: ref ? groupCaption(parts, r.kind, ref) : composeCaption(parts),
+      dueAt,
+      status,
+      score: r.score,
+      refCode: ref,
+      note,
+      ...(status === 'skipped' ? { notifiedAt: new Date() } : {}),
+    };
+  };
+  return [
+    ...paced.planned.map((p) => row(p.group, 'pending', p.at, null)),
+    ...paced.dropped.map((d) => row(d.group, 'skipped', input.slot, d.reason)),
+    ...g.dropped.map((d) => row(d.group, 'skipped', input.slot, d.reason)),
+  ];
 }
 
 /**
@@ -438,7 +575,7 @@ export async function recordRun(
  * longer than the business's catch-up time (server down) are skipped, not posted late in a burst.
  */
 export async function sweepSchedules(
-  deps: Pick<SocialDeps, 'prisma' | 'store'>,
+  deps: Pick<SocialDeps, 'prisma' | 'store' | 'keyring' | 'fetch'>,
   now = new Date(),
 ): Promise<{ runs: number; missed: number; completed: number; errors: number }> {
   const result = { runs: 0, missed: 0, completed: 0, errors: 0 };
@@ -457,6 +594,15 @@ export async function sweepSchedules(
       if (schedule.status !== 'active' || !schedule.nextRunAt) continue;
       const settings = await loadPublishingSettings(deps.prisma, schedule.organizationId);
       const plan = await planRun(deps, schedule, schedule.content);
+      // Groups are revalidated before every run, recurring ones included (ADR 0054).
+      const groups = await prepareGroups(
+        deps,
+        schedule,
+        schedule.content,
+        plan.groups,
+        schedule.nextRunAt,
+        { allowAiCalls: true },
+      );
       const outcome = await deps.prisma.$transaction(
         async (tx) => {
           const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -500,6 +646,8 @@ export async function sweepSchedules(
                 settings,
                 createdBy: fresh.createdBy,
                 approvedBy: fresh.approvedBy,
+                content: schedule.content,
+                groups,
               });
               if (!r) counted = false;
               else {

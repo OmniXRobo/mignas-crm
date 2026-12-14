@@ -425,6 +425,12 @@ interface Draft {
   campaign: string;
   isTemplate: boolean;
   status: 'draft' | 'ready';
+  targetCountries: string;
+  languages: string;
+  audience: string;
+  products: string;
+  objective: string;
+  keywords: string;
 }
 
 function draftOf(c: SocialContentView | null): Draft {
@@ -440,8 +446,20 @@ function draftOf(c: SocialContentView | null): Draft {
     campaign: c?.campaign ?? '',
     isTemplate: c?.isTemplate ?? false,
     status: c?.status === 'ready' ? 'ready' : 'draft',
+    targetCountries: c?.targetCountries.join(', ') ?? '',
+    languages: c?.languages.join(', ') ?? '',
+    audience: c?.audience ?? '',
+    products: c?.products ?? '',
+    objective: c?.objective ?? '',
+    keywords: c?.keywords ?? '',
   };
 }
+
+const codes = (v: string) =>
+  v
+    .split(/[,\s]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 
 const orNull = (s: string): string | null => (s.trim() ? s.trim() : null);
 
@@ -476,6 +494,12 @@ function ContentEditor({
     campaign: orNull(draft.campaign),
     isTemplate: draft.isTemplate,
     status: draft.status,
+    targetCountries: codes(draft.targetCountries),
+    languages: codes(draft.languages),
+    audience: orNull(draft.audience),
+    products: orNull(draft.products),
+    objective: orNull(draft.objective),
+    keywords: orNull(draft.keywords),
   });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['social', 'library'] });
@@ -697,6 +721,40 @@ function ContentEditor({
             )}
           </Field>
         </div>
+        <fieldset className="flex flex-col gap-3 rounded-lg border border-line p-3">
+          <legend className="px-1 text-sm font-medium">{t('targeting')}</legend>
+          <p className="text-xs text-muted">{t('targetingHelp')}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                ['targetCountries', 'targetCountries', 'targetCountriesHint'],
+                ['languages', 'targetLanguages', 'targetLanguagesHint'],
+                ['audience', 'targetAudience', null],
+                ['products', 'products', null],
+                ['objective', 'objective', null],
+                ['keywords', 'keywords', null],
+              ] as const
+            ).map(([k, label, hint]) => (
+              <Field
+                key={k}
+                label={t(label)}
+                hint={hint ? t(hint) : undefined}
+                error={fieldError(err, k)}
+              >
+                {(p) => (
+                  <Input
+                    {...p}
+                    value={draft[k]}
+                    maxLength={500}
+                    onChange={(e) => {
+                      set(k, e.target.value);
+                    }}
+                  />
+                )}
+              </Field>
+            ))}
+          </div>
+        </fieldset>
         <datalist id="social-brands">
           {options.brands.map((v) => (
             <option key={v} value={v} />

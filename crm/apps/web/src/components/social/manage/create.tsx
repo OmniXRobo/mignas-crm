@@ -1,6 +1,9 @@
 'use client';
 
 import {
+  type GroupOptions,
+  type GroupRecommendResult,
+  type GroupRunPreview,
   occurrencesBetween,
   recurrenceSchema,
   RECURRENCE_FREQS,
@@ -13,7 +16,7 @@ import {
   type SocialScheduleView,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Send, X } from 'lucide-react';
+import { CheckCheck, Plus, Send, Sparkles, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
@@ -437,12 +440,26 @@ export function CreateTab({
   );
   const [rule, setRule] = useState<RecurrenceInput>(() => defaultRule(zone));
   const content = contents.data?.find((c) => c.id === contentId) ?? null;
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [groupOptions, setGroupOptions] = useState<GroupOptions>({
+    mode: 'manual',
+    includeFacebook: true,
+    includeLinkedin: true,
+    minScore: null,
+    maxPerCampaign: null,
+    maxPer24h: null,
+    maxPerBatch: null,
+    excludePublished: true,
+  });
+  const hasGroups = options.groupCount.facebook_group + options.groupCount.linkedin_group > 0;
 
   const body = () => ({
     contentId,
     name: name.trim() || null,
     kind,
     ...targets,
+    destinationIds: [...targets.destinationIds, ...groupIds],
+    groupOptions: groupIds.length ? groupOptions : null,
     timeZone,
     startAt: kind === 'once' || kind === 'manual' ? zonedInputToIso(startLocal, timeZone) : null,
     recurrence: kind === 'recurring' ? rule : null,
@@ -452,6 +469,7 @@ export function CreateTab({
       api<{
         automatic: { accountId: string; platform: string }[];
         manual: { name: string; reason: string }[];
+        groups: GroupRunPreview;
       }>('/social/library/schedules/preview', { body: body() }),
   });
   const create = useMutation({
@@ -551,12 +569,39 @@ export function CreateTab({
               />
             </>
           ) : null}
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setTargets({
+                  accountIds: options.accounts.filter((a) => a.publish).map((a) => a.id),
+                  destinationIds: options.destinations.filter((d) => d.enabled).map((d) => d.id),
+                  groupIds: [],
+                });
+              }}
+            >
+              <CheckCheck className="size-4" aria-hidden />
+              {t('selectAllSocial')}
+            </Button>
+          </div>
           <TargetPicker
             options={options}
             value={targets}
             onChange={setTargets}
             error={fieldError(err, 'accountIds')}
           />
+          {hasGroups ? (
+            <GroupPicker
+              options={options}
+              contentId={contentId}
+              value={groupIds}
+              onChange={setGroupIds}
+              groupOptions={groupOptions}
+              onOptions={setGroupOptions}
+              error={fieldError(err, 'groupOptions')}
+            />
+          ) : null}
           <ProblemNote error={err} />
           <div className="flex flex-wrap justify-end gap-2">
             <Button
@@ -630,6 +675,10 @@ export function CreateTab({
               ) : null}
             </Card>
           ) : null}
+          {preview.data &&
+          preview.data.groups.planned.length + preview.data.groups.dropped.length > 0 ? (
+            <GroupSchedulePreview groups={preview.data.groups} />
+          ) : null}
         </div>
       </div>
     </QueryState>
@@ -667,5 +716,223 @@ export function TimeZoneField({
         </>
       )}
     </Field>
+  );
+}
+
+/** The group posts of the first run: when each goes out, and which groups are left out why. */
+function GroupSchedulePreview({ groups }: { groups: GroupRunPreview }) {
+  const t = useTranslations('socialGroups');
+  const d = useDates();
+  return (
+    <Card className="flex flex-col gap-2">
+      <h2 className="font-semibold">{t('publishingSchedule')}</h2>
+      {!groups.configured ? <p className="text-xs text-warning">{t('notPaced')}</p> : null}
+      <ul className="flex flex-col gap-1 text-sm">
+        {groups.planned.map((p) => (
+          <li key={p.destinationId} className="flex justify-between gap-2">
+            <span className="min-w-0 truncate">{p.name}</span>
+            <span className="shrink-0 text-xs text-muted tabular-nums">
+              {d.dateTime(p.dueAt)} · {p.score}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {groups.dropped.length > 0 ? (
+        <>
+          <p className="text-sm font-medium">{t('leftOut')}</p>
+          <ul className="flex flex-col gap-1 text-xs">
+            {groups.dropped.map((x) => (
+              <li key={x.destinationId}>
+                {x.name} <span className="text-muted">· {x.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className="text-xs text-muted">{t('assistedNote')}</p>
+    </Card>
+  );
+}
+
+/**
+ * Facebook and LinkedIn groups for this post (ADR 0054): ranked by relevance from the group
+ * library, chosen by hand, by the AI's recommendation or all eligible ones, with the campaign's
+ * own limits (never above the business's).
+ */
+function GroupPicker({
+  options,
+  contentId,
+  value,
+  onChange,
+  groupOptions,
+  onOptions,
+  error,
+}: {
+  options: SocialLibraryOptions;
+  contentId: string | null;
+  value: string[];
+  onChange: (v: string[]) => void;
+  groupOptions: GroupOptions;
+  onOptions: (o: GroupOptions) => void;
+  error?: string | undefined;
+}) {
+  const t = useTranslations('socialGroups');
+  const limits = options.protection.groupLimits;
+  const set = <K extends keyof GroupOptions>(k: K, v: GroupOptions[K]) => {
+    onOptions({ ...groupOptions, [k]: v });
+  };
+  const find = useMutation({
+    mutationFn: (o: GroupOptions) =>
+      api<GroupRecommendResult>('/social/group-library/recommend', {
+        body: { contentId, options: o },
+      }),
+    onSuccess: (r, o) => {
+      if (o.mode === 'ai')
+        onChange(r.groups.filter((g) => g.recommended).map((g) => g.destinationId));
+      if (o.mode === 'eligible')
+        onChange(r.groups.filter((g) => g.eligible).map((g) => g.destinationId));
+    },
+  });
+  const run = (o: GroupOptions) => {
+    onOptions(o);
+    if (contentId) find.mutate(o);
+  };
+  const r = find.data;
+  const num = (k: 'maxPerCampaign' | 'maxPer24h' | 'maxPerBatch') => (
+    <Field
+      label={t(`limit.${k}`)}
+      hint={limits ? t('upTo', { n: limits[k] }) : t('notConfiguredShort')}
+    >
+      {(p) => (
+        <Input
+          {...p}
+          type="number"
+          min={1}
+          max={limits?.[k]}
+          value={groupOptions[k] ?? ''}
+          onChange={(e) => {
+            set(k, e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : null);
+          }}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-lg border border-line p-3">
+      <legend className="px-1 text-sm font-medium">{t('pickerTitle')}</legend>
+      <p className="text-xs text-muted">{t('pickerHelp')}</p>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <Check
+          checked={groupOptions.includeFacebook}
+          onChange={(v) => {
+            run({ ...groupOptions, includeFacebook: v });
+          }}
+          label={t('includeFacebook', { n: options.groupCount.facebook_group })}
+        />
+        <Check
+          checked={groupOptions.includeLinkedin}
+          onChange={(v) => {
+            run({ ...groupOptions, includeLinkedin: v });
+          }}
+          label={t('includeLinkedin', { n: options.groupCount.linkedin_group })}
+        />
+        <Check
+          checked={groupOptions.excludePublished}
+          onChange={(v) => {
+            run({ ...groupOptions, excludePublished: v });
+          }}
+          label={t('excludePublished')}
+        />
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {(['manual', 'ai', 'eligible'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={groupOptions.mode === m}
+            disabled={!contentId}
+            onClick={() => {
+              run({ ...groupOptions, mode: m });
+            }}
+            className={cn(
+              'rounded-md border px-3 py-1.5 text-sm disabled:opacity-60',
+              groupOptions.mode === m ? 'border-primary bg-primary text-primary-fg' : 'border-line',
+            )}
+          >
+            {m === 'ai' ? <Sparkles className="me-1 inline size-4" aria-hidden /> : null}
+            {t(`mode.${m}`)}
+          </button>
+        ))}
+      </div>
+      {!contentId ? <p className="text-xs text-muted">{t('chooseContentFirst')}</p> : null}
+      {!limits ? <p className="text-xs text-warning">{t('notConfigured')}</p> : null}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {num('maxPerCampaign')}
+        {num('maxPer24h')}
+        {num('maxPerBatch')}
+      </div>
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <ProblemNote error={find.error} />
+      {find.isPending ? <p className="text-sm text-muted">{t('finding')}</p> : null}
+      {r ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-muted">
+            {r.aiUsed
+              ? t('scoredByAi', { min: r.minScore })
+              : t('scoredByKeywords', { min: r.minScore })}
+            {r.aiNote ? ` ${r.aiNote}` : ''}
+          </p>
+          <p className="text-sm">{t('selectedOf', { n: value.length, total: r.groups.length })}</p>
+          <ul className="flex max-h-80 flex-col divide-y divide-line overflow-y-auto rounded-lg border border-line">
+            {r.groups.map((g) => (
+              <li key={g.destinationId} className="flex items-start gap-2 p-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  aria-label={g.name}
+                  disabled={!g.eligible}
+                  checked={value.includes(g.destinationId)}
+                  onChange={(e) => {
+                    onChange(
+                      e.target.checked
+                        ? [...value, g.destinationId]
+                        : value.filter((x) => x !== g.destinationId),
+                    );
+                  }}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {g.name}{' '}
+                    <span className="text-xs font-normal text-muted">{t(`kind.${g.kind}`)}</span>
+                  </p>
+                  {g.exclusion ? <p className="text-xs text-danger">{g.exclusion}</p> : null}
+                  {g.reason ? <p className="text-xs text-muted">{g.reason}</p> : null}
+                  {g.notes.map((n) => (
+                    <p key={n} className="text-xs text-warning">
+                      {n}
+                    </p>
+                  ))}
+                </div>
+                <Badge tone={g.recommended ? 'success' : g.eligible ? 'neutral' : 'danger'}>
+                  {String(g.score)}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : contentId ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          busy={find.isPending}
+          onClick={() => {
+            find.mutate(groupOptions);
+          }}
+        >
+          <Sparkles className="size-4" aria-hidden />
+          {t('findGroups')}
+        </Button>
+      ) : null}
+    </fieldset>
   );
 }

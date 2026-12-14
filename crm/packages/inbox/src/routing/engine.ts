@@ -15,6 +15,7 @@ import {
   ruleActionsSchema,
   zonedParts,
 } from '@flydesk/shared';
+import { groupLeadFacts, recordGroupLead } from '@flydesk/social';
 import type { Tx } from '../whatsapp/contacts.js';
 import { availability, isAvailable, pickFromPool } from './distribution.js';
 
@@ -388,6 +389,8 @@ export async function routeLead(tx: Tx, input: RouteInput): Promise<RouteResult 
     ...input.facts,
     inWorkingHours: await inWorkingHours(tx, input.organizationId, settings, org.timezone, now),
   });
+  // A lead from a Facebook or LinkedIn group post carries its reference code (ADR 0054).
+  const groupLead = await groupLeadFacts(tx, input.organizationId, facts);
 
   // Repeat enquiries: same chat waiting unassigned → try that one again.
   const waiting = input.conversationId
@@ -508,6 +511,13 @@ export async function routeLead(tx: Tx, input: RouteInput): Promise<RouteResult 
               : null,
         },
       });
+
+  if (groupLead)
+    await recordGroupLead(tx, {
+      organizationId: input.organizationId,
+      leadIntakeId: intake.id,
+      ...groupLead,
+    });
 
   await applyDecision(tx, {
     organizationId: input.organizationId,
