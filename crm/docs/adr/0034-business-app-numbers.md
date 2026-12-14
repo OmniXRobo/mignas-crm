@@ -1,6 +1,6 @@
 # ADR 0034: Consultants' WhatsApp Business app numbers, mirrored read-only
 
-Date: 2026-11-28 · Status: accepted
+Date: 2026-11-28 · Status: accepted · Read-only replaced by replies from the CRM in ADR 0053
 
 ## Context
 

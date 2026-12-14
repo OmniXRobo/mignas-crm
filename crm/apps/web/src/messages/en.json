@@ -640,7 +640,7 @@
     "assignLogQueue": "Moved to the queue by {by}",
     "exportChat": "Export chat (.txt)",
     "exportChatHelp": "Every message with this client as text. Photos, videos, voice messages and documents are left out.",
-    "blocked_business_app": "This chat is on the consultant's WhatsApp Business app. Replies happen on their phone; you can read everything here.",
+    "businessAppNote": "This chat is on the consultant's WhatsApp Business number. Replies sent here go out from that number and also show on their phone.",
     "continueOnMain": "Continue on {number}",
     "fromPhone": "from phone",
     "fromPhoneHistory": "from phone history",

@@ -23,7 +23,7 @@ import { Spinner } from '../ui/spinner';
 import { Bubble } from './bubble';
 import { Avatar } from './chat-list';
 import { useCalls } from './calls';
-import { Composer } from './composer';
+import { Composer, PhoneAppNote } from './composer';
 import { ContactPanel } from './contact-panel';
 import { ForwardDialog } from './forward-dialog';
 import { ChatIdContext } from './products';
@@ -542,6 +542,7 @@ function Messages({ c }: { c: ConversationDetail }) {
           </div>
         )}
       </div>
+      {c.businessApp ? <PhoneAppNote c={c} /> : null}
       <Composer
         c={c}
         replyTo={replyTo}

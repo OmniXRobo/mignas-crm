@@ -130,8 +130,6 @@ export function Composer({
         ) : null}
       </div>
     );
-  // A consultant's WhatsApp Business app chat: read-only here (ADR 0034).
-  if (c.replyBlockedReason === 'business_app') return <PhoneAppBar c={c} />;
   if (c.replyBlockedReason)
     return (
       <div className="shrink-0 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
@@ -841,8 +839,11 @@ function Recorder({ onCancel, onDone }: { onCancel: () => void; onDone: (f: File
   );
 }
 
-/** Read-only bar for phone-app chats, with the way to carry on in the CRM on the main number. */
-function PhoneAppBar({ c }: { c: ConversationDetail }) {
+/**
+ * Note above the composer on a consultant's WhatsApp Business app chat (ADR 0034, 0053): replies
+ * go out on that number, and the chat can also be carried on on the main number.
+ */
+export function PhoneAppNote({ c }: { c: ConversationDetail }) {
   const t = useTranslations('inbox');
   const router = useRouter();
   const move = useMutation({
@@ -855,14 +856,14 @@ function PhoneAppBar({ c }: { c: ConversationDetail }) {
     },
   });
   return (
-    <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
+    <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-2 text-center text-xs text-muted sm:flex-row sm:justify-center">
       <p className="flex items-center gap-1.5">
         <Smartphone className="size-4 shrink-0" aria-hidden />
-        {t('blocked_business_app')}
+        {t('businessAppNote')}
       </p>
       {c.handover ? (
         <Button
-          variant="secondary"
+          variant="ghost"
           busy={move.isPending}
           onClick={() => {
             move.mutate();
