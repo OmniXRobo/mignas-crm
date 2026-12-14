@@ -55,34 +55,34 @@ Set-up:
 
 The owner's 24 needs:
 
-| #   | Need                                                              | Status | Where                                                                                     |
-| --- | ----------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
-| 1   | EAs with monthly, yearly, lifetime plans; licence, presets, guide | ✅     | Portal Store and Licences; ADR 0031                                                       |
-| 2   | One interface for Staff, Admins, Owners, Founder                  | ✅     | Staff app, permissions decide what shows                                                  |
-| 3   | Founder hidden from everyone                                      | ✅     | ADR 0015                                                                                  |
-| 4   | No recruitment, interviews, visa, immigration                     | ✅     |                                                                                           |
-| 5   | IB link prominent; free EA on IB accounts; EA run on our server   | ✅     | Portal header/sidebar, MT5 accounts, `ea-tools/agent`, docs/integrations/mt5-agent.md     |
-| 6   | EA performance PDFs                                               | ✅     | EA files of kind "Performance PDF"                                                        |
-| 7   | USDT by QR or address, receipt, automatic chain check, key shown  | ✅     | Checkout; docs/integrations/crypto-payments.md                                            |
-| 8   | One client can hold every EA                                      | ✅     |                                                                                           |
-| 9   | Kit colours, theme, quality, settings, WhatsApp connection        | ✅     |                                                                                           |
-| 10  | Signed in until Sign out; switch accounts on one device           | ✅     | 30-day sliding sessions                                                                   |
-| 11  | Auto-assign per ad; reassignment moves access and history         | ✅     | ADR 0028, 0032                                                                            |
-| 12  | Who assigned and when; Founder shows as System Assign             | ✅     | ADR 0032                                                                                  |
-| 13  | Voice note pause, scrub, delete before sending                    | ✅     |                                                                                           |
-| 14  | At least 6 months of chat history                                 | ✅     | Nothing deletes messages; the chat pages back through the full history                    |
-| 15  | Export a client's chats without media                             | ✅     | Contact panel > Export chat (.txt)                                                        |
-| 16  | Editable quick replies                                            | ✅     | Admins and above                                                                          |
-| 17  | Templates after 24 hours                                          | ✅     | ADR 0019                                                                                  |
-| 18  | Our MT5 trading live on the client dashboard                      | ✅     | `ea-tools/live-feed/OmniXLiveFeed.mq5`                                                    |
-| 19  | Sidebar                                                           | ✅     | Both apps; drawer on phones                                                               |
-| 20  | Light/dark switch                                                 | ✅     | Header of both apps                                                                       |
-| 21  | Move everything from CRM_2                                        | ✅     | Moved 2026-10-09, counts matched                                                          |
-| 22  | Firebase for notifications and the APK                            | ⬜     | docs/integrations/firebase-fcm.md; steps given when the app is built                      |
-| 23  | Room for an AI customer-care agent                                | ✅     | ADR 0033, flag `ai.customer_care` (off)                                                   |
-| 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection |
-| 25  | Consultants' WhatsApp Business app chats mirrored, read-only      | 🟡     | ADR 0034; built, waits for Tech Provider status and an Embedded Signup configuration      |
-| 26  | Chat history older than 6 months                                  | ✅     | ADR 0035: import WhatsApp "Export chat" files per chat; nothing is ever deleted           |
+| #   | Need                                                              | Status | Where                                                                                      |
+| --- | ----------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
+| 1   | EAs with monthly, yearly, lifetime plans; licence, presets, guide | ✅     | Portal Store and Licences; ADR 0031                                                        |
+| 2   | One interface for Staff, Admins, Owners, Founder                  | ✅     | Staff app, permissions decide what shows                                                   |
+| 3   | Founder hidden from everyone                                      | ✅     | ADR 0015                                                                                   |
+| 4   | No recruitment, interviews, visa, immigration                     | ✅     |                                                                                            |
+| 5   | IB link prominent; free EA on IB accounts; EA run on our server   | ✅     | Portal header/sidebar, MT5 accounts, `ea-tools/agent`, docs/integrations/mt5-agent.md      |
+| 6   | EA performance PDFs                                               | ✅     | EA files of kind "Performance PDF"                                                         |
+| 7   | USDT by QR or address, receipt, automatic chain check, key shown  | ✅     | Checkout; docs/integrations/crypto-payments.md                                             |
+| 8   | One client can hold every EA                                      | ✅     |                                                                                            |
+| 9   | Kit colours, theme, quality, settings, WhatsApp connection        | ✅     |                                                                                            |
+| 10  | Signed in until Sign out; switch accounts on one device           | ✅     | 30-day sliding sessions                                                                    |
+| 11  | Auto-assign per ad; reassignment moves access and history         | ✅     | ADR 0028, 0032                                                                             |
+| 12  | Who assigned and when; Founder shows as System Assign             | ✅     | ADR 0032                                                                                   |
+| 13  | Voice note pause, scrub, delete before sending                    | ✅     |                                                                                            |
+| 14  | At least 6 months of chat history                                 | ✅     | Nothing deletes messages; the chat pages back through the full history                     |
+| 15  | Export a client's chats without media                             | ✅     | Contact panel > Export chat (.txt)                                                         |
+| 16  | Editable quick replies                                            | ✅     | Admins and above                                                                           |
+| 17  | Templates after 24 hours                                          | ✅     | ADR 0019                                                                                   |
+| 18  | Our MT5 trading live on the client dashboard                      | ✅     | `ea-tools/live-feed/OmniXLiveFeed.mq5`                                                     |
+| 19  | Sidebar                                                           | ✅     | Both apps; drawer on phones                                                                |
+| 20  | Light/dark switch                                                 | ✅     | Header of both apps                                                                        |
+| 21  | Move everything from CRM_2                                        | ✅     | Moved 2026-10-09, counts matched                                                           |
+| 22  | Firebase for notifications and the APK                            | ⬜     | docs/integrations/firebase-fcm.md; steps given when the app is built                       |
+| 23  | Room for an AI customer-care agent                                | ✅     | ADR 0033, flag `ai.customer_care` (off)                                                    |
+| 24  | Call button on every WhatsApp chat                                | ✅     | WhatsApp calling in the browser (ADR 0018), switched on per number in WhatsApp connection  |
+| 25  | Consultants' WhatsApp Business app chats mirrored, replies in CRM | 🟡     | ADR 0034, 0053; built, waits for Tech Provider status and an Embedded Signup configuration |
+| 26  | Chat history older than 6 months                                  | ✅     | ADR 0035: import WhatsApp "Export chat" files per chat; nothing is ever deleted            |
 
 ## Second business: Mignas LLC (Business & Investment Consultancy)
 

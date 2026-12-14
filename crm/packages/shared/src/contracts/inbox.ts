@@ -451,8 +451,12 @@ export interface ConversationDetail extends ConversationSummary {
   /** What the viewer may do here. */
   can: { reply: boolean; assign: boolean; claim: boolean; call: boolean };
   /** Why replying is blocked, if it is: the window closed or the number is paused/not connected. */
-  replyBlockedReason:
-    'window_closed' | 'channel_unavailable' | 'no_permission' | 'business_app' | null;
+  replyBlockedReason: 'window_closed' | 'channel_unavailable' | 'no_permission' | null;
+  /**
+   * True for a chat on a consultant's WhatsApp Business app number (ADR 0034). Replies sent here
+   * go out on that number through the Cloud API and also show on the consultant's phone (ADR 0053).
+   */
+  businessApp: boolean;
   /**
    * For a chat on a consultant's phone app (ADR 0034): the main number it can be continued on in
    * the CRM, or null when there is none. Null for every other chat.

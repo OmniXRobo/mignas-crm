@@ -17,7 +17,8 @@ import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
 
 /**
  * Consultants' WhatsApp Business app numbers (ADR 0034) over real HTTP: linking through Embedded
- * Signup against a stand-in for graph.facebook.com, then the read-only chats in the inbox.
+ * Signup against a stand-in for graph.facebook.com, then the chats in the inbox, which the owner
+ * can answer from the CRM (ADR 0053).
  */
 const PASSWORD = 'a long enough password 1';
 // The Meta app is one per organization and the test database is shared: same keys as the others.
@@ -105,7 +106,10 @@ function startGraph(): Promise<string> {
       }
       if (req.method === 'POST' && path.endsWith('/messages')) {
         outbound.push(JSON.parse(raw));
-        send(200, { messaging_product: 'whatsapp', messages: [{ id: 'wamid.OUT-PA' }] });
+        send(200, {
+          messaging_product: 'whatsapp',
+          messages: [{ id: `wamid.OUT-PA-${String(outbound.length)}` }],
+        });
         return;
       }
       send(404, { error: { message: 'Unknown path', code: 100 } });
@@ -332,7 +336,9 @@ describe('phone-app chats in the inbox', () => {
 
     const d = (await sara.get(`/api/v1/inbox/conversations/${chatId}`).expect(200))
       .body as ConversationDetail;
-    expect(d.replyBlockedReason).toBe('business_app');
+    expect(d.businessApp).toBe(true);
+    // Only the consultant wrote so far: WhatsApp's 24-hour rule applies as on any API number.
+    expect(d.replyBlockedReason).toBe('window_closed');
     // Another test file's API number may be the oldest in Sales; any API number will do.
     expect(d.handover?.channelName).toBeTruthy();
     expect(d.handover?.channelName).not.toBe('Sara phone');
@@ -347,7 +353,8 @@ describe('phone-app chats in the inbox', () => {
     await manager.get(`/api/v1/inbox/conversations/${chatId}`).expect(200);
   });
 
-  it('cannot be answered, reassigned or started from the CRM', async () => {
+  it('stays with its owner: no reassigning, and only the owner starts chats on the number', async () => {
+    // Outside the 24-hour window nothing but a template goes out, as on any API number.
     await sara
       .post(`/api/v1/inbox/conversations/${chatId}/messages`)
       .send({ clientId: '01937b6e-0000-7000-8000-000000000034', body: 'from the CRM' })
@@ -357,11 +364,17 @@ describe('phone-app chats in the inbox', () => {
       .post(`/api/v1/inbox/conversations/${chatId}/assign`)
       .send({ assigneeId: otherId })
       .expect(409);
-    const channels = (await sara.get('/api/v1/inbox/channels').expect(200)).body as {
-      name: string;
-    }[];
-    expect(channels.map((c) => c.name)).toContain('Main API number');
-    expect(channels.map((c) => c.name)).not.toContain('Sara phone');
+    const names = async (a: Agent) =>
+      ((await a.get('/api/v1/inbox/channels').expect(200)).body as { name: string }[]).map(
+        (c) => c.name,
+      );
+    expect(await names(sara)).toEqual(expect.arrayContaining(['Main API number', 'Sara phone']));
+    expect(await names(other)).not.toContain('Sara phone');
+    const phone = await db.channelAccount.findUniqueOrThrow({ where: { phoneNumberId: PHONE_ID } });
+    await other
+      .post('/api/v1/inbox/conversations')
+      .send({ channelAccountId: phone.id, phone: '+971501239977' })
+      .expect(409);
     // Opening it never sends a read receipt from the CRM.
     await sara.post(`/api/v1/inbox/conversations/${chatId}/read`).expect(204);
     expect(outbound).toHaveLength(0);
@@ -451,6 +464,50 @@ describe('phone-app chats in the inbox', () => {
       .post(`/api/v1/inbox/conversations/${chatId}/import-export`)
       .attach('file', Buffer.from(txt), '_chat.txt')
       .expect(404);
+  });
+
+  it('answers from the CRM on the consultant’s number once the customer writes', async () => {
+    await webhook(PHONE_WABA, 'messages', {
+      contacts: [{ profile: { name: 'PA customer' }, wa_id: '971501239901' }],
+      messages: [
+        {
+          from: '971501239901',
+          id: 'wamid.PA-in1',
+          timestamp: String(Math.floor(Date.now() / 1000)),
+          type: 'text',
+          text: { body: 'Is the brochure ready?' },
+        },
+      ],
+    });
+    const d = (await sara.get(`/api/v1/inbox/conversations/${chatId}`).expect(200))
+      .body as ConversationDetail;
+    expect(d).toMatchObject({ businessApp: true, replyBlockedReason: null });
+    // Someone else's consultant number stays hidden, so they cannot answer on it either.
+    await other
+      .post(`/api/v1/inbox/conversations/${chatId}/messages`)
+      .send({ clientId: crypto.randomUUID(), body: 'not mine' })
+      .expect(404);
+    const sent = (
+      await sara
+        .post(`/api/v1/inbox/conversations/${chatId}/messages`)
+        .send({ clientId: crypto.randomUUID(), body: 'Yes, sending it now' })
+        .expect(201)
+    ).body as { status: string };
+    expect(sent.status).not.toBe('failed');
+    expect(outbound.at(-1)).toMatchObject({
+      messaging_product: 'whatsapp',
+      to: '971501239901',
+      type: 'text',
+      text: { body: 'Yes, sending it now' },
+    });
+    // Managers can answer too, as on every chat they see.
+    await manager
+      .post(`/api/v1/inbox/conversations/${chatId}/messages`)
+      .send({ clientId: crypto.randomUUID(), body: 'Manager here' })
+      .expect(201);
+    expect((await db.conversation.findUniqueOrThrow({ where: { id: chatId } })).assigneeId).toBe(
+      saraId,
+    );
   });
 
   it('a new owner takes the number and every chat on it', async () => {

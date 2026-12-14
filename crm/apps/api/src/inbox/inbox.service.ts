@@ -311,7 +311,8 @@ export class InboxService {
       row.lastInboundAt && Date.now() < row.lastInboundAt.getTime() + SERVICE_WINDOW_MS,
     );
     const channelOk = row.channelAccount.enabled && Boolean(row.channelAccount.accessTokenEnc);
-    // A consultant's phone-app number: read-only here, replies happen on the phone (ADR 0034).
+    // A consultant's phone-app number: replies work here as on any number (ADR 0053), but the
+    // chat stays with the number's owner and calls happen on the phone (ADR 0034).
     const onPhone = row.channelAccount.onBusinessApp;
     const main = onPhone && canReply ? await this.mainChannel(row) : null;
     return {
@@ -331,16 +332,15 @@ export class InboxService {
         claim: row.assigneeId === null && canReply && !onPhone,
         call: canReply && channelOk && row.channelAccount.callingEnabled && !onPhone,
       },
+      businessApp: onPhone,
       handover: main ? { channelName: main.name } : null,
       replyBlockedReason: !canReply
         ? 'no_permission'
-        : onPhone
-          ? 'business_app'
-          : !channelOk
-            ? 'channel_unavailable'
-            : !windowOpen
-              ? 'window_closed'
-              : null,
+        : !channelOk
+          ? 'channel_unavailable'
+          : !windowOpen
+            ? 'window_closed'
+            : null,
     };
   }
 
@@ -644,10 +644,6 @@ export class InboxService {
     });
     if (existing) return this.messageView(actor, row.id, existing.id);
     const account = row.channelAccount;
-    if (account.onBusinessApp)
-      throw Problem.conflict(
-        'This chat is on the consultant’s WhatsApp Business app. Reply on the phone, or continue on the main number.',
-      );
     if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
     if (
@@ -1112,7 +1108,10 @@ export class InboxService {
 
   // ───────────── New chats ─────────────
 
-  /** Numbers the actor can start a chat from (connected and switched on). */
+  /**
+   * Numbers the actor can start a chat from (connected and switched on). A consultant's phone-app
+   * number is offered only to its owner, because every chat on it is theirs (ADR 0034, 0053).
+   */
   async channels(actor: StaffActor): Promise<ChannelOption[]> {
     if (!scopeFilter(actor, 'conversation.reply')) throw Problem.forbidden();
     const rows = await this.prisma.db.channelAccount.findMany({
@@ -1121,8 +1120,7 @@ export class InboxService {
         enabled: true,
         accessTokenEnc: { not: null },
         phoneNumberId: { not: null },
-        // Consultants' phone-app numbers are read-only here (ADR 0034).
-        onBusinessApp: false,
+        OR: [{ onBusinessApp: false }, { ownerUserId: actor.userId }],
       },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, displayPhone: true },
@@ -1149,8 +1147,8 @@ export class InboxService {
     });
     if (!account?.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
-    if (account.onBusinessApp)
-      throw Problem.conflict('Start chats on this number from the consultant’s phone.');
+    if (account.onBusinessApp && account.ownerUserId !== actor.userId)
+      throw Problem.conflict('Only the consultant who owns this number can start chats on it.');
     const phoneNumberId = account.phoneNumberId;
     const result = await this.prisma.db.$transaction(async (tx) => {
       // The same lock the webhook filing takes, so a reply arriving now never makes a second contact.

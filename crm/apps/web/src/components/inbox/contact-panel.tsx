@@ -154,7 +154,7 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
             <p className="mt-1 text-xs text-muted">{t('exportChatHelp')}</p>
           </div>
         ) : null}
-        {c.can.reply || c.replyBlockedReason === 'business_app' ? <ImportExport c={c} /> : null}
+        {c.can.reply ? <ImportExport c={c} /> : null}
         {me.can('note.read') ? <Notes id={c.id} canAdd={me.can('note.create')} /> : null}
       </div>
       {editing ? (
