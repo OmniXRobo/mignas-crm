@@ -3118,7 +3118,7 @@
       "tooBig": "The file is larger than 20 MB. Upload only the groups part of the export.",
       "noneFound": "No Facebook or LinkedIn groups were found in these files.",
       "label": "Export or CSV file",
-      "hint": "You can choose several files at once. From the Facebook export use the groups folder: your_groups.json, group_membership_activity.json, posts_in_groups.json and your_pending_group_posts.json. LinkedIn: Get a copy of your data. Or any CSV file. Files are read in your browser.",
+      "hint": "Open the groups folder of your Facebook export and select every file at once (Ctrl+A, or Cmd+A on a Mac): your_groups.json holds only the groups you created, and the others hold the groups you joined and posted in. LinkedIn: Get a copy of your data. Or any CSV file. Files are read in your browser.",
       "read": "{name}: {n} group addresses found and added below.",
       "without": "{n, plural, one {# group came} other {# groups came}} without an address in the file (Facebook exports usually list groups by name only). Open each one on Facebook, copy the address from the browser and paste it here.",
       "findFacebook": "Find on Facebook",

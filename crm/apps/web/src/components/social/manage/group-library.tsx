@@ -1510,8 +1510,13 @@ function ImportDialog({
                 <p className="text-warning">{t('file.without', { n: without.length })}</p>
                 <ul className="flex max-h-60 flex-col gap-1.5 overflow-y-auto">
                   {without.slice(0, 300).map((n) => (
-                    <li key={n} className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-medium">{n}</span>
+                    <li
+                      key={n}
+                      className="flex flex-wrap items-center gap-2 border-t border-line pt-1.5 first:border-t-0 first:pt-0"
+                    >
+                      <span className="w-full font-medium break-words" title={n}>
+                        {n}
+                      </span>
                       <a
                         href={searchUrl(n)}
                         target="_blank"
@@ -1531,7 +1536,7 @@ function ImportDialog({
                         onChange={(e) => {
                           setLinks((l) => ({ ...l, [n]: e.target.value }));
                         }}
-                        className="h-8 w-56 rounded-md border border-line bg-surface px-2"
+                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2"
                       />
                       <Button
                         size="sm"
