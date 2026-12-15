@@ -450,8 +450,13 @@ export interface ConversationDetail extends ConversationSummary {
   department: { key: string; name: string } | null;
   /** What the viewer may do here. */
   can: { reply: boolean; assign: boolean; claim: boolean; call: boolean };
-  /** Why replying is blocked, if it is: the window closed or the number is paused/not connected. */
-  replyBlockedReason: 'window_closed' | 'channel_unavailable' | 'no_permission' | null;
+  /** Why replying is blocked, if it is: the number is paused/not connected, or no permission. */
+  replyBlockedReason: 'channel_unavailable' | 'no_permission' | null;
+  /**
+   * False when more than 24 hours passed since the customer last wrote. The CRM still sends
+   * (ADR 0055); Meta usually refuses anything but a template then, and the chat says so.
+   */
+  windowOpen: boolean;
   /**
    * True for a chat on a consultant's WhatsApp Business app number (ADR 0034). Replies sent here
    * go out on that number through the Cloud API and also show on the consultant's phone (ADR 0053).

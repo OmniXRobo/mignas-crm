@@ -105,31 +105,6 @@ export function Composer({
     setQrIndex(0);
   }, [body]);
 
-  // More than 24 hours since the customer wrote: WhatsApp only allows an approved template.
-  if (c.replyBlockedReason === 'window_closed')
-    return (
-      <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted sm:flex-row sm:justify-center">
-        <span>{t('blocked_window_closed')}</span>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setDialog('template');
-          }}
-        >
-          <LayoutTemplate className="size-4" aria-hidden />
-          {t('sendTemplate')}
-        </Button>
-        {dialog === 'template' ? (
-          <TemplateDialog
-            c={c}
-            onSend={(s) => void sendTemplate(s)}
-            onClose={() => {
-              setDialog(null);
-            }}
-          />
-        ) : null}
-      </div>
-    );
   if (c.replyBlockedReason)
     return (
       <div className="shrink-0 border-t border-line bg-surface2 px-4 py-3 text-center text-sm text-muted">
@@ -190,6 +165,22 @@ export function Composer({
 
   return (
     <div className="relative shrink-0 border-t border-line bg-surface2 px-2 py-2 sm:px-3">
+      {c.windowOpen ? null : (
+        // More than 24 hours since the customer wrote. The CRM still sends (ADR 0055); Meta
+        // decides, and usually only accepts a template now.
+        <div className="mb-2 flex flex-col items-center gap-2 text-center text-xs text-muted sm:flex-row sm:justify-center">
+          <span>{t('windowClosedNote')}</span>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setDialog('template');
+            }}
+          >
+            <LayoutTemplate className="size-4" aria-hidden />
+            {t('sendTemplate')}
+          </Button>
+        </div>
+      )}
       {showQuick ? (
         <QuickReplyPopup
           items={matches}
