@@ -2,6 +2,7 @@
 
 import {
   composeCaption,
+  type SocialAiWriteView,
   type SocialContentView,
   type SocialLibraryOptions,
   type SocialMediaFileView,
@@ -17,6 +18,7 @@ import {
   ImageUp,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -504,6 +506,26 @@ function ContentEditor({
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['social', 'library'] });
   };
+  const [brief, setBrief] = useState('');
+  const ai = useMutation({
+    mutationFn: (improve: boolean) =>
+      api<SocialAiWriteView>('/social/library/ai-write', {
+        body: {
+          brief: brief.trim() || draft.title,
+          caption: improve ? draft.caption : '',
+          hashtags: improve ? draft.hashtags : '',
+        },
+      }),
+    onSuccess: (r) => {
+      setDraft((x) => ({
+        ...x,
+        title: x.title.trim() ? x.title : r.title,
+        caption: r.caption,
+        hashtags: r.hashtags,
+      }));
+      toast(t('aiWritten'));
+    },
+  });
   const save = useMutation({
     mutationFn: () =>
       content
@@ -612,6 +634,52 @@ function ContentEditor({
             />
           )}
         </Field>
+        <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
+          <legend className="px-1 text-sm font-medium">{t('aiWriteTitle')}</legend>
+          <Field label={t('aiBrief')} hint={t('aiBriefHint')} error={fieldError(ai.error, 'brief')}>
+            {(p) => (
+              <textarea
+                {...p}
+                rows={2}
+                maxLength={2000}
+                value={brief}
+                onChange={(e) => {
+                  setBrief(e.target.value);
+                }}
+                className="w-full rounded-lg border border-line bg-surface p-3 text-sm"
+              />
+            )}
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              busy={ai.isPending && !ai.variables}
+              disabled={ai.isPending || (!brief.trim() && !draft.title.trim())}
+              onClick={() => {
+                ai.mutate(false);
+              }}
+            >
+              <Sparkles className="size-4" aria-hidden />
+              {t('aiWrite')}
+            </Button>
+            {draft.caption.trim() ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                busy={ai.isPending && ai.variables}
+                disabled={ai.isPending || (!brief.trim() && !draft.title.trim())}
+                onClick={() => {
+                  ai.mutate(true);
+                }}
+              >
+                {t('aiImprove')}
+              </Button>
+            ) : null}
+          </div>
+          {ai.error && !fieldError(ai.error, 'brief') ? <ProblemNote error={ai.error} /> : null}
+          <p className="text-xs text-muted">{t('aiWriteNote')}</p>
+        </fieldset>
         <Field label={t('caption')} error={fieldError(err, 'caption')}>
           {(p) => (
             <textarea

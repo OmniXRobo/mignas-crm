@@ -441,6 +441,7 @@ export function CreateTab({
   const [rule, setRule] = useState<RecurrenceInput>(() => defaultRule(zone));
   const content = contents.data?.find((c) => c.id === contentId) ?? null;
   const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [rotation, setRotation] = useState<string[]>([]);
   const [groupOptions, setGroupOptions] = useState<GroupOptions>({
     mode: 'manual',
     includeFacebook: true,
@@ -463,6 +464,7 @@ export function CreateTab({
     timeZone,
     startAt: kind === 'once' || kind === 'manual' ? zonedInputToIso(startLocal, timeZone) : null,
     recurrence: kind === 'recurring' ? rule : null,
+    rotationContentIds: kind === 'recurring' ? rotation.filter((id) => id !== contentId) : [],
   });
   const preview = useMutation({
     mutationFn: () =>
@@ -566,6 +568,13 @@ export function CreateTab({
                 rule={rule}
                 timeZone={timeZone}
                 minGap={options.settings.minIntervalMinutes}
+              />
+              <RotationPicker
+                contents={contents.data ?? []}
+                first={content}
+                value={rotation}
+                onChange={setRotation}
+                error={fieldError(err, 'rotationContentIds')}
               />
             </>
           ) : null}
@@ -933,6 +942,62 @@ function GroupPicker({
           {t('findGroups')}
         </Button>
       ) : null}
+    </fieldset>
+  );
+}
+
+/**
+ * Library auto-schedule (ADR 0056): more library posts to post in turn on this repeat, one per
+ * run, after the chosen post.
+ */
+function RotationPicker({
+  contents,
+  first,
+  value,
+  onChange,
+  error,
+}: {
+  contents: SocialContentView[];
+  first: SocialContentView | null;
+  value: string[];
+  onChange: (v: string[]) => void;
+  error?: string | undefined;
+}) {
+  const t = useTranslations('socialManage');
+  const others = contents.filter((c) => c.status !== 'archived' && c.id !== first?.id);
+  const order = [first, ...value.map((id) => contents.find((c) => c.id === id))].filter(
+    (c): c is SocialContentView => Boolean(c),
+  );
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
+      <legend className="px-1 text-sm font-medium">{t('rotationTitle')}</legend>
+      <p className="text-xs text-muted">{t('rotationHelp')}</p>
+      {others.length === 0 ? (
+        <p className="text-sm text-muted">{t('rotationNone')}</p>
+      ) : (
+        <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+          {others.map((c) => (
+            <li key={c.id}>
+              <Check
+                checked={value.includes(c.id)}
+                onChange={(on) => {
+                  onChange(on ? [...value, c.id] : value.filter((x) => x !== c.id));
+                }}
+                label={c.title}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {value.length > 0 && order.length > 1 ? (
+        <ol className="list-decimal ps-5 text-xs text-muted">
+          {order.map((c) => (
+            <li key={c.id}>{c.title}</li>
+          ))}
+        </ol>
+      ) : null}
+      {value.length > 0 ? <p className="text-xs text-muted">{t('rotationRepeat')}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
     </fieldset>
   );
 }

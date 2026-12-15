@@ -574,6 +574,44 @@ async function groupTaskRows(
  * computed from the rule, so schedules carry on after restarts and deployments. Runs missed for
  * longer than the business's catch-up time (server down) are skipped, not posted late in a burst.
  */
+/**
+ * The library post for a schedule's next run (ADR 0056): with a rotation, run n posts item
+ * n mod length of [content, ...rotation]; an item that was deleted or archived since is passed
+ * over for the next one, and the schedule's own content is the fallback.
+ */
+type ContentWithMedia = Prisma.SocialContentGetPayload<{
+  include: { media: { orderBy: { position: 'asc' } } };
+}>;
+
+export async function rotationContent(
+  deps: Pick<SocialDeps, 'prisma'>,
+  schedule: {
+    organizationId: string;
+    contentId: string;
+    runCount: number;
+    rotationContentIds: string[];
+    content: ContentWithMedia;
+  },
+): Promise<ContentWithMedia> {
+  const ids = [schedule.contentId, ...schedule.rotationContentIds];
+  if (ids.length === 1) return schedule.content;
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[(schedule.runCount + i) % ids.length] ?? schedule.contentId;
+    if (id === schedule.contentId) return schedule.content;
+    const c = await deps.prisma.socialContent.findFirst({
+      where: {
+        id,
+        organizationId: schedule.organizationId,
+        deletedAt: null,
+        status: { not: 'archived' },
+      },
+      include: { media: { orderBy: { position: 'asc' } } },
+    });
+    if (c) return c;
+  }
+  return schedule.content;
+}
+
 export async function sweepSchedules(
   deps: Pick<SocialDeps, 'prisma' | 'store' | 'keyring' | 'fetch'>,
   now = new Date(),
@@ -593,16 +631,17 @@ export async function sweepSchedules(
       });
       if (schedule.status !== 'active' || !schedule.nextRunAt) continue;
       const settings = await loadPublishingSettings(deps.prisma, schedule.organizationId);
-      const plan = await planRun(deps, schedule, schedule.content);
-      // Groups are revalidated before every run, recurring ones included (ADR 0054).
-      const groups = await prepareGroups(
+      const content = await rotationContent(deps, schedule);
+      // Caption overrides were written for the schedule's own content, not for rotated posts.
+      const plan = await planRun(
         deps,
-        schedule,
-        schedule.content,
-        plan.groups,
-        schedule.nextRunAt,
-        { allowAiCalls: true },
+        content.id === schedule.contentId ? schedule : { ...schedule, captions: [] },
+        content,
       );
+      // Groups are revalidated before every run, recurring ones included (ADR 0054).
+      const groups = await prepareGroups(deps, schedule, content, plan.groups, schedule.nextRunAt, {
+        allowAiCalls: true,
+      });
       const outcome = await deps.prisma.$transaction(
         async (tx) => {
           const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -639,14 +678,14 @@ export async function sweepSchedules(
               const r = await recordRun(tx, {
                 organizationId: fresh.organizationId,
                 scheduleId: id,
-                contentId: fresh.contentId,
-                title: schedule.name ?? schedule.content.title,
+                contentId: content.id,
+                title: schedule.name ?? content.title,
                 slot,
                 plan,
                 settings,
                 createdBy: fresh.createdBy,
                 approvedBy: fresh.approvedBy,
-                content: schedule.content,
+                content,
                 groups,
               });
               if (!r) counted = false;

@@ -138,6 +138,21 @@ export const socialMetaConnectSchema = z.object({
     }),
 });
 
+/** `POST /social/setup/meta/pages`: which Pages a pasted token can connect (ADR 0056). */
+export const socialMetaPagesSchema = z.object({
+  accessToken: socialMetaConnectSchema.shape.accessToken,
+});
+
+export interface SocialMetaPagesView {
+  /** `page`: the token is a Page token. `user`: a User or System User token. */
+  kind: 'page' | 'user';
+  /** A User token was exchanged for a long-lived one with the saved Meta app. */
+  exchanged: boolean;
+  /** The Meta app (App ID and App Secret) is saved, so User tokens can be made long-lived. */
+  appSaved: boolean;
+  pages: { id: string; name: string }[];
+}
+
 /** The Meta calls the Page token check makes, one result each (`POST /social/setup/meta/check`). */
 export const META_CHECK_STEPS = [
   'me',

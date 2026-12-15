@@ -248,8 +248,25 @@ export const socialScheduleInputSchema = z
       .default([]),
     /** How Facebook and LinkedIn groups were chosen, and this campaign's limits (ADR 0054). */
     groupOptions: groupOptionsSchema.nullable().default(null),
+    /**
+     * Library auto-schedule (ADR 0056): more library posts to post in turn after `contentId`,
+     * one per run. Only for recurring schedules.
+     */
+    rotationContentIds: z.array(z.uuid()).max(100).default([]),
   })
   .superRefine((s, ctx) => {
+    if (s.rotationContentIds.length && s.kind !== 'recurring')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rotationContentIds'],
+        message: 'Posting several library posts in turn needs a repeating schedule.',
+      });
+    if (s.rotationContentIds.includes(s.contentId))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rotationContentIds'],
+        message: 'The first post is already in the list.',
+      });
     if (s.accountIds.length + s.destinationIds.length + s.groupIds.length === 0)
       ctx.addIssue({
         code: 'custom',
@@ -272,6 +289,7 @@ export const socialSchedulePatchSchema = z.object({
   destinationIds: z.array(z.uuid()).max(2000).optional(),
   groupIds: z.array(z.uuid()).max(50).optional(),
   groupOptions: groupOptionsSchema.nullable().optional(),
+  rotationContentIds: z.array(z.uuid()).max(100).optional(),
   timeZone: timeZone.optional(),
   startAt: z.iso.datetime({ offset: true }).nullable().optional(),
   recurrence: recurrenceSchema.nullable().optional(),
@@ -288,6 +306,8 @@ export interface SocialScheduleView {
   destinationIds: string[];
   groupIds: string[];
   groupOptions: GroupOptions | null;
+  /** Library posts posted in turn after the first (ADR 0056), with their titles. */
+  rotation: { id: string; title: string }[];
   timeZone: string;
   startAt: string | null;
   recurrence: RecurrenceRule | null;
@@ -475,4 +495,17 @@ export interface SocialLibraryOptions {
   /** Facebook and LinkedIn groups in the library that can be chosen (enabled, not blacklisted). */
   groupCount: { facebook_group: number; linkedin_group: number };
   can: { create: boolean; approve: boolean; manage: boolean };
+}
+
+/** `POST /social/library/ai-write`: the AI writes or improves a library post (ADR 0056). */
+export const socialAiWriteSchema = z.object({
+  brief: z.string().trim().min(3, 'Say what the post is about.').max(2000),
+  caption: z.string().trim().max(5000).default(''),
+  hashtags: z.string().trim().max(1000).default(''),
+});
+
+export interface SocialAiWriteView {
+  title: string;
+  caption: string;
+  hashtags: string;
 }

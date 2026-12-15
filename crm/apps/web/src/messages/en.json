@@ -1828,10 +1828,7 @@
     "cancel": "Cancel",
     "pageAndInstagram": "The Page and its Instagram account are connected.",
     "pageOnly": "The Page is connected. No Instagram account is linked to it.",
-    "connectPageHelp": "Paste the Page access token of this Page (it starts with EAA). A System User or User token is not enough: in Graph API Explorer choose the Page under \"User or Page\", or call GET /me/accounts with your System User token and copy this Page's access_token. Use Check connection to test each Meta call before connecting. The token is stored encrypted.",
     "pageId": "Page id",
-    "pageToken": "Page access token",
-    "pageTokenHint": "Stored encrypted; never shown again.",
     "connect": "Connect",
     "appSaved": "Saved",
     "appTitle": "{platform} developer app",
@@ -1912,7 +1909,22 @@
     "imageSource": {
       "none": "We upload our own photos (free)",
       "openai": "AI photos with OpenAI (paid)"
-    }
+    },
+    "connectAnyTokenHelp": "Paste a token from Graph API Explorer: your own User token (with the Page permissions), a System User token, or the Page token. Press Find my Pages and choose the Page. The CRM keeps only that Page's own token, stored encrypted. When the Meta app is saved in WhatsApp settings, a User token is first made long-lived, so the Page token does not expire.",
+    "anyToken": "Access token",
+    "anyTokenHint": "Starts with EAA. Paste only the token.",
+    "findPages": "Find my Pages",
+    "tokenIsPage": "This is a Page token.",
+    "tokenLongLived": "Made long-lived: the Page token will not expire.",
+    "tokenUserKept": "This token could not be made long-lived (for example a System User token); its Page tokens are used as they are.",
+    "tokenUserNoApp": "Save the Meta app (App ID and App Secret) in WhatsApp settings so User tokens are made long-lived; otherwise the Page token may expire with this one.",
+    "choosePage": "Page",
+    "choosePagePlaceholder": "Choose a Page",
+    "tokenNotForPage": "This token cannot manage this Page. Use a token of someone who manages it.",
+    "pageIdHint": "Digits only. Filled in when you choose a Page above.",
+    "reconnect": "Reconnect",
+    "reconnectTitle": "Reconnect the Facebook Page",
+    "reconnectHint": "The Page token has expired or expires soon. Press Reconnect and paste a new token."
   },
   "attendance": {
     "title": "Attendance",
@@ -2439,7 +2451,19 @@
       "restriction": "The account was restricted"
     },
     "groupsMoved": "Facebook and LinkedIn groups are managed in the group library.",
-    "groupTargets": "{n, plural, one {# group} other {# groups}}"
+    "groupTargets": "{n, plural, one {# group} other {# groups}}",
+    "aiWriteTitle": "Write with AI",
+    "aiBrief": "What is the post about?",
+    "aiBriefHint": "For example: our UAE company setup package, ask people to message us on WhatsApp.",
+    "aiWrite": "Write the caption and hashtags",
+    "aiImprove": "Improve my caption",
+    "aiWritten": "The AI filled in the caption and hashtags. Check them, then save.",
+    "aiWriteNote": "Uses the AI chosen in Settings → Social media → AI. You can still edit everything, and add your own photos and videos below.",
+    "rotationTitle": "Post more library posts in turn",
+    "rotationHelp": "Tick other library posts and each repeat posts the next one: the first run uses the post chosen above, the second the first ticked post, and so on. The repeat's start date, end date or number of posts still apply.",
+    "rotationNone": "There are no other posts in the library yet.",
+    "rotationRepeat": "After the last one it starts again from the first.",
+    "rotationLine": "In turn: {list}"
   },
   "leadAuto": {
     "title": "Lead automation",

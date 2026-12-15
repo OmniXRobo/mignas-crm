@@ -11,12 +11,23 @@ import {
   type SocialAccountView,
   type SocialAiSettingsView,
   type SocialMetaConnectView,
+  type SocialMetaPagesView,
   type SocialPlatform,
   type SocialSetupView,
   type SocialTextProvider,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2Off, LogIn, Plus, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  Copy,
+  KeyRound,
+  Link2Off,
+  LogIn,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -215,6 +226,12 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
   const d = useDates();
   const qc = useQueryClient();
   const [leaving, setLeaving] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const tokenTrouble =
+    account.platform === 'facebook' &&
+    (Boolean(account.lastError && /\b(190|401|expired)\b/i.test(account.lastError)) ||
+      (account.tokenExpiresAt !== null &&
+        new Date(account.tokenExpiresAt).getTime() < Date.now() + 7 * 24 * 60 * 60_000));
   const toggle = useMutation({
     mutationFn: (enabled: boolean) =>
       api(`/social/setup/accounts/${account.id}`, { method: 'PATCH', body: { enabled } }),
@@ -266,6 +283,18 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
                 {t('check.run')}
               </Button>
             ) : null}
+            {account.platform === 'facebook' ? (
+              <Button
+                variant={tokenTrouble ? 'primary' : 'ghost'}
+                size="sm"
+                onClick={() => {
+                  setReconnecting(true);
+                }}
+              >
+                <RefreshCw className="size-4" aria-hidden />
+                {t('reconnect')}
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -285,6 +314,17 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
         </p>
       ) : null}
       {account.lastError ? <p className="text-xs text-danger">{account.lastError}</p> : null}
+      {tokenTrouble && canManage ? (
+        <p className="text-xs text-warning">{t('reconnectHint')}</p>
+      ) : null}
+      {reconnecting ? (
+        <MetaDialog
+          pageId={account.externalId}
+          onClose={() => {
+            setReconnecting(false);
+          }}
+        />
+      ) : null}
       {check.data ? <MetaCheckReport report={check.data} /> : null}
       {check.error ? <ProblemNote error={check.error} /> : null}
       {leaving ? (
@@ -322,26 +362,39 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
   );
 }
 
-function MetaDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Connect or reconnect a Facebook Page (ADR 0056). The token box comes first and is a plain text
+ * area, so a browser never fills in its saved CRM login (it used to put the user name into the
+ * Page id and the password into the token). Any token can be pasted: "Find my Pages" lists the
+ * Pages it can connect, and the server keeps only that Page's own token, long-lived when the
+ * Meta app is saved.
+ */
+function MetaDialog({ onClose, pageId: fixedPage }: { onClose: () => void; pageId?: string }) {
   const t = useTranslations('socialSettings');
   const qc = useQueryClient();
   const toast = useToast();
-  const [pageId, setPageId] = useState('');
+  const [pageId, setPageId] = useState(fixedPage ?? '');
   const [token, setToken] = useState('');
   const [connected, setConnected] = useState<MetaCheckView | null>(null);
+  const body = () => ({ pageId: pageId.replace(/\s/g, ''), accessToken: token });
+  const pages = useMutation({
+    mutationFn: () =>
+      api<SocialMetaPagesView>('/social/setup/meta/pages', {
+        method: 'POST',
+        body: { accessToken: token },
+      }),
+    onSuccess: (r) => {
+      if (fixedPage) return;
+      if (r.pages.length === 1 && r.pages[0]) setPageId(r.pages[0].id);
+    },
+  });
   const check = useMutation({
     mutationFn: () =>
-      api<MetaCheckView>('/social/setup/meta/check', {
-        method: 'POST',
-        body: { pageId, accessToken: token },
-      }),
+      api<MetaCheckView>('/social/setup/meta/check', { method: 'POST', body: body() }),
   });
   const connect = useMutation({
     mutationFn: () =>
-      api<SocialMetaConnectView>('/social/setup/meta', {
-        method: 'POST',
-        body: { pageId, accessToken: token },
-      }),
+      api<SocialMetaConnectView>('/social/setup/meta', { method: 'POST', body: body() }),
     onSuccess: ({ accounts, check: report }) => {
       toast(
         accounts.some((r) => r.platform === 'instagram') ? t('pageAndInstagram') : t('pageOnly'),
@@ -353,28 +406,115 @@ function MetaDialog({ onClose }: { onClose: () => void }) {
       else onClose();
     },
   });
+  const found = pages.data;
   return (
     <Dialog
       open
-      title={t('connectPage')}
-      description={t('connectPageHelp')}
+      title={fixedPage ? t('reconnectTitle') : t('connectPage')}
+      description={t('connectAnyTokenHelp')}
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
     >
       <form
         className="flex flex-col gap-4"
+        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault();
           connect.mutate();
         }}
       >
-        <Field label={t('pageId')} error={fieldError(connect.error, 'pageId')}>
+        <Field
+          label={t('anyToken')}
+          hint={t('anyTokenHint')}
+          error={fieldError(connect.error, 'accessToken') ?? fieldError(pages.error, 'accessToken')}
+        >
+          {(p) => (
+            <textarea
+              {...p}
+              required
+              rows={3}
+              name="meta-access-token"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-1p-ignore
+              data-lpignore="true"
+              dir="ltr"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                pages.reset();
+              }}
+              className="w-full rounded-lg border border-line bg-surface p-3 font-mono text-xs break-all"
+            />
+          )}
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            busy={pages.isPending}
+            disabled={!token.trim()}
+            onClick={() => {
+              pages.mutate();
+            }}
+          >
+            <Search className="size-4" aria-hidden />
+            {t('findPages')}
+          </Button>
+          {found ? (
+            <span className="text-xs text-muted">
+              {found.kind === 'page'
+                ? t('tokenIsPage')
+                : found.exchanged
+                  ? t('tokenLongLived')
+                  : found.appSaved
+                    ? t('tokenUserKept')
+                    : t('tokenUserNoApp')}
+            </span>
+          ) : null}
+        </div>
+        {found && found.pages.length > 1 && !fixedPage ? (
+          <Field label={t('choosePage')}>
+            {(p) => (
+              <Select
+                {...p}
+                value={pageId}
+                onChange={(e) => {
+                  setPageId(e.target.value);
+                }}
+              >
+                <option value="">{t('choosePagePlaceholder')}</option>
+                {found.pages.map((pg) => (
+                  <option key={pg.id} value={pg.id}>
+                    {pg.name} ({pg.id})
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+        {found && fixedPage && !found.pages.some((pg) => pg.id === fixedPage) ? (
+          <p className="text-sm text-warning">{t('tokenNotForPage')}</p>
+        ) : null}
+        <Field
+          label={t('pageId')}
+          hint={t('pageIdHint')}
+          error={fieldError(connect.error, 'pageId')}
+        >
           {(p) => (
             <Input
               {...p}
               required
+              name="meta-page-id"
+              autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
               inputMode="numeric"
+              pattern="[0-9 ]*"
+              readOnly={Boolean(fixedPage)}
               dir="ltr"
               value={pageId}
               onChange={(e) => {
@@ -383,25 +523,9 @@ function MetaDialog({ onClose }: { onClose: () => void }) {
             />
           )}
         </Field>
-        <Field
-          label={t('pageToken')}
-          hint={t('pageTokenHint')}
-          error={fieldError(connect.error, 'accessToken')}
-        >
-          {(p) => (
-            <Input
-              {...p}
-              required
-              type="password"
-              autoComplete="off"
-              dir="ltr"
-              value={token}
-              onChange={(e) => {
-                setToken(e.target.value);
-              }}
-            />
-          )}
-        </Field>
+        {pages.error && !fieldError(pages.error, 'accessToken') ? (
+          <ProblemNote error={pages.error} />
+        ) : null}
         {connect.error &&
         !(connect.error instanceof ApiError && connect.error.problem.errors?.length) ? (
           <ProblemNote error={connect.error} />
@@ -433,7 +557,7 @@ function MetaDialog({ onClose }: { onClose: () => void }) {
             {t('check.run')}
           </Button>
           <Button type="submit" busy={connect.isPending} disabled={Boolean(connected)}>
-            {t('connect')}
+            {fixedPage ? t('reconnect') : t('connect')}
           </Button>
         </div>
       </form>

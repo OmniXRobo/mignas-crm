@@ -407,6 +407,68 @@ describe('schedules', () => {
     expect(stopped.status).toBe('cancelled');
   });
 
+  it('posts several library posts in turn on a repeat (ADR 0056)', async () => {
+    const a = await newContent('Turn A', 'First of three.');
+    const b = await newContent('Turn B', 'Second of three.');
+    const c = await newContent('Turn C', 'Third of three.');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
+    const base = {
+      contentId: a.id,
+      kind: 'recurring',
+      accountIds: [accountId],
+      recurrence: { freq: 'daily', interval: 1, times: ['07:00'], startDate: today },
+    };
+    await manager
+      .post('/api/v1/social/library/schedules')
+      .send({
+        ...base,
+        kind: 'once',
+        startAt: new Date(Date.now() + 86_400_000).toISOString(),
+        rotationContentIds: [b.id],
+      })
+      .expect(400);
+    await manager
+      .post('/api/v1/social/library/schedules')
+      .send({ ...base, rotationContentIds: [a.id, b.id] })
+      .expect(400);
+    await manager
+      .post('/api/v1/social/library/schedules')
+      .send({ ...base, rotationContentIds: ['00000000-0000-7000-8000-000000000000'] })
+      .expect(400);
+    const s = await schedule({ ...base, rotationContentIds: [b.id, c.id] });
+    expect(s.rotation.map((r) => r.title)).toEqual(['Turn B', 'Turn C']);
+    const from = new Date(s.nextRunAt ?? '');
+    const cal = (
+      await manager
+        .get(
+          `/api/v1/social/library/calendar?from=${from.toISOString()}&to=${new Date(from.getTime() + 4 * 86_400_000).toISOString()}`,
+        )
+        .expect(200)
+    ).body as SocialCalendarEvent[];
+    expect(cal.filter((e) => e.scheduleId === s.id).map((e) => e.contentId)).toEqual([
+      a.id,
+      b.id,
+      c.id,
+      a.id,
+    ]);
+    for (let i = 0; i < 4; i++) {
+      const fresh = await db.socialSchedule.findUniqueOrThrow({ where: { id: s.id } });
+      expect((await sweepSchedules(deps(), fresh.nextRunAt ?? new Date())).runs).toBe(1);
+    }
+    const posts = await db.socialPost.findMany({
+      where: { scheduleId: s.id },
+      orderBy: { slotAt: 'asc' },
+    });
+    expect(posts.map((p) => p.contentId)).toEqual([a.id, b.id, c.id, a.id]);
+    await manager
+      .patch(`/api/v1/social/library/schedules/${s.id}`)
+      .send({
+        version: (await db.socialSchedule.findUniqueOrThrow({ where: { id: s.id } })).version,
+        action: 'cancel',
+      })
+      .expect(200);
+  });
+
   it('shows one-off posts on the calendar and moves them by drag and drop', async () => {
     const c = await newContent('Event invite', 'Join our seminar.');
     const when = new Date(Date.now() + 3 * 86_400_000);

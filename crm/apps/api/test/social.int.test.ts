@@ -7,6 +7,8 @@ import { sweepGenerate, sweepPublish } from '@flydesk/social';
 import type {
   MetaCheckView,
   SocialMetaConnectView,
+  SocialMetaPagesView,
+  SocialAiWriteView,
   SocialPlanView,
   SocialAiSettingsView,
   SocialPostsView,
@@ -16,7 +18,7 @@ import type {
   SocialThreadView,
 } from '@flydesk/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
 import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
 
@@ -34,6 +36,11 @@ const IG = '178400000000001';
 const PAGE_TOKEN = 'EAAG-social-page-token-000000000000';
 /** A System User token: it reads the Page, but /me answers with the System User. */
 const SYSTEM_USER_TOKEN = 'EAAG-system-user-token-0000000000000';
+/** A short-lived User token of a Page admin, and the long-lived one Meta swaps it for (ADR 0056). */
+const USER_TOKEN = 'EAAG-short-user-token-00000000000000';
+const LONG_USER_TOKEN = 'EAAG-long-user-token-000000000000000';
+const SHORT_PAGE_TOKEN = 'EAAG-short-page-token-0000000000000';
+const exchanges: string[] = [];
 const ANTHROPIC_KEY = 'sk-ant-test-key-000000000000';
 const GEMINI_KEY = 'AIzaSy-test-gemini-key-0000000000';
 /** A 1×1 PNG, standing in for a photo staff upload. */
@@ -65,6 +72,46 @@ function startGraph(): Promise<string> {
     let body = '';
     req.on('data', (c: Buffer) => (body += c.toString()));
     req.on('end', () => {
+      if (url.pathname === '/v25.0/oauth/access_token') {
+        const q = url.searchParams;
+        if (
+          q.get('grant_type') === 'fb_exchange_token' &&
+          q.get('client_id') === APP_ID &&
+          q.get('client_secret') === APP_SECRET &&
+          q.get('fb_exchange_token') === USER_TOKEN
+        ) {
+          exchanges.push('ok');
+          send(200, { access_token: LONG_USER_TOKEN, token_type: 'bearer', expires_in: 5183944 });
+          return;
+        }
+        send(400, { error: { message: 'Invalid OAuth access token', code: 190 } });
+        return;
+      }
+      const user = [USER_TOKEN, LONG_USER_TOKEN].find(
+        (tk) => req.headers.authorization === `Bearer ${tk}`,
+      );
+      if (user) {
+        if (url.pathname === '/v25.0/me') {
+          send(200, { id: '10000000000001', name: 'Page Admin' });
+          return;
+        }
+        if (url.pathname === '/v25.0/me/accounts') {
+          send(200, {
+            data: [
+              {
+                id: PAGE,
+                name: 'Mignas Business Investment',
+                access_token: user === LONG_USER_TOKEN ? PAGE_TOKEN : SHORT_PAGE_TOKEN,
+              },
+              { id: '888000111222', name: 'Another Page', access_token: 'EAAG-other-page-0000000' },
+            ],
+            paging: { cursors: { before: 'a', after: 'b' } },
+          });
+          return;
+        }
+        send(403, { error: { message: '(#210) A page access token is required', code: 210 } });
+        return;
+      }
       if (req.headers.authorization === `Bearer ${SYSTEM_USER_TOKEN}`) {
         if (url.pathname === '/v25.0/me') {
           send(200, { id: '61550000000001', name: 'CRM System User' });
@@ -270,6 +317,52 @@ describe('social accounts', () => {
     const setup = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
     expect(setup.redirectUrls.x).toBe('http://crm.demo.test/api/v1/social/oauth/x/callback');
     expect(setup.ai.ready).toEqual({ text: false, image: false });
+  });
+
+  it('a User token is made long-lived and swapped for the Page’s own token (ADR 0056)', async () => {
+    await consultant
+      .post('/api/v1/social/setup/meta/pages')
+      .send({ accessToken: USER_TOKEN })
+      .expect(403);
+    const found = (
+      await manager
+        .post('/api/v1/social/setup/meta/pages')
+        .send({ accessToken: USER_TOKEN })
+        .expect(200)
+    ).body as SocialMetaPagesView;
+    expect(found).toMatchObject({ kind: 'user', exchanged: true, appSaved: true });
+    expect(found.pages.map((p) => p.id)).toEqual([PAGE, '888000111222']);
+    for (const tk of [USER_TOKEN, LONG_USER_TOKEN, PAGE_TOKEN, APP_SECRET])
+      expect(JSON.stringify(found)).not.toContain(tk);
+    const page = (
+      await manager
+        .post('/api/v1/social/setup/meta/pages')
+        .send({ accessToken: PAGE_TOKEN })
+        .expect(200)
+    ).body as SocialMetaPagesView;
+    expect(page).toMatchObject({ kind: 'page', pages: [{ id: PAGE }] });
+    const wrong = await manager
+      .post('/api/v1/social/setup/meta')
+      .send({ pageId: '999000111222', accessToken: USER_TOKEN })
+      .expect(400);
+    expect(JSON.stringify(wrong.body)).toContain('cannot manage Page 999000111222');
+    expect(JSON.stringify(wrong.body)).toContain('Another Page (888000111222)');
+    const ok = (
+      await manager
+        .post('/api/v1/social/setup/meta')
+        .send({ pageId: PAGE, accessToken: USER_TOKEN })
+        .expect(201)
+    ).body as SocialMetaConnectView;
+    expect(ok.check.ok).toBe(true);
+    expect(ok.check.tokenType).toBe('PAGE');
+    expect(exchanges.length).toBeGreaterThanOrEqual(2);
+    // The stored token is the Page's own long-lived token: the saved-token check passes.
+    const fb = ok.accounts.find((a) => a.platform === 'facebook');
+    const saved = (
+      await manager.post(`/api/v1/social/setup/accounts/${fb?.id ?? ''}/check`).expect(200)
+    ).body as MetaCheckView;
+    expect(saved.ok).toBe(true);
+    expect(fb?.tokenExpiresAt).toBeNull();
   });
 
   it('OAuth needs the business’s own developer app first', async () => {
@@ -506,6 +599,71 @@ describe('AI posts', () => {
       'social_post.approved',
       'social_post.published',
     ]);
+  });
+
+  it('writes a library post with the AI, without saving anything (ADR 0056)', async () => {
+    await manager
+      .put('/api/v1/social/setup/ai')
+      .send({
+        textProvider: 'anthropic',
+        textModel: 'claude-sonnet-5-5',
+        imageModel: 'gpt-image-2',
+        anthropicKey: ANTHROPIC_KEY,
+        language: 'en',
+      })
+      .expect(200);
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith('https://api.anthropic.com/')) return real(input, init);
+      asked.push(typeof init?.body === 'string' ? init.body : '');
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  title: 'Company setup in Dubai',
+                  caption: 'Start your UAE company this month.\n\nMessage us on WhatsApp.',
+                  hashtags: ['Dubai', '#UAE business', 'Dubai'],
+                }),
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    });
+    try {
+      await consultant
+        .post('/api/v1/social/library/ai-write')
+        .send({ brief: 'UAE company setup' })
+        .expect(403);
+      await manager.post('/api/v1/social/library/ai-write').send({ brief: 'x' }).expect(400);
+      const r = (
+        await manager
+          .post('/api/v1/social/library/ai-write')
+          .send({ brief: 'UAE company setup', caption: 'Old caption', hashtags: '#old' })
+          .expect(200)
+      ).body as SocialAiWriteView;
+      expect(r).toEqual({
+        title: 'Company setup in Dubai',
+        caption: 'Start your UAE company this month.\n\nMessage us on WhatsApp.',
+        hashtags: '#Dubai #UAEbusiness',
+      });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain('UAE company setup');
+      expect(asked[0]).toContain('Old caption');
+      const audit = await db.auditLog.findFirst({
+        where: { action: 'social_content.ai_written' },
+        orderBy: { seq: 'desc' },
+      });
+      expect(audit?.metadata).toMatchObject({ provider: 'anthropic', improved: true });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps posting plans', async () => {

@@ -105,7 +105,10 @@ export function redactSecrets(text: string, secrets: string[] = []): string {
   let out = text;
   for (const s of secrets) if (s.length >= 8) out = out.split(s).join('[token]');
   return out
-    .replace(/((?:access_token|input_token|client_secret|refresh_token)=)[^&\s"']+/gi, '$1[token]')
+    .replace(
+      /((?:access_token|input_token|client_secret|refresh_token|fb_exchange_token)=)[^&\s"']+/gi,
+      '$1[token]',
+    )
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, '$1[token]');
 }
 
