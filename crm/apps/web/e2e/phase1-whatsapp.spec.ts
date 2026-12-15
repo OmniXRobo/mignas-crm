@@ -554,7 +554,8 @@ test('after 24 hours the chat offers templates, and says plainly when WhatsApp g
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
   await expect(page.getByText(/More than 24 hours since the customer last wrote/)).toBeVisible();
-  await expect(page.getByLabel('Type a message')).toHaveCount(0);
+  // The CRM does not block: WhatsApp decides (ADR 0055). Typing stays possible.
+  await expect(page.getByLabel('Type a message')).toBeVisible();
   await page.getByRole('button', { name: 'Send a template' }).click();
   const dialog = page.getByRole('dialog', { name: 'Templates' });
   await expect(dialog).toBeVisible();

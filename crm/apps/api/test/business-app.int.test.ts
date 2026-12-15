@@ -337,8 +337,8 @@ describe('phone-app chats in the inbox', () => {
     const d = (await sara.get(`/api/v1/inbox/conversations/${chatId}`).expect(200))
       .body as ConversationDetail;
     expect(d.businessApp).toBe(true);
-    // Only the consultant wrote so far: WhatsApp's 24-hour rule applies as on any API number.
-    expect(d.replyBlockedReason).toBe('window_closed');
+    // Only the consultant wrote so far: the chat notes WhatsApp's 24-hour rule (ADR 0055).
+    expect(d).toMatchObject({ replyBlockedReason: null, windowOpen: false });
     // Another test file's API number may be the oldest in Sales; any API number will do.
     expect(d.handover?.channelName).toBeTruthy();
     expect(d.handover?.channelName).not.toBe('Sara phone');
@@ -354,12 +354,6 @@ describe('phone-app chats in the inbox', () => {
   });
 
   it('stays with its owner: no reassigning, and only the owner starts chats on the number', async () => {
-    // Outside the 24-hour window nothing but a template goes out, as on any API number.
-    await sara
-      .post(`/api/v1/inbox/conversations/${chatId}/messages`)
-      .send({ clientId: '01937b6e-0000-7000-8000-000000000034', body: 'from the CRM' })
-      .expect(409);
-    expect(outbound).toHaveLength(0);
     await manager
       .post(`/api/v1/inbox/conversations/${chatId}/assign`)
       .send({ assigneeId: otherId })
@@ -394,8 +388,8 @@ describe('phone-app chats in the inbox', () => {
     expect(moved.channelAccount.onBusinessApp).toBe(false);
     const d = (await sara.get(`/api/v1/inbox/conversations/${r.conversationId}`).expect(200))
       .body as ConversationDetail;
-    // A new chat on the API number: WhatsApp only allows a template until the customer writes.
-    expect(d.replyBlockedReason).toBe('window_closed');
+    // A new chat on the API number: WhatsApp only accepts a template until the customer writes.
+    expect(d).toMatchObject({ replyBlockedReason: null, windowOpen: false });
     const again = (
       await sara.post(`/api/v1/inbox/conversations/${chatId}/continue-on-main`).expect(200)
     ).body as { conversationId: string; created: boolean };

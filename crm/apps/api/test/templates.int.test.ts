@@ -326,11 +326,8 @@ describe('WhatsApp templates', () => {
     expect(listCalls).toBe(2);
   });
 
-  it('outside the 24 hours free text is refused, but a template goes out', async () => {
-    await exec1
-      .post(`/api/v1/inbox/conversations/${chatId}/messages`)
-      .send({ body: 'Hello', clientId: randomUUID() })
-      .expect(409);
+  // Free text outside the window is left to Meta to refuse (ADR 0055, inbox.int.test.ts).
+  it('outside the 24 hours a template goes out', async () => {
     const t = byName(await list(exec1), 'visa_ready');
     const clientId = randomUUID();
     const res = await sendTemplate(exec1, {

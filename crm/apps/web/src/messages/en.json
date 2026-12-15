@@ -419,7 +419,7 @@
     "status_read": "Read",
     "status_played": "Played",
     "status_failed": "Not delivered",
-    "blocked_window_closed": "More than 24 hours since the customer last wrote. WhatsApp only allows an approved template now.",
+    "windowClosedNote": "More than 24 hours since the customer last wrote. WhatsApp usually accepts only an approved template now; if a normal message is refused, it shows as not delivered.",
     "blocked_channel_unavailable": "This WhatsApp number is paused or not connected, so replies cannot be sent.",
     "blocked_no_permission": "You can read this chat but not reply to it.",
     "replyingTo": "Replying to {who}",

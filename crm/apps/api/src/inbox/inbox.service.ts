@@ -334,13 +334,8 @@ export class InboxService {
       },
       businessApp: onPhone,
       handover: main ? { channelName: main.name } : null,
-      replyBlockedReason: !canReply
-        ? 'no_permission'
-        : !channelOk
-          ? 'channel_unavailable'
-          : !windowOpen
-            ? 'window_closed'
-            : null,
+      replyBlockedReason: !canReply ? 'no_permission' : !channelOk ? 'channel_unavailable' : null,
+      windowOpen,
     };
   }
 
@@ -646,13 +641,8 @@ export class InboxService {
     const account = row.channelAccount;
     if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
-    if (
-      !out.anyTime &&
-      (!row.lastInboundAt || Date.now() >= row.lastInboundAt.getTime() + SERVICE_WINDOW_MS)
-    )
-      throw Problem.conflict(
-        'More than 24 hours since the customer last wrote. WhatsApp only allows an approved template now.',
-      );
+    // The 24-hour rule is Meta's (ADR 0055): the CRM no longer refuses a message itself. Meta
+    // refuses it (error 131047) and the message shows as not delivered, with a clear reason.
     const wa = row.contact.identities.find((i) => i.channel === 'whatsapp');
     if (!wa?.waId && !wa?.bsuid) throw Problem.conflict('This contact has no WhatsApp identity.');
     const quoted = replyToMessageId
@@ -1606,14 +1596,16 @@ export function derivedId(clientId: string, conversationId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/** Meta's code when a free-form message is sent more than 24 hours after the customer wrote. */
+const OUTSIDE_WINDOW = 131047;
+
 function errorText(e: Prisma.JsonValue | null): string | null {
   if (!e) return null;
-  if (Array.isArray(e)) {
-    const first = e[0] as { title?: string; message?: string } | undefined;
-    return first?.message ?? first?.title ?? 'WhatsApp could not deliver this message.';
-  }
-  const o = e as { message?: string };
-  return o.message ?? 'WhatsApp could not deliver this message.';
+  const first = (Array.isArray(e) ? e[0] : e) as
+    { title?: string; message?: string; code?: number | string } | undefined;
+  if (Number(first?.code) === OUTSIDE_WINDOW)
+    return 'More than 24 hours since the customer last wrote, so WhatsApp refused it. Send a template instead.';
+  return first?.message ?? first?.title ?? 'WhatsApp could not deliver this message.';
 }
 
 function originOf(v: string | null): MessageView['origin'] {

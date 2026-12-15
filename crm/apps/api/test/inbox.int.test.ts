@@ -89,6 +89,13 @@ function startGraph(): Promise<string> {
           send(200, { success: true });
           return;
         }
+        // Meta refusing a free-form message outside the 24-hour window (ADR 0055).
+        if ((body.text as { body?: string } | undefined)?.body === 'Hello after a day') {
+          send(400, {
+            error: { message: 'Re-engagement message', code: 131047 },
+          });
+          return;
+        }
         if (body.to === BLOCKED) {
           send(400, {
             error: { message: 'Recipient phone number not in allowed list', code: 131030 },
@@ -448,18 +455,37 @@ describe('replying', () => {
     });
   });
 
-  it('after 24 hours only a template may be sent', async () => {
+  it('after 24 hours the CRM still sends and Meta decides (ADR 0055)', async () => {
     await openWindow(sara, new Date(Date.now() - 25 * 60 * 60 * 1000));
     const d = (await exec2.get(`/api/v1/inbox/conversations/${sara}`).expect(200))
       .body as ConversationDetail;
-    expect(d.replyBlockedReason).toBe('window_closed');
+    expect(d).toMatchObject({ replyBlockedReason: null, windowOpen: false });
     const count = sent.length;
-    await exec2
-      .post(`/api/v1/inbox/conversations/${sara}/messages`)
-      .send({ body: 'Hello', clientId: randomUUID() })
-      .expect(409);
-    expect(sent.length).toBe(count);
+    const m = (
+      await exec2
+        .post(`/api/v1/inbox/conversations/${sara}/messages`)
+        .send({ body: 'Hello after a day', clientId: randomUUID() })
+        .expect(201)
+    ).body as MessageView;
+    expect(sent.length).toBe(count + 1);
+    expect(m).toMatchObject({
+      status: 'failed',
+      error:
+        'More than 24 hours since the customer last wrote, so WhatsApp refused it. Send a template instead.',
+    });
     await openWindow(sara);
+    const open = (await exec2.get(`/api/v1/inbox/conversations/${sara}`).expect(200))
+      .body as ConversationDetail;
+    expect(open.windowOpen).toBe(true);
+    // Replying claimed the queued chat; put it back for the tests below.
+    await db.message.deleteMany({ where: { id: m.id } });
+    await db.conversationAssignment.deleteMany({
+      where: { conversationId: sara, method: 'reply' },
+    });
+    await db.conversation.update({
+      where: { id: sara },
+      data: { assigneeId: d.assignee?.id ?? null },
+    });
   });
 
   it('rejects an empty message or a missing click id', async () => {
@@ -714,7 +740,7 @@ describe('starting a chat from a phone number', () => {
       .body as ConversationDetail;
     expect(d.contact).toMatchObject({ displayName: 'Mona Saeed', phone: '+971504440001' });
     expect(d.assignee?.name).toBe('ib.exec1');
-    expect(d.replyBlockedReason).toBe('window_closed');
+    expect(d).toMatchObject({ replyBlockedReason: null, windowOpen: false });
     // The same number written differently finds the same chat.
     const again = (
       await exec1
