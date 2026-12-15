@@ -324,7 +324,7 @@
     "signupConfigId": "Embedded Signup configuration ID",
     "signupConfigHelp": "Only needed to link consultants' WhatsApp Business app numbers. From Meta: Facebook Login for Business > Configurations.",
     "phoneAppTitle": "Consultants' WhatsApp Business app numbers",
-    "phoneAppHelp": "Link a consultant's company number that stays in the WhatsApp Business app on their phone. Everything they send and receive there appears here in real time, under that consultant, together with their last 6 months of chats. These chats are read-only in the CRM.",
+    "phoneAppHelp": "Link a consultant's company number that stays in the WhatsApp Business app on their phone. Everything they send and receive there appears here in real time, under that consultant, together with their last 6 months of chats. The consultant can reply from the CRM too; replies go out from their number.",
     "linkPhone": "Link a phone",
     "notConfigured": "Not configured.",
     "phoneAppNeedsConfig": "Your Meta app must be a Tech Provider. Then save the Embedded Signup configuration ID in step 1.",
