@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@flydesk/db';
-import { replyBlocked, sendReply, SocialApiError } from '@flydesk/social';
+import { replyBlocked, replyNote, sendReply, SocialApiError } from '@flydesk/social';
 import {
   scopeFilter,
   type SocialMessageView,
@@ -155,6 +155,7 @@ export class SocialInboxService {
         sentAt: m.sentAt.toISOString(),
       })),
       replyBlocked: replyBlocked(t.account.platform, t),
+      replyNote: replyNote(t.account.platform, t),
       can: {
         reply: canReply,
         assign: Boolean(scopeFilter(actor, 'social_inbox.assign')),

@@ -1,3 +1,4 @@
+import type { SocialReplyNote } from '@flydesk/shared';
 import { adapterFor } from './adapters/index.js';
 import { SocialApiError } from './http.js';
 import { previewText } from './ingest.js';
@@ -30,6 +31,16 @@ export function replyBlocked(
   if (!adapter?.replyComment)
     return 'This platform does not allow answering comments from the CRM.';
   return null;
+}
+
+/** What will happen to a reply on this thread now (shown above the reply box), or null. */
+export function replyNote(
+  platform: AccountRow['platform'],
+  thread: ThreadRow,
+  now = new Date(),
+): SocialReplyNote | null {
+  if (thread.kind !== 'dm') return null;
+  return adapterFor(platform)?.dmNote?.(thread, now) ?? null;
 }
 
 /**

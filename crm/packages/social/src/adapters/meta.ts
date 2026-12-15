@@ -1,4 +1,5 @@
 import { call, SocialApiError } from '../http.js';
+import type { SocialReplyNote } from '@flydesk/shared';
 import type { ThreadRow } from '../types.js';
 import {
   problemText,
@@ -16,6 +17,8 @@ import type { AdapterContext, PublishInput, PublishResult, SocialAdapter } from 
  */
 
 const WINDOW_MS = 24 * 60 * 60_000;
+/** Meta's HUMAN_AGENT tag: a person may answer for 7 days after the customer's last message. */
+const HUMAN_AGENT_MS = 7 * WINDOW_MS;
 
 function graph(ctx: AdapterContext, path: string): string {
   return `${ctx.deps.graphBase.replace(/\/$/, '')}/${ctx.deps.graphVersion}/${path}`;
@@ -23,26 +26,56 @@ function graph(ctx: AdapterContext, path: string): string {
 
 const auth = (ctx: AdapterContext) => ({ Authorization: `Bearer ${ctx.token}` });
 
-/** Messenger and Instagram DMs: replies only within 24 hours of the person's last message. */
-function dmBlocked(thread: ThreadRow, now: Date): string | null {
-  if (!thread.lastInboundAt)
-    return 'The person has not written yet, so Meta does not allow a message.';
-  if (now.getTime() - thread.lastInboundAt.getTime() > WINDOW_MS)
-    return 'More than 24 hours have passed since their last message, so Meta does not allow a reply. It opens again when they write.';
-  return null;
+/** Outside the 24-hour window a reply goes with Meta's HUMAN_AGENT tag (ADR 0060). */
+function outsideWindow(thread: ThreadRow, now: Date): boolean {
+  return !thread.lastInboundAt || now.getTime() - thread.lastInboundAt.getTime() > WINDOW_MS;
 }
 
-/** Send API: POST /{page-id}/messages (Messenger, and Instagram through the linked Page). */
-async function sendDm(ctx: AdapterContext, pageId: string, recipient: string, text: string) {
-  const r = await call<{ message_id?: string }>(
-    ctx.fetch,
-    'Meta',
-    graph(ctx, `${pageId}/messages`),
-    {
+/**
+ * The CRM does not block Messenger and Instagram replies itself: Meta accepts or refuses them
+ * (ADR 0060, as ADR 0055 for WhatsApp). This only says what will happen.
+ */
+function dmNote(thread: ThreadRow, now: Date): SocialReplyNote | null {
+  if (!outsideWindow(thread, now)) return null;
+  if (!thread.lastInboundAt) return 'not_written';
+  if (now.getTime() - thread.lastInboundAt.getTime() > HUMAN_AGENT_MS) return 'human_agent_expired';
+  return 'human_agent';
+}
+
+/**
+ * Send API: POST /{page-id}/messages (Messenger, and Instagram through the linked Page). Inside
+ * 24 hours `messaging_type: RESPONSE`; after that `MESSAGE_TAG` with `tag: HUMAN_AGENT`.
+ */
+async function sendDm(
+  ctx: AdapterContext,
+  pageId: string,
+  thread: ThreadRow,
+  text: string,
+  now = new Date(),
+) {
+  const tagged = outsideWindow(thread, now);
+  let r;
+  try {
+    r = await call<{ message_id?: string }>(ctx.fetch, 'Meta', graph(ctx, `${pageId}/messages`), {
       headers: auth(ctx),
-      json: { recipient: { id: recipient }, messaging_type: 'RESPONSE', message: { text } },
-    },
-  );
+      json: {
+        recipient: { id: thread.externalId },
+        ...(tagged
+          ? { messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' }
+          : { messaging_type: 'RESPONSE' }),
+        message: { text },
+      },
+    });
+  } catch (e) {
+    if (!tagged || !(e instanceof SocialApiError)) throw e;
+    throw new SocialApiError(
+      `Meta refused this reply: ${e.message} More than 24 hours have passed since their last message. Meta allows a reply then only as a human agent reply, within 7 days of their message, and only when the Meta app has the Human Agent permission. It opens again when they write.`,
+      e.status,
+      e.authExpired,
+      e.meta,
+      e.body,
+    );
+  }
   if (!r.data.message_id) throw new SocialApiError('Meta did not confirm the message.');
   return { externalId: r.data.message_id };
 }
@@ -51,7 +84,7 @@ async function sendDm(ctx: AdapterContext, pageId: string, recipient: string, te
 const META_POLL_MIN = 10;
 
 export const facebook: SocialAdapter = {
-  dmBlocked,
+  dmNote,
 
   pollEveryMin: META_POLL_MIN,
 
@@ -67,7 +100,7 @@ export const facebook: SocialAdapter = {
   },
 
   replyDm(ctx, thread, text) {
-    return sendDm(ctx, ctx.account.externalId, thread.externalId, text);
+    return sendDm(ctx, ctx.account.externalId, thread, text);
   },
 
   /** POST /{comment-id}/comments: a reply under the person's comment. */
@@ -134,7 +167,7 @@ const VIDEO_CONTAINER_TRIES = 60;
 const VIDEO_CONTAINER_WAIT_MS = 5000;
 
 export const instagram: SocialAdapter = {
-  dmBlocked,
+  dmNote,
 
   pollEveryMin: META_POLL_MIN,
 
@@ -152,7 +185,7 @@ export const instagram: SocialAdapter = {
 
   replyDm(ctx, thread, text) {
     if (!ctx.parent) throw new SocialApiError('This Instagram account has lost its Facebook Page.');
-    return sendDm(ctx, ctx.parent.externalId, thread.externalId, text);
+    return sendDm(ctx, ctx.parent.externalId, thread, text);
   },
 
   /** POST /{ig-comment-id}/replies. */

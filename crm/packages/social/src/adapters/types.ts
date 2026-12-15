@@ -1,4 +1,5 @@
 import type { Fetch } from '../http.js';
+import type { SocialReplyNote } from '@flydesk/shared';
 import type { AccountRow, InboundEvent, SocialDeps, ThreadRow } from '../types.js';
 
 export interface AdapterContext {
@@ -50,6 +51,8 @@ export interface SocialAdapter {
   poll?(ctx: AdapterContext): Promise<PollResult>;
   /** Minutes between polls. */
   pollEveryMin?: number;
-  /** Why a DM reply cannot go now (e.g. a closed 24-hour window), or null. */
+  /** Why a DM reply cannot go now, or null. */
   dmBlocked?(thread: ThreadRow, now: Date): string | null;
+  /** What will happen to a DM reply now (e.g. sent with a tag after 24 hours), or null. */
+  dmNote?(thread: ThreadRow, now: Date): SocialReplyNote | null;
 }

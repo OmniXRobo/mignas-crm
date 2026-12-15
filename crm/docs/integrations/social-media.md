@@ -9,8 +9,8 @@ returned to the browser.
 
 | Platform  | Comments in the inbox | Private messages           | Auto-publishing photo posts        | How it connects                          |
 | --------- | --------------------- | -------------------------- | ---------------------------------- | ---------------------------------------- |
-| Facebook  | Yes (webhook + poll)  | Yes, 24 hours after theirs | Yes                                | Page access token (same Meta app as WA)  |
-| Instagram | Yes (webhook + poll)  | Yes, 24 hours after theirs | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
+| Facebook  | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes                                | Page access token (same Meta app as WA)  |
+| Instagram | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
 | X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE   |
 | LinkedIn  | On our own posts      | No API for Page messages   | Yes                                | Business's own app, Community Mgmt API   |
 | YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client       |
@@ -95,8 +95,11 @@ content publishing.
   comment; `object: "instagram"` with `messaging[]` or `field = "comments"` the Instagram ones.
   Echoes of our own sends are matched by message id and not filed twice.
 - **Replies:** Messenger `POST /{page-id}/messages` with `recipient.id` and
-  `messaging_type: RESPONSE`; Instagram DMs the same call on the Page. Outside 24 hours after the
-  customer's last message the CRM blocks the reply with a clear message (no message tags are used).
+  `messaging_type: RESPONSE`; Instagram DMs the same call on the Page. More than 24 hours after the
+  customer's last message the CRM sends `messaging_type: MESSAGE_TAG, tag: HUMAN_AGENT` (ADR 0060;
+  Send API "Tagged messages" and the Human Agent feature: a person may reply within 7 days of the
+  customer's message; needs the Human Agent permission through App Review). The CRM never blocks
+  the reply itself; when Meta refuses, the message is marked failed with Meta's reason and why.
   Facebook comment: `POST /{comment-id}/comments`; Instagram comment: `POST /{comment-id}/replies`.
 - **Posts:** Facebook photo `POST /{page-id}/photos` (multipart `source` + `message`), text only
   `POST /{page-id}/feed`. Instagram: `POST /{ig-id}/media` with `image_url` + `caption` (a JPEG at a
