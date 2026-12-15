@@ -1,6 +1,10 @@
 'use client';
 
-import type { SocialDashboardView } from '@flydesk/shared';
+import {
+  GROUP_IDENTITY_KINDS,
+  type GroupDashboardView,
+  type SocialDashboardView,
+} from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { api } from '@/lib/api';
@@ -134,6 +138,7 @@ export function DashboardTab({ go }: { go: (tab: SocialTab) => void }) {
                 </table>
               )}
             </Card>
+            <GroupSummary go={go} />
             <Card className="flex flex-col gap-3">
               <h2 className="font-semibold">{t('dash.accounts')}</h2>
               <ul className="grid grid-cols-2 gap-2 text-sm">
@@ -152,5 +157,91 @@ export function DashboardTab({ go }: { go: (tab: SocialTab) => void }) {
         </div>
       ) : null}
     </QueryState>
+  );
+}
+
+/** Facebook and LinkedIn groups on the main dashboard (ADR 0058), from the group dashboard. */
+function GroupSummary({ go }: { go: (tab: SocialTab) => void }) {
+  const t = useTranslations('socialGroups');
+  const d = useDates();
+  const q = useQuery({
+    queryKey: ['social', 'group-library', 'dashboard'],
+    queryFn: () => api<GroupDashboardView>('/social/group-library/dashboard'),
+    refetchInterval: 60_000,
+  });
+  const v = q.data;
+  return (
+    <Card className="flex flex-col gap-3 lg:col-span-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">{t('summaryTitle')}</h2>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            go('grouplib');
+          }}
+        >
+          {t('title')}
+        </Button>
+      </div>
+      <QueryState query={q}>
+        {v ? (
+          <div className="flex flex-col gap-3 text-sm">
+            {v.holds.length > 0 ? (
+              <p className="text-danger">{t('summaryHolds', { n: v.holds.length })}</p>
+            ) : null}
+            <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {GROUP_IDENTITY_KINDS.map((k) => (
+                <li key={k}>
+                  <span className="block text-muted">{t(`source.${k}`)}</span>
+                  <span className="tabular-nums">
+                    {t('groupsN', { n: v.sourceTotals[k].groups })}
+                  </span>
+                </li>
+              ))}
+              <li>
+                <span className="block text-muted">{t('dash.aiCampaigns')}</span>
+                <span className="tabular-nums">{v.aiCampaigns}</span>
+              </li>
+              <li>
+                <span className="block text-muted">{t('dash.scheduled')}</span>
+                <span className="tabular-nums">{v.tasks.scheduled}</span>
+              </li>
+              <li>
+                <span className="block text-muted">{t('dash.pendingManual')}</span>
+                <span className="tabular-nums">{v.tasks.pendingManual}</span>
+              </li>
+              <li>
+                <span className="block text-muted">{t('summaryResults')}</span>
+                <span className="tabular-nums">
+                  {t('summaryResultsLine', {
+                    done: v.tasks.published,
+                    rejected: v.tasks.rejected,
+                    skipped: v.tasks.skipped,
+                  })}
+                </span>
+              </li>
+            </ul>
+            {v.sources.length ? (
+              <ul className="flex flex-col gap-1">
+                {v.sources.map((c) => (
+                  <li key={c.identityId} className="flex flex-wrap justify-between gap-2">
+                    <span>{c.name}</span>
+                    <span className="text-muted tabular-nums">
+                      {c.limit === null
+                        ? t('noLimitShort')
+                        : t('leftOf', { left: c.remainingNext24h ?? 0, limit: c.limit })}
+                      {c.nextAvailableAt
+                        ? ` · ${t('nextFree', { at: d.dateTime(c.nextAvailableAt) })}`
+                        : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </QueryState>
+    </Card>
   );
 }

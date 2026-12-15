@@ -339,6 +339,11 @@ export const manualTaskPatchSchema = z.object({
   problem: z.enum(['warning', 'restriction']).nullable().default(null),
 });
 
+/** Move a waiting by-hand task to another time (ADR 0058). */
+export const manualTaskRescheduleSchema = z.object({
+  dueAt: z.iso.datetime({ offset: true }),
+});
+
 export interface ManualTaskView {
   id: string;
   postId: string;
@@ -358,6 +363,9 @@ export interface ManualTaskView {
   score: number | null;
   refCode: string | null;
   problem: string | null;
+  /** The posting account for a group task (ADR 0058). */
+  identityId: string | null;
+  identityName: string | null;
   doneBy: string | null;
   doneAt: string | null;
   postedUrl: string | null;

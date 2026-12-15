@@ -169,6 +169,8 @@ export interface PaceItem {
   scope: string;
   /** Not before this time (the group's own frequency). */
   notBefore?: number;
+  /** This scope's own rolling 24-hour maximum (ADR 0058), instead of `limits.maxPer24h`. */
+  max24h?: number;
 }
 
 const DAY = 86_400_000;
@@ -249,7 +251,8 @@ export function distribute(
       // 3. Rolling 24 hours: every 24-hour window holding t stays within the limit.
       const windowStarts = [t, ...times.filter((s) => s > t - DAY && s <= t)];
       const full = windowStarts.some(
-        (w) => times.filter((x) => x >= w && x < w + DAY).length + 1 > limits.maxPer24h,
+        (w) =>
+          times.filter((x) => x >= w && x < w + DAY).length + 1 > (item.max24h ?? limits.maxPer24h),
       );
       if (full) {
         const s = times.find((x) => x > t - DAY);

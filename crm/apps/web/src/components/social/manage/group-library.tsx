@@ -1,14 +1,20 @@
 'use client';
 
 import {
+  extractGroupLinks,
   GROUP_ACTIVITY,
+  GROUP_IDENTITY_KINDS,
   GROUP_KINDS,
+  GROUP_SOURCE_SUPPORT,
+  identityGroupKind,
   GROUP_MEMBERSHIP,
   GROUP_PERMISSION,
   GROUP_PROMOTION,
   type ClientStatusView,
   type GroupBulkResult,
   type GroupDashboardView,
+  type GroupIdentityKind,
+  type GroupIdentityView,
   type GroupKind,
   type GroupLimits,
   type GroupPerformanceView,
@@ -21,6 +27,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   ExternalLink,
+  FileUp,
+  Link2,
   Pause,
   Pencil,
   Play,
@@ -30,7 +38,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { useToast } from '../../toast';
@@ -44,9 +52,19 @@ import { QueryState } from '../../ui/query-state';
 import { Check, Stat, TabBar } from '../../ui/tabs';
 import { OPTIONS_KEY, fieldError } from './common';
 
-const SUB = ['overview', 'groups', 'results', 'limits'] as const;
+const SUB = ['overview', 'sources', 'groups', 'results', 'limits'] as const;
 type Sub = (typeof SUB)[number];
 const GROUPS_KEY = ['social', 'group-library'] as const;
+const IDENTITIES_KEY = [...GROUPS_KEY, 'identities'] as const;
+const PAGE_SIZE = 50;
+
+/** The business's posting accounts (ADR 0058). */
+export function useGroupIdentities() {
+  return useQuery({
+    queryKey: IDENTITIES_KEY,
+    queryFn: () => api<GroupIdentityView[]>('/social/group-library/identities'),
+  });
+}
 
 const splitList = (v: string) =>
   v
@@ -72,6 +90,7 @@ export function GroupLibraryTab({ options }: { options: SocialLibraryOptions }) 
         onChange={setSub}
       />
       {sub === 'overview' ? <Overview options={options} go={setSub} /> : null}
+      {sub === 'sources' ? <Sources options={options} /> : null}
       {sub === 'groups' ? <Library options={options} /> : null}
       {sub === 'results' ? <Results /> : null}
       {sub === 'limits' ? <Limits options={options} /> : null}
@@ -134,6 +153,77 @@ function Overview({ options, go }: { options: SocialLibraryOptions; go: (s: Sub)
             <Stat label={t('dash.skipped')} value={String(v.tasks.skipped)} hint={t('last30')} />
             <Stat label={t('dash.held')} value={String(v.tasks.held)} />
           </div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {GROUP_IDENTITY_KINDS.map((k) => (
+              <Stat
+                key={k}
+                label={t(`source.${k}`)}
+                value={String(v.sourceTotals[k].groups)}
+                hint={t('source.accountsN', { n: v.sourceTotals[k].accounts })}
+              />
+            ))}
+            <Stat
+              label={t('dash.aiCampaigns')}
+              value={String(v.aiCampaigns)}
+              hint={t('dash.aiCampaignsHint')}
+            />
+          </div>
+          <Card className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">{t('perAccount')}</h2>
+              <Badge tone={v.enforceDailyLimit ? 'success' : 'warning'}>
+                {v.enforceDailyLimit ? t('enforceOn') : t('enforceOff')}
+              </Badge>
+            </div>
+            {v.sources.length === 0 ? (
+              <p className="text-sm text-muted">{t('noAccounts')}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead className="text-muted">
+                    <tr>
+                      <th className="py-1 text-start font-normal">{t('account')}</th>
+                      <th className="py-1 text-end font-normal">{t('dash.doneLast24h')}</th>
+                      <th className="py-1 text-end font-normal">{t('dash.plannedNext24h')}</th>
+                      <th className="py-1 text-end font-normal">{t('dash.remaining')}</th>
+                      <th className="py-1 text-end font-normal">{t('dash.nextAvailable')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.sources.map((c) => (
+                      <tr key={c.identityId} className="border-t border-line">
+                        <td className="py-1.5">
+                          <span className="font-medium">{c.name}</span>
+                          <span className="block text-xs text-muted">
+                            {t(`source.${c.kind}`)} · {t('groupsN', { n: c.groups })}
+                            {c.enabled ? '' : ` · ${t('statusOf.disabled')}`}
+                          </span>
+                        </td>
+                        <td className="py-1.5 text-end tabular-nums">{c.usedLast24h}</td>
+                        <td className="py-1.5 text-end tabular-nums">{c.plannedNext24h}</td>
+                        <td className="py-1.5 text-end tabular-nums">
+                          {c.limit === null
+                            ? t('noLimitShort')
+                            : t('leftOf', { left: c.remainingNext24h ?? 0, limit: c.limit })}
+                        </td>
+                        <td className="py-1.5 text-end">
+                          {c.nextAvailableAt ? d.dateTime(c.nextAvailableAt) : '–'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {GROUP_KINDS.some((k) => v.unlinked[k] > 0) ? (
+              <p className="text-xs text-muted">
+                {t('unlinkedNote', {
+                  fb: v.unlinked.facebook_group,
+                  li: v.unlinked.linkedin_group,
+                })}
+              </p>
+            ) : null}
+          </Card>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="flex flex-col gap-3">
               <h2 className="font-semibold">{t('capacity')}</h2>
@@ -179,6 +269,20 @@ function Overview({ options, go }: { options: SocialLibraryOptions; go: (s: Sub)
               )}
             </Card>
           </div>
+          <Card className="flex flex-col gap-2">
+            <h2 className="font-semibold">{t('groupsByCategory')}</h2>
+            {v.byCategory.length === 0 ? (
+              <p className="text-sm text-muted">{t('nothingYet')}</p>
+            ) : (
+              <ul className="flex flex-wrap gap-2 text-sm">
+                {v.byCategory.map((c) => (
+                  <li key={c.category} className="rounded-full border border-line px-3 py-1">
+                    {c.category} <span className="text-muted tabular-nums">{c.groups}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
           <p className="text-xs text-muted">{t('calendarNote')}</p>
         </div>
       ) : null}
@@ -292,6 +396,330 @@ function ResumeDialog({ hold, onClose }: { hold: HoldView; onClose: () => void }
   );
 }
 
+// ───────────── Sources (posting accounts) ─────────────
+
+/**
+ * The three group sources (ADR 0058): Facebook Pages, Facebook profiles and LinkedIn profiles
+ * that joined groups. Neither platform lets an app list the groups an account joined, so each
+ * account's groups come from its own data export, a CSV file, pasted addresses or one at a time.
+ */
+function Sources({ options }: { options: SocialLibraryOptions }) {
+  const t = useTranslations('socialGroups');
+  const d = useDates();
+  const qc = useQueryClient();
+  const q = useGroupIdentities();
+  const [editing, setEditing] = useState<GroupIdentityView | GroupIdentityKind | null>(null);
+  const [importing, setImporting] = useState<GroupIdentityView | null>(null);
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/social/group-library/identities/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: GROUPS_KEY });
+    },
+  });
+  const rows = q.data ?? [];
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="rounded-lg bg-surface2 p-3 text-sm">{t('source.help')}</p>
+      <ProblemNote error={remove.error} />
+      <QueryState query={q}>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {GROUP_IDENTITY_KINDS.map((kind) => {
+            const mine = rows.filter((r) => r.kind === kind);
+            const support = GROUP_SOURCE_SUPPORT[kind];
+            const total = mine.reduce((n, r) => n + r.groups, 0);
+            const last = mine
+              .map((r) => r.lastSyncAt)
+              .filter((x): x is string => !!x)
+              .sort()
+              .at(-1);
+            return (
+              <Card key={kind} className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-semibold">{t(`source.${kind}`)}</h2>
+                    <p className="text-xs text-muted">
+                      {t('source.totals', { accounts: mine.length, groups: total })}
+                      {' · '}
+                      {last ? t('source.lastSync', { at: d.dateTime(last) }) : t('source.never')}
+                    </p>
+                  </div>
+                  {options.can.manage ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setEditing(kind);
+                      }}
+                    >
+                      <Plus className="size-4" aria-hidden />
+                      {t('source.connect')}
+                    </Button>
+                  ) : null}
+                </div>
+                <ul className="flex flex-col gap-1 text-xs">
+                  <li className="text-warning">
+                    <Ban className="me-1 inline size-3.5" aria-hidden />
+                    {t(
+                      kind === 'linkedin_profile' ? 'source.noApiLinkedin' : 'source.noApiFacebook',
+                    )}
+                  </li>
+                  <li>{t('source.viaExport', { name: support.exportName })}</li>
+                  <li>{t('source.viaCsv')}</li>
+                  <li>{t('source.viaManual')}</li>
+                </ul>
+                {mine.length === 0 ? (
+                  <p className="text-sm text-muted">{t('source.none')}</p>
+                ) : (
+                  <ul className="flex flex-col divide-y divide-line">
+                    {mine.map((r) => (
+                      <li key={r.id} className="flex flex-col gap-2 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {r.name}
+                              {r.enabled ? null : (
+                                <span className="ms-2">
+                                  <Badge tone="neutral">{t('statusOf.disabled')}</Badge>
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-xs text-muted">
+                              {r.accountName
+                                ? t('source.linkedPage', { name: r.accountName })
+                                : (r.profileUrl ?? '')}
+                            </p>
+                          </div>
+                          {options.can.manage ? (
+                            <div className="flex gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label={t('edit')}
+                                onClick={() => {
+                                  setEditing(r);
+                                }}
+                              >
+                                <Pencil className="size-4" aria-hidden />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label={t('delete')}
+                                busy={remove.isPending && remove.variables === r.id}
+                                onClick={() => {
+                                  if (window.confirm(t('source.deleteConfirm')))
+                                    remove.mutate(r.id);
+                                }}
+                              >
+                                <Trash2 className="size-4" aria-hidden />
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                        <p className="text-xs text-muted">
+                          {t('source.line', {
+                            groups: r.groups,
+                            posted: r.postedLast24h,
+                            planned: r.planned,
+                          })}
+                          {' · '}
+                          {r.lastSyncAt
+                            ? t('source.lastSyncN', {
+                                at: d.dateTime(r.lastSyncAt),
+                                n: r.lastSyncCount ?? 0,
+                              })
+                            : t('source.never')}
+                        </p>
+                        {options.can.manage ? (
+                          <div>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                setImporting(r);
+                              }}
+                            >
+                              <FileUp className="size-4" aria-hidden />
+                              {t('source.importGroups')}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      </QueryState>
+      {editing ? (
+        <IdentityDialog
+          identity={typeof editing === 'string' ? null : editing}
+          kind={typeof editing === 'string' ? editing : editing.kind}
+          pages={options.accounts.filter((a) => a.platform === 'facebook')}
+          onClose={() => {
+            setEditing(null);
+          }}
+        />
+      ) : null}
+      {importing ? (
+        <ImportDialog
+          brands={options.brands}
+          identity={importing}
+          onClose={() => {
+            setImporting(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function IdentityDialog({
+  identity,
+  kind: initialKind,
+  pages,
+  onClose,
+}: {
+  identity: GroupIdentityView | null;
+  kind: GroupIdentityKind;
+  pages: { id: string; name: string }[];
+  onClose: () => void;
+}) {
+  const t = useTranslations('socialGroups');
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [kind, setKind] = useState<GroupIdentityKind>(initialKind);
+  const [name, setName] = useState(identity?.name ?? '');
+  const [accountId, setAccountId] = useState(identity?.accountId ?? '');
+  const [profileUrl, setProfileUrl] = useState(identity?.profileUrl ?? '');
+  const [enabled, setEnabled] = useState(identity?.enabled ?? true);
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        kind,
+        name,
+        accountId: kind === 'facebook_page' && accountId ? accountId : null,
+        profileUrl: profileUrl.trim() || null,
+        enabled,
+      };
+      return identity
+        ? api(`/social/group-library/identities/${identity.id}`, { method: 'PUT', body })
+        : api('/social/group-library/identities', { body });
+    },
+    onSuccess: () => {
+      toast(t('saved'));
+      void qc.invalidateQueries({ queryKey: GROUPS_KEY });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={
+        identity ? t('source.editAccount') : t('source.connectTitle', { kind: t(`source.${kind}`) })
+      }
+      description={t('source.connectHelp')}
+    >
+      <div className="flex flex-col gap-3">
+        <Field label={t('source.kind')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as GroupIdentityKind);
+              }}
+            >
+              {GROUP_IDENTITY_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {t(`source.${k}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('source.accountName')} error={fieldError(save.error, 'name')}>
+          {(p) => (
+            <Input
+              {...p}
+              value={name}
+              maxLength={120}
+              autoComplete="off"
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        {kind === 'facebook_page' ? (
+          <Field
+            label={t('source.page')}
+            hint={pages.length ? t('source.pageHint') : t('source.noPages')}
+            error={fieldError(save.error, 'accountId')}
+          >
+            {(p) => (
+              <Select
+                {...p}
+                value={accountId}
+                onChange={(e) => {
+                  setAccountId(e.target.value);
+                }}
+              >
+                <option value="">{t('source.noPage')}</option>
+                {pages.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+        <Field
+          label={t('source.profileUrl')}
+          hint={t('source.profileUrlHint')}
+          error={fieldError(save.error, 'profileUrl')}
+        >
+          {(p) => (
+            <Input
+              {...p}
+              type="url"
+              value={profileUrl}
+              maxLength={500}
+              autoComplete="off"
+              onChange={(e) => {
+                setProfileUrl(e.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <Check checked={enabled} onChange={setEnabled} label={t('source.enabled')} />
+        <p className="rounded-lg bg-surface2 p-3 text-xs text-muted">{t('source.noPassword')}</p>
+        <ProblemNote error={save.error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            {t('cancel')}
+          </Button>
+          <Button
+            busy={save.isPending}
+            disabled={!name.trim()}
+            onClick={() => {
+              save.mutate();
+            }}
+          >
+            {t('save')}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 // ───────────── Library ─────────────
 
 function Library({ options }: { options: SocialLibraryOptions }) {
@@ -301,12 +729,25 @@ function Library({ options }: { options: SocialLibraryOptions }) {
   const [kind, setKind] = useState<GroupKind | 'all'>('all');
   const [status, setStatus] = useState<'all' | 'active' | 'disabled' | 'blacklisted'>('all');
   const [search, setSearch] = useState('');
+  const [identityId, setIdentityId] = useState('');
+  const [category, setCategory] = useState('');
+  const [sort, setSort] = useState<'name' | 'platform' | 'lastPosted' | 'leads'>('name');
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<GroupView | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
-  const qs = new URLSearchParams({ kind, status, ...(search ? { q: search } : {}) });
+  const d = useDates();
+  const identities = useGroupIdentities();
+  const identityName = new Map((identities.data ?? []).map((i) => [i.id, i.name]));
+  const qs = new URLSearchParams({
+    kind,
+    status,
+    ...(search ? { q: search } : {}),
+    ...(identityId ? { identityId } : {}),
+    ...(category ? { category } : {}),
+  });
   const list = useQuery({
-    queryKey: [...GROUPS_KEY, 'list', kind, status, search],
+    queryKey: [...GROUPS_KEY, 'list', kind, status, search, identityId, category],
     queryFn: () => api<GroupView[]>(`/social/group-library?${qs.toString()}`),
   });
   const bulk = useMutation({
@@ -321,8 +762,25 @@ function Library({ options }: { options: SocialLibraryOptions }) {
       void qc.invalidateQueries({ queryKey: OPTIONS_KEY });
     },
   });
-  const rows = list.data ?? [];
-  const allOn = rows.length > 0 && rows.every((g) => selected.includes(g.id));
+  const sorted = useMemo(() => {
+    const all = [...(list.data ?? [])];
+    const by: Record<typeof sort, (a: GroupView, b: GroupView) => number> = {
+      name: (a, b) => a.name.localeCompare(b.name),
+      platform: (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+      lastPosted: (a, b) =>
+        (b.stats.lastPostedAt ?? '').localeCompare(a.stats.lastPostedAt ?? '') ||
+        a.name.localeCompare(b.name),
+      leads: (a, b) => b.stats.leads - a.stats.leads || a.name.localeCompare(b.name),
+    };
+    return all.sort(by[sort]);
+  }, [list.data, sort]);
+  const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const rows = sorted.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const allOn = sorted.length > 0 && sorted.every((g) => selected.includes(g.id));
+  const resetPage = () => {
+    setPage(0);
+  };
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
@@ -333,9 +791,66 @@ function Library({ options }: { options: SocialLibraryOptions }) {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
+                resetPage();
               }}
               className="sm:w-56"
             />
+          )}
+        </Field>
+        <Field label={t('account')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={identityId}
+              onChange={(e) => {
+                setIdentityId(e.target.value);
+                resetPage();
+              }}
+            >
+              <option value="">{t('allAccounts')}</option>
+              <option value="none">{t('noAccount')}</option>
+              {(identities.data ?? []).map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('categories')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                resetPage();
+              }}
+            >
+              <option value="">{t('allCategories')}</option>
+              {[...new Set([...options.protection.categories, ...options.categories])].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('sortBy')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as typeof sort);
+              }}
+            >
+              {(['name', 'platform', 'lastPosted', 'leads'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {t(`sort.${k}`)}
+                </option>
+              ))}
+            </Select>
           )}
         </Field>
         <Field label={t('platform')}>
@@ -345,6 +860,7 @@ function Library({ options }: { options: SocialLibraryOptions }) {
               value={kind}
               onChange={(e) => {
                 setKind(e.target.value as GroupKind | 'all');
+                resetPage();
               }}
             >
               <option value="all">{t('all')}</option>
@@ -363,6 +879,7 @@ function Library({ options }: { options: SocialLibraryOptions }) {
               value={status}
               onChange={(e) => {
                 setStatus(e.target.value as typeof status);
+                resetPage();
               }}
             >
               {(['all', 'active', 'disabled', 'blacklisted'] as const).map((s) => (
@@ -438,16 +955,18 @@ function Library({ options }: { options: SocialLibraryOptions }) {
                       aria-label={t('selectAll')}
                       checked={allOn}
                       onChange={(e) => {
-                        setSelected(e.target.checked ? rows.map((g) => g.id) : []);
+                        setSelected(e.target.checked ? sorted.map((g) => g.id) : []);
                       }}
                     />
                   ) : null}
                 </th>
                 <th className="p-2 text-start font-normal">{t('name')}</th>
+                <th className="p-2 text-start font-normal">{t('account')}</th>
                 <th className="p-2 text-start font-normal">{t('categories')}</th>
                 <th className="p-2 text-start font-normal">{t('where')}</th>
                 <th className="p-2 text-start font-normal">{t('rules')}</th>
                 <th className="p-2 text-end font-normal">{t('results')}</th>
+                <th className="p-2 text-end font-normal">{t('lastPosted')}</th>
                 <th className="p-2" />
               </tr>
             </thead>
@@ -493,6 +1012,18 @@ function Library({ options }: { options: SocialLibraryOptions }) {
                       {g.held ? <Badge tone="danger">{t('paused')}</Badge> : null}
                     </div>
                   </td>
+                  <td className="p-2 text-xs">
+                    {g.identityIds.length === 0 ? (
+                      <span className="text-muted">{t('noAccount')}</span>
+                    ) : (
+                      g.identityIds.map((id) => (
+                        <span key={id} className="flex items-center gap-1">
+                          <Link2 className="size-3" aria-hidden />
+                          {identityName.get(id) ?? '…'}
+                        </span>
+                      ))
+                    )}
+                  </td>
                   <td className="p-2">{g.categories.join(', ') || '—'}</td>
                   <td className="p-2">
                     {[g.countries.join(' '), g.languages.join(' ')].filter(Boolean).join(' · ') ||
@@ -510,6 +1041,9 @@ function Library({ options }: { options: SocialLibraryOptions }) {
                       leads: g.stats.leads,
                       rejected: g.stats.rejected,
                     })}
+                  </td>
+                  <td className="p-2 text-end text-xs">
+                    {g.stats.lastPostedAt ? d.dateTime(g.stats.lastPostedAt) : '–'}
                   </td>
                   <td className="p-2 text-end">
                     {options.can.manage ? (
@@ -530,10 +1064,47 @@ function Library({ options }: { options: SocialLibraryOptions }) {
             </tbody>
           </table>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-muted">
+            {t('shown', {
+              from: sorted.length ? current * PAGE_SIZE + 1 : 0,
+              to: Math.min(sorted.length, (current + 1) * PAGE_SIZE),
+              total: sorted.length,
+            })}
+          </span>
+          {pages > 1 ? (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={current === 0}
+                onClick={() => {
+                  setPage(current - 1);
+                }}
+              >
+                {t('prev')}
+              </Button>
+              <span className="tabular-nums">
+                {current + 1} / {pages}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={current >= pages - 1}
+                onClick={() => {
+                  setPage(current + 1);
+                }}
+              >
+                {t('nextPage')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </QueryState>
       {editing ? (
         <GroupDialog
           group={editing === 'new' ? null : editing}
+          identities={identities.data ?? []}
           brands={options.brands}
           onClose={() => {
             setEditing(null);
@@ -554,10 +1125,12 @@ function Library({ options }: { options: SocialLibraryOptions }) {
 
 function GroupDialog({
   group,
+  identities,
   brands,
   onClose,
 }: {
   group: GroupView | null;
+  identities: GroupIdentityView[];
   brands: string[];
   onClose: () => void;
 }) {
@@ -584,6 +1157,7 @@ function GroupDialog({
     activity: group?.activity ?? 'unknown',
     memberCount: group?.memberCount?.toString() ?? '',
     minDays: group?.minDaysBetweenPosts?.toString() ?? '',
+    identityIds: group?.identityIds ?? [],
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
     setF((x) => ({ ...x, [k]: v }));
@@ -610,6 +1184,9 @@ function GroupDialog({
         activity: f.activity,
         memberCount: f.memberCount ? Number(f.memberCount) : null,
         minDaysBetweenPosts: f.minDays ? Number(f.minDays) : null,
+        identityIds: f.identityIds.filter((id) =>
+          identities.some((i) => i.id === id && identityGroupKind(i.kind) === f.kind),
+        ),
       };
       return group
         ? api(`/social/group-library/${group.id}`, { method: 'PUT', body })
@@ -711,6 +1288,31 @@ function GroupDialog({
           {text('memberCount', t('members'), undefined, 12)}
           {text('minDays', t('minDays'), t('minDaysHint'), 3)}
         </div>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-sm font-medium">{t('joinedBy')}</legend>
+          {identities.filter((i) => identityGroupKind(i.kind) === f.kind).length === 0 ? (
+            <p className="text-xs text-muted">{t('joinedByNone')}</p>
+          ) : (
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {identities
+                .filter((i) => identityGroupKind(i.kind) === f.kind)
+                .map((i) => (
+                  <Check
+                    key={i.id}
+                    checked={f.identityIds.includes(i.id)}
+                    onChange={(on) => {
+                      set(
+                        'identityIds',
+                        on ? [...f.identityIds, i.id] : f.identityIds.filter((x) => x !== i.id),
+                      );
+                    }}
+                    label={`${i.name} · ${t(`source.${i.kind}`)}`}
+                  />
+                ))}
+            </div>
+          )}
+          <p className="text-xs text-muted">{t('joinedByHint')}</p>
+        </fieldset>
         {text('rulesNote', t('rulesNote'), t('rulesNoteHint'), 1000)}
         {text('notes', t('notes'), undefined, 1000)}
         <div className="flex flex-wrap gap-4">
@@ -765,18 +1367,49 @@ function GroupDialog({
   );
 }
 
-function ImportDialog({ brands, onClose }: { brands: string[]; onClose: () => void }) {
+function ImportDialog({
+  brands,
+  identity,
+  onClose,
+}: {
+  brands: string[];
+  identity?: GroupIdentityView | null;
+  onClose: () => void;
+}) {
   const t = useTranslations('socialGroups');
   const qc = useQueryClient();
+  const identities = useGroupIdentities();
   const [text, setText] = useState('');
   const [brand, setBrand] = useState('');
   const [categories, setCategories] = useState('');
   const [categorize, setCategorize] = useState(true);
+  const [identityId, setIdentityId] = useState(identity?.id ?? '');
+  const [file, setFile] = useState<{ name: string; found: number; without: string[] } | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  /** Reads an export (JSON or HTML), a CSV file or text in the browser: only addresses in it. */
+  const readFile = (f: File) => {
+    setFileError(null);
+    if (f.size > 20 * 1024 * 1024) {
+      setFileError(t('file.tooBig'));
+      return;
+    }
+    void f.text().then((content) => {
+      const r = extractGroupLinks(content);
+      setFile({ name: f.name, found: r.found.length, without: r.withoutAddress });
+      if (!r.found.length) setFileError(t('file.noneFound'));
+      setText((prev) =>
+        [prev.trim(), ...r.found.map((g) => (g.name ? `${g.url}, ${g.name}` : g.url))]
+          .filter(Boolean)
+          .join('\n'),
+      );
+    });
+  };
   const run = useMutation({
     mutationFn: () =>
       api<GroupBulkResult>('/social/group-library/import', {
         body: {
           text,
+          identityId: identityId || null,
           brand: brand.trim() || null,
           categories: splitList(categories),
           categorize,
@@ -788,17 +1421,69 @@ function ImportDialog({ brands, onClose }: { brands: string[]; onClose: () => vo
     },
   });
   const r = run.data;
+  const lines = text.split(/\r?\n/).filter((l) => l.trim()).length;
   return (
     <Dialog
       open
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title={t('import')}
+      title={identity ? t('importFor', { name: identity.name }) : t('import')}
       description={t('importHelp')}
     >
       <div className="flex flex-col gap-3">
-        <Field label={t('addresses')} hint={t('addressesHint')}>
+        <Field label={t('account')} hint={t('importAccountHint')}>
+          {(p) => (
+            <Select
+              {...p}
+              value={identityId}
+              onChange={(e) => {
+                setIdentityId(e.target.value);
+              }}
+            >
+              <option value="">{t('noAccount')}</option>
+              {(identities.data ?? []).map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} · {t(`source.${i.kind}`)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label={t('file.label')} hint={t('file.hint')}>
+          {(p) => (
+            <input
+              {...p}
+              type="file"
+              accept=".json,.html,.htm,.csv,.txt,application/json,text/html,text/csv,text/plain"
+              className="text-sm file:me-3 file:rounded-lg file:border file:border-line file:bg-surface2 file:px-3 file:py-1.5"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) readFile(f);
+                e.target.value = '';
+              }}
+            />
+          )}
+        </Field>
+        {file ? (
+          <div className="rounded-lg bg-surface2 p-3 text-xs">
+            <p>{t('file.read', { name: file.name, n: file.found })}</p>
+            {file.without.length ? (
+              <details className="mt-1">
+                <summary className="cursor-pointer text-warning">
+                  {t('file.without', { n: file.without.length })}
+                </summary>
+                <ul className="mt-1 max-h-32 overflow-y-auto text-muted">
+                  {file.without.slice(0, 200).map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
+        {fileError ? <p className="text-sm text-danger">{fileError}</p> : null}
+        <Field label={t('addresses')} hint={t('addressesHint', { n: lines })}>
           {(p) => (
             <textarea
               {...p}
@@ -851,6 +1536,7 @@ function ImportDialog({ brands, onClose }: { brands: string[]; onClose: () => vo
             <p>
               {t('importResult', {
                 added: r.added,
+                linked: r.linked,
                 dup: r.duplicates.length,
                 bad: r.invalid.length,
                 ai: r.categorized,
@@ -864,7 +1550,7 @@ function ImportDialog({ brands, onClose }: { brands: string[]; onClose: () => vo
             ))}
             {r.invalid.slice(0, 10).map((x) => (
               <p key={x.line} className="text-xs text-danger">
-                {t('badLine', { line: x.line, text: x.text })}
+                {t('badLine', { line: x.line, text: x.text, reason: x.reason })}
               </p>
             ))}
           </div>
@@ -875,7 +1561,7 @@ function ImportDialog({ brands, onClose }: { brands: string[]; onClose: () => vo
           </Button>
           <Button
             busy={run.isPending}
-            disabled={!text.trim()}
+            disabled={!text.trim() || lines > 1000}
             onClick={() => {
               run.mutate();
             }}
@@ -1026,6 +1712,7 @@ function SmallTable({
 
 const LIMIT_FIELDS: (keyof GroupLimits)[] = [
   'maxPer24h',
+  'maxPer24hLinkedin',
   'maxPerCampaign',
   'maxPerBatch',
   'minIntervalMinutes',
@@ -1042,26 +1729,35 @@ function Limits({ options }: { options: SocialLibraryOptions }) {
   const [limits, setLimits] = useState<Record<keyof GroupLimits, string>>(
     () =>
       Object.fromEntries(
-        LIMIT_FIELDS.map((k) => [k, p.groupLimits ? String(p.groupLimits[k]) : '']),
+        LIMIT_FIELDS.map((k) => [k, p.groupLimits ? String(p.groupLimits[k] ?? '') : '']),
       ) as Record<keyof GroupLimits, string>,
   );
   const [minRelevance, setMinRelevance] = useState(String(p.minRelevance));
   const [pauseAfter, setPauseAfter] = useState(String(p.pauseAfterProblems));
   const [qualified, setQualified] = useState<string[]>(p.qualifiedStatusIds);
+  const [enforce, setEnforce] = useState(p.enforceDailyLimit);
+  const [categories, setCategories] = useState(p.categories.join('\n'));
   const statuses = useQuery({
     queryKey: ['inbox', 'client-statuses'],
     queryFn: () => api<ClientStatusView[]>('/inbox/client-statuses'),
   });
   const save = useMutation({
     mutationFn: () => {
-      const filled = LIMIT_FIELDS.some((k) => limits[k].trim());
+      const filled = LIMIT_FIELDS.some((k) => k !== 'maxPer24hLinkedin' && limits[k].trim());
       const body: SocialProtectionSettings = {
         groupLimits: filled
-          ? (Object.fromEntries(LIMIT_FIELDS.map((k) => [k, Number(limits[k])])) as GroupLimits)
+          ? (Object.fromEntries(
+              LIMIT_FIELDS.map((k) => [
+                k,
+                k === 'maxPer24hLinkedin' && !limits[k].trim() ? null : Number(limits[k]),
+              ]),
+            ) as GroupLimits)
           : null,
         minRelevance: Number(minRelevance),
         pauseAfterProblems: Number(pauseAfter),
         qualifiedStatusIds: qualified,
+        enforceDailyLimit: enforce,
+        categories: [...new Set(splitList(categories))],
       };
       return api('/social/group-library/settings', { method: 'PUT', body });
     },
@@ -1076,6 +1772,10 @@ function Limits({ options }: { options: SocialLibraryOptions }) {
       <div>
         <h2 className="font-semibold">{t('limitsTitle')}</h2>
         <p className="text-sm text-muted">{t('limitsHelp')}</p>
+      </div>
+      <div className="flex flex-col gap-1 rounded-lg border border-line p-3">
+        <Check checked={enforce} onChange={setEnforce} label={t('enforceLabel')} />
+        <p className="text-xs text-muted">{enforce ? t('enforceHelpOn') : t('enforceHelpOff')}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {LIMIT_FIELDS.map((k) => (
@@ -1129,6 +1829,23 @@ function Limits({ options }: { options: SocialLibraryOptions }) {
           )}
         </Field>
       </div>
+      <Field
+        label={t('ownCategories')}
+        hint={t('ownCategoriesHint')}
+        error={fieldError(save.error, 'categories')}
+      >
+        {(pp) => (
+          <textarea
+            {...pp}
+            rows={5}
+            value={categories}
+            onChange={(e) => {
+              setCategories(e.target.value);
+            }}
+            className="w-full rounded-lg border border-line bg-surface p-3 text-sm"
+          />
+        )}
+      </Field>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-sm font-medium">{t('qualifiedStatuses')}</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-2">

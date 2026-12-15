@@ -22,6 +22,7 @@ import {
   manualDestinationInputSchema,
   type ManualDestinationView,
   manualTaskPatchSchema,
+  manualTaskRescheduleSchema,
   type ManualTaskView,
   publishingGroupInputSchema,
   type PublishingGroupView,
@@ -354,5 +355,17 @@ export class SocialLibraryController {
     @ZodBody(manualTaskPatchSchema) body: z.output<typeof manualTaskPatchSchema>,
   ): Promise<void> {
     await this.library.updateTask(actor, id, body);
+  }
+
+  /** Moves a task waiting to be posted to another time, within the group posting limits. */
+  @Post('tasks/:id/reschedule')
+  @HttpCode(200)
+  @ApiZodBody(manualTaskRescheduleSchema)
+  rescheduleTask(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(manualTaskRescheduleSchema) body: z.output<typeof manualTaskRescheduleSchema>,
+  ): Promise<{ dueAt: string }> {
+    return this.library.rescheduleTask(actor, id, body);
   }
 }

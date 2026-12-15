@@ -18,7 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, Plus, Send, Sparkles, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { isoToZonedInput, useDates, zonedInputToIso } from '@/lib/format';
 import { useToast } from '../../toast';
@@ -32,6 +32,7 @@ import { QueryState } from '../../ui/query-state';
 import { Check } from '../../ui/tabs';
 import { PlatformIcon } from '../platform';
 import { fieldError } from './common';
+import { useGroupIdentities } from './group-library';
 
 export interface Targets {
   accountIds: string[];
@@ -806,7 +807,38 @@ function GroupPicker({
     onOptions(o);
     if (contentId) find.mutate(o);
   };
+  // The groups load as soon as a post is chosen, ranked for it (ADR 0058).
+  const latest = useRef(groupOptions);
+  latest.current = groupOptions;
+  const load = find.mutate;
+  useEffect(() => {
+    if (contentId) load(latest.current);
+  }, [contentId, load]);
+  const identities = useGroupIdentities();
+  const kindOf = new Map((identities.data ?? []).map((i) => [i.id, i.kind]));
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [country, setCountry] = useState('');
+  const [account, setAccount] = useState('');
   const r = find.data;
+  const all = r?.groups ?? [];
+  const categories = [...new Set(all.flatMap((g) => g.categories))].sort();
+  const countries = [...new Set(all.flatMap((g) => g.countries))].sort();
+  const shown = all.filter((g) => {
+    if (search && !g.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (category && !g.categories.includes(category)) return false;
+    if (country && !g.countries.includes(country)) return false;
+    if (account === 'none') return g.identityId === null;
+    if (account.startsWith('kind:'))
+      return g.identityId !== null && kindOf.get(g.identityId) === account.slice(5);
+    if (account) return g.identityId === account;
+    return true;
+  });
+  const eligibleShown = shown.filter((g) => g.eligible).map((g) => g.destinationId);
+  const chosen = all.filter((g) => value.includes(g.destinationId));
+  const needCheck = chosen.filter(
+    (g) => g.notes.length > 0 && g.notes.some((n) => !n.startsWith('No posting account')),
+  ).length;
   const num = (k: 'maxPerCampaign' | 'maxPer24h' | 'maxPerBatch') => (
     <Field
       label={t(`limit.${k}`)}
@@ -891,9 +923,112 @@ function GroupPicker({
               : t('scoredByKeywords', { min: r.minScore })}
             {r.aiNote ? ` ${r.aiNote}` : ''}
           </p>
-          <p className="text-sm">{t('selectedOf', { n: value.length, total: r.groups.length })}</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label={t('search')}>
+              {(p) => (
+                <Input
+                  {...p}
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                  }}
+                />
+              )}
+            </Field>
+            <Field label={t('categories')}>
+              {(p) => (
+                <Select
+                  {...p}
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                  }}
+                >
+                  <option value="">{t('allCategories')}</option>
+                  {categories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('countries')}>
+              {(p) => (
+                <Select
+                  {...p}
+                  value={country}
+                  onChange={(e) => {
+                    setCountry(e.target.value);
+                  }}
+                >
+                  <option value="">{t('allCountries')}</option>
+                  {countries.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('account')}>
+              {(p) => (
+                <Select
+                  {...p}
+                  value={account}
+                  onChange={(e) => {
+                    setAccount(e.target.value);
+                  }}
+                >
+                  <option value="">{t('allAccounts')}</option>
+                  <option value="kind:facebook_profile">{t('destination.facebook_profile')}</option>
+                  <option value="kind:facebook_page">{t('destination.facebook_page')}</option>
+                  <option value="kind:linkedin_profile">{t('destination.linkedin_profile')}</option>
+                  <option value="none">{t('noAccount')}</option>
+                  {(identities.data ?? []).map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="me-auto text-sm font-medium" aria-live="polite">
+              {t('selectedOf', { n: value.length, total: all.length })}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={eligibleShown.length === 0}
+              onClick={() => {
+                onChange([...new Set([...value, ...eligibleShown])]);
+              }}
+            >
+              {t('selectEligible', { n: eligibleShown.length })}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={value.length === 0}
+              onClick={() => {
+                onChange(
+                  shown.length === all.length
+                    ? []
+                    : value.filter((id) => !shown.some((g) => g.destinationId === id)),
+                );
+              }}
+            >
+              {t('deselectAll')}
+            </Button>
+          </div>
+          {needCheck > 0 ? (
+            <p className="text-xs text-warning">{t('checkBeforeConfirm', { n: needCheck })}</p>
+          ) : null}
           <ul className="flex max-h-80 flex-col divide-y divide-line overflow-y-auto rounded-lg border border-line">
-            {r.groups.map((g) => (
+            {shown.length === 0 ? <li className="p-3 text-sm text-muted">{t('noMatch')}</li> : null}
+            {shown.map((g) => (
               <li key={g.destinationId} className="flex items-start gap-2 p-2 text-sm">
                 <input
                   type="checkbox"
@@ -913,6 +1048,10 @@ function GroupPicker({
                   <p className="font-medium">
                     {g.name}{' '}
                     <span className="text-xs font-normal text-muted">{t(`kind.${g.kind}`)}</span>
+                  </p>
+                  <p className="text-xs text-muted">
+                    {g.identityName ? t('postsAs', { name: g.identityName }) : t('postsAsNobody')}
+                    {g.categories.length ? ` · ${g.categories.join(', ')}` : ''}
                   </p>
                   {g.exclusion ? <p className="text-xs text-danger">{g.exclusion}</p> : null}
                   {g.reason ? <p className="text-xs text-muted">{g.reason}</p> : null}
