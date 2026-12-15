@@ -8,6 +8,7 @@ import type {
   MetaCheckView,
   SocialMetaConnectView,
   SocialMetaPagesView,
+  SocialReconnectView,
   SocialAiWriteView,
   SocialPlanView,
   SocialAiSettingsView,
@@ -62,6 +63,8 @@ let colleagueId = '';
 const subscribed: string[] = [];
 const sent: unknown[] = [];
 const published: unknown[] = [];
+/** When true, Meta refuses the Page token as expired (code 190, subcode 463), as in production. */
+let tokenExpired = false;
 
 function startGraph(): Promise<string> {
   graph = createServer((req, res) => {
@@ -124,6 +127,33 @@ function startGraph(): Promise<string> {
       }
       if (req.headers.authorization !== `Bearer ${PAGE_TOKEN}`) {
         send(400, { error: { message: 'Invalid OAuth access token', code: 190 } });
+        return;
+      }
+      if (tokenExpired) {
+        send(401, {
+          error: {
+            message: 'Error validating access token: Session has expired',
+            type: 'OAuthException',
+            code: 190,
+            error_subcode: 463,
+          },
+        });
+        return;
+      }
+      if (url.pathname === `/v25.0/${IG}` && req.method === 'GET') {
+        send(200, { id: IG, username: 'mignas.biz', name: 'Mignas Business Investment' });
+        return;
+      }
+      if (url.pathname === `/v25.0/${IG}/content_publishing_limit` && req.method === 'GET') {
+        send(200, { data: [{ quota_usage: 0 }] });
+        return;
+      }
+      if (url.pathname === `/v25.0/${IG}/media` && req.method === 'GET') {
+        send(200, { data: [{ id: '17900000000000001' }] });
+        return;
+      }
+      if (url.pathname === '/v25.0/17900000000000001/comments' && req.method === 'GET') {
+        send(200, { data: [] });
         return;
       }
       if (url.pathname === '/v25.0/me' && req.method === 'GET') {
@@ -317,6 +347,113 @@ describe('social accounts', () => {
     const setup = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
     expect(setup.redirectUrls.x).toBe('http://crm.demo.test/api/v1/social/oauth/x/callback');
     expect(setup.ai.ready).toEqual({ text: false, image: false });
+  });
+
+  it('checks and reconnects Instagram with its Page token, and clears an old expired-token error only after it passes (ADR 0057)', async () => {
+    const setup0 = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    const fb = setup0.accounts.find((a) => a.platform === 'facebook');
+    const ig = setup0.accounts.find((a) => a.platform === 'instagram');
+    if (!fb || !ig) throw new Error('Page and Instagram should be connected');
+    // Connecting the Page checked the Instagram account with the Page token.
+    expect(ig).toMatchObject({ parentId: fb.id, receiving: true, authFailed: false });
+    expect(ig.verifiedAt).not.toBeNull();
+
+    // Production: an earlier, expired token left an error and a publishing pause on Instagram.
+    const stale =
+      'Instagram answered 401 (code 190, subcode 463): Error validating access token: Session has expired on Friday, 11-Dec-26 22:00:00 PST. The access token has expired. Create a new Page access token.';
+    const org = await db.organization.findFirstOrThrow();
+    await db.socialAccount.update({
+      where: { id: ig.id },
+      data: { lastError: stale, lastErrorAt: new Date() },
+    });
+    const hold = await db.socialPublishingHold.create({
+      data: {
+        organizationId: org.id,
+        scope: 'account',
+        accountId: ig.id,
+        kind: 'token_expired',
+        message: 'The sign-in expired.',
+      },
+    });
+    const before = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    // Not shown as Receiving while Meta's last word was that the sign-in failed.
+    expect(before.accounts.find((a) => a.id === ig.id)).toMatchObject({
+      receiving: false,
+      authFailed: true,
+      lastError: stale,
+    });
+
+    // Staff cannot check or reconnect.
+    await consultant.post(`/api/v1/social/setup/accounts/${ig.id}/check`).expect(403);
+    await consultant.post(`/api/v1/social/setup/accounts/${ig.id}/reconnect`).expect(403);
+
+    // Check connection on Instagram itself uses the Page token and passes: the old error goes.
+    const check = (await manager.post(`/api/v1/social/setup/accounts/${ig.id}/check`).expect(200))
+      .body as MetaCheckView;
+    expect(check.ok).toBe(true);
+    expect(check.steps.map((st) => [st.id, st.result])).toEqual([
+      ['ig_link', 'passed'],
+      ['ig_profile', 'passed'],
+      ['ig_publish', 'passed'],
+      ['ig_messages', 'passed'],
+      ['ig_comments', 'passed'],
+    ]);
+    expect(JSON.stringify(check)).not.toContain(PAGE_TOKEN);
+    const after = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    expect(after.accounts.find((a) => a.id === ig.id)).toMatchObject({
+      receiving: true,
+      authFailed: false,
+      lastError: null,
+    });
+    // The pause for the expired sign-in is lifted automatically, with an audit entry.
+    const lifted = await db.socialPublishingHold.findUniqueOrThrow({ where: { id: hold.id } });
+    expect(lifted.resolvedAt).not.toBeNull();
+    expect(
+      await db.auditLog.count({
+        where: { action: 'social_hold.resolved', entityId: hold.id },
+      }),
+    ).toBe(1);
+
+    // Reconnect from the Instagram row: Page token re-checked, webhooks subscribed again,
+    // Instagram rediscovered. Nothing is pasted.
+    const subsBefore = subscribed.length;
+    const re = (await manager.post(`/api/v1/social/setup/accounts/${ig.id}/reconnect`).expect(200))
+      .body as SocialReconnectView;
+    expect(re.check.ok).toBe(true);
+    expect(re.instagram?.ok).toBe(true);
+    expect(subscribed.length).toBe(subsBefore + 1);
+    expect(re.accounts.map((a) => [a.platform, a.receiving])).toEqual([
+      ['facebook', true],
+      ['instagram', true],
+    ]);
+    expect(JSON.stringify(re)).not.toContain(PAGE_TOKEN);
+
+    // When Meta really refuses the token, the check says so and the account stops showing
+    // Receiving; Reconnect asks for a new Page token. Conversations and posts are kept.
+    tokenExpired = true;
+    try {
+      const failed = (
+        await manager.post(`/api/v1/social/setup/accounts/${ig.id}/check`).expect(200)
+      ).body as MetaCheckView;
+      expect(failed.ok).toBe(false);
+      expect(failed.steps[0]).toMatchObject({ id: 'ig_link', code: 190, subcode: 463 });
+      const down = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+      expect(down.accounts.find((a) => a.id === ig.id)).toMatchObject({
+        receiving: false,
+        authFailed: true,
+      });
+      const refused = await manager
+        .post(`/api/v1/social/setup/accounts/${ig.id}/reconnect`)
+        .expect(400);
+      expect(JSON.stringify(refused.body)).toContain('new Page access token');
+    } finally {
+      tokenExpired = false;
+    }
+    await manager.post(`/api/v1/social/setup/accounts/${fb.id}/check`).expect(200);
+    await manager.post(`/api/v1/social/setup/accounts/${ig.id}/check`).expect(200);
+    const back = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    expect(back.accounts.find((a) => a.id === ig.id)).toMatchObject({ receiving: true });
+    expect(back.accounts.find((a) => a.id === fb.id)).toMatchObject({ receiving: true });
   });
 
   it('a User token is made long-lived and swapped for the Page’s own token (ADR 0056)', async () => {

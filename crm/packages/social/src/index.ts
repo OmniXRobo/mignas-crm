@@ -14,3 +14,4 @@ export * from './library.js';
 export * from './groups.js';
 export * from './group-engine.js';
 export * from './meta-pages.js';
+export * from './instagram-check.js';

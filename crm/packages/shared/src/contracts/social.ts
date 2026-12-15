@@ -162,6 +162,12 @@ export const META_CHECK_STEPS = [
   'conversations',
   'posts',
   'comments',
+  // The Instagram account reached through the Page (ADR 0057).
+  'ig_link',
+  'ig_profile',
+  'ig_publish',
+  'ig_messages',
+  'ig_comments',
 ] as const;
 export type MetaCheckStepId = (typeof META_CHECK_STEPS)[number];
 
@@ -196,6 +202,20 @@ export interface MetaCheckView {
   steps: MetaCheckStep[];
 }
 
+/**
+ * `POST /social/setup/accounts/:id/reconnect` (ADR 0057): the saved Page token re-checked, the
+ * Page's webhooks subscribed again, and its Instagram account rediscovered and checked.
+ */
+export interface SocialReconnectView {
+  accounts: SocialAccountView[];
+  /** The Facebook Page check. */
+  check: MetaCheckView;
+  /** The Instagram check, or null when the Page has no Instagram account. */
+  instagram: MetaCheckView | null;
+  /** Publishing pauses for an expired sign-in that were lifted because the checks passed. */
+  holdsResolved: number;
+}
+
 /** `POST /social/setup/meta`: the accounts saved and the check that let them in. */
 export interface SocialMetaConnectView {
   accounts: SocialAccountView[];
@@ -219,8 +239,17 @@ export interface SocialAccountView {
   handle: string | null;
   pictureUrl: string | null;
   enabled: boolean;
-  /** Messages and comments reach the CRM (webhook subscribed, or read on a timer). */
+  /**
+   * Messages and comments reach the CRM (webhook subscribed, or read on a timer) and the platform
+   * has not refused the sign-in since it was last verified. Instagram also needs its Page's token.
+   */
   receiving: boolean;
+  /** The platform refused the sign-in (expired or revoked token) and it was not verified since. */
+  authFailed: boolean;
+  /** Instagram: the Facebook Page account whose token it uses. */
+  parentId: string | null;
+  /** When Check connection last passed for this account. */
+  verifiedAt: string | null;
   tokenExpiresAt: string | null;
   lastError: string | null;
   lastErrorAt: string | null;

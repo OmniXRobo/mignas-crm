@@ -297,8 +297,27 @@ export async function planRun(
   const base = composeCaption(content);
   const accounts = await deps.prisma.socialAccount.findMany({
     where: { id: { in: where.accountIds }, organizationId: schedule.organizationId },
-    select: { id: true, name: true, platform: true, enabled: true, credentialsEnc: true },
+    select: {
+      id: true,
+      name: true,
+      platform: true,
+      enabled: true,
+      credentialsEnc: true,
+      parentId: true,
+    },
   });
+  // An Instagram account has no token of its own: it publishes with its Facebook Page's token
+  // (ADR 0057), so it can publish while that Page is connected and switched on.
+  const parentIds = [...new Set(accounts.flatMap((a) => (a.parentId ? [a.parentId] : [])))];
+  const parents = new Map(
+    (parentIds.length
+      ? await deps.prisma.socialAccount.findMany({
+          where: { id: { in: parentIds }, organizationId: schedule.organizationId },
+          select: { id: true, enabled: true, credentialsEnc: true },
+        })
+      : []
+    ).map((p) => [p.id, Boolean(p.enabled && p.credentialsEnc)]),
+  );
   const video = content.media.find((m) => m.kind === 'video') ?? null;
   const photo = content.media.find((m) => m.kind === 'image') ?? null;
   const autoPlatforms: SocialPlatform[] = [];
@@ -315,8 +334,13 @@ export async function planRun(
         reason,
         caption,
       });
-    if (!a.enabled || !a.credentialsEnc) {
-      manual('The account is switched off or disconnected in Settings → Social media.');
+    const connected = a.parentId ? (parents.get(a.parentId) ?? false) : Boolean(a.credentialsEnc);
+    if (!a.enabled || !connected) {
+      manual(
+        a.parentId
+          ? 'The account or its Facebook Page is switched off or disconnected in Settings → Social media.'
+          : 'The account is switched off or disconnected in Settings → Social media.',
+      );
       continue;
     }
     if (!info.publish || !adapter?.publish) {

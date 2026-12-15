@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@flydesk/db';
 import {
   existingGroupTimes,
@@ -9,7 +9,7 @@ import {
   paceGroups,
   planRun,
   prepareGroups,
-  readOwnPhoto,
+  libraryPhoto,
   aiView,
   AiQuotaError,
   loadAiSettings,
@@ -89,6 +89,11 @@ type ScheduleRow = Prisma.SocialScheduleGetPayload<{
   include: { content: { select: { title: true } } };
 }>;
 
+/** After the last file, also when earlier files were removed and left a gap. */
+function nextPosition(media: { position: number }[]): number {
+  return media.reduce((max, m) => Math.max(max, m.position + 1), 0);
+}
+
 /** MP4 files start with a box whose type is `ftyp` (ISO/IEC 14496-12). */
 function isMp4(bytes: Uint8Array): boolean {
   return (
@@ -115,6 +120,8 @@ const cleanName = (n: string) =>
  */
 @Injectable()
 export class SocialLibraryService {
+  private readonly logger = new Logger('SocialLibrary');
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -780,37 +787,57 @@ export class SocialLibraryService {
     });
   }
 
+  /**
+   * Adds a photo or video to a library item, or replaces one of its files in place (`replace`).
+   * Photos are checked by their content, turned upright and stored as JPEG (ADR 0057); videos must
+   * be MP4. Every file is virus-scanned. Each failure says what to do: a wrong type or size, the
+   * scanner or file storage being down; nothing ends as an unexplained server error.
+   */
   async uploadMedia(
     actor: StaffActor,
     id: string,
     file: UploadedLibraryFile,
+    replace: string | null = null,
   ): Promise<SocialContentView> {
     this.writer(actor);
     const c = await this.content(actor, id);
-    if (c.media.length >= LIBRARY_MAX_FILES)
+    const old = replace ? c.media.find((m) => m.id === replace) : null;
+    if (replace && !old) throw Problem.notFound('That file is no longer on this post.');
+    if (!old && c.media.length >= LIBRARY_MAX_FILES)
       throw Problem.validation([
         { path: 'file', message: `A post can have up to ${String(LIBRARY_MAX_FILES)} files.` },
       ]);
     const store = this.media.storage();
-    const bytes = new Uint8Array(file.buffer);
-    let kind: 'image' | 'video';
-    let stored: Uint8Array = bytes;
-    let mimeType: string;
-    if (isMp4(bytes)) {
-      if (bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
-        throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
-      kind = 'video';
-      mimeType = 'video/mp4';
-    } else {
-      if (bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)
-        throw Problem.validation([{ path: 'file', message: 'Photos can be up to 15 MB.' }]);
-      kind = 'image';
-      mimeType = 'image/jpeg';
-    }
+    // A view of multer's buffer, not a copy: videos can be 200 MB.
+    const bytes = new Uint8Array(
+      file.buffer.buffer,
+      file.buffer.byteOffset,
+      file.buffer.byteLength,
+    );
+    const video = isMp4(bytes);
+    if (!video && file.mimetype.startsWith('video/'))
+      throw Problem.validation([
+        {
+          path: 'file',
+          message: 'Videos must be MP4 files (H.264). Convert the video and try again.',
+        },
+      ]);
+    if (video && bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
+      throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
+    if (!video && bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)
+      throw Problem.validation([{ path: 'file', message: 'Photos can be up to 15 MB.' }]);
     await this.media.scan(bytes);
-    if (kind === 'image') {
+    const kind: 'image' | 'video' = video ? 'video' : 'image';
+    const mimeType = video ? 'video/mp4' : 'image/jpeg';
+    let stored: Uint8Array = bytes;
+    let width: number | null = null;
+    let height: number | null = null;
+    if (!video) {
       try {
-        stored = await readOwnPhoto(bytes);
+        const photo = await libraryPhoto(bytes);
+        stored = photo.bytes;
+        width = photo.width;
+        height = photo.height;
       } catch (e) {
         throw Problem.validation([
           {
@@ -823,18 +850,18 @@ export class SocialLibraryService {
         ]);
       }
     }
-    let width: number | null = null;
-    let height: number | null = null;
-    if (kind === 'image') {
-      const sharp = (await import('sharp')).default;
-      const meta = await sharp(stored).metadata();
-      width = meta.width;
-      height = meta.height;
-    }
     const fileId = uuidv7();
-    const storageKey = `social/${actor.organizationId}/library/${fileId}${kind === 'video' ? '.mp4' : '.jpg'}`;
-    await store.put(storageKey, stored, mimeType);
+    const storageKey = `social/${actor.organizationId}/library/${fileId}${video ? '.mp4' : '.jpg'}`;
+    try {
+      await store.put(storageKey, stored, mimeType);
+    } catch (e) {
+      this.logger.error({ msg: 'library upload: storage refused the file', storageKey, err: e });
+      throw Problem.notConfigured(
+        'File storage did not accept the file. Try again in a minute; if it keeps failing, an administrator should check the storage service.',
+      );
+    }
     await this.prisma.db.$transaction(async (tx) => {
+      if (old) await tx.socialMediaFile.deleteMany({ where: { id: old.id, contentId: id } });
       await tx.socialMediaFile.create({
         data: {
           id: fileId,
@@ -848,16 +875,19 @@ export class SocialLibraryService {
           storageKey,
           width,
           height,
-          position: c.media.length,
+          position: old ? old.position : nextPosition(c.media),
           createdBy: actor.userId,
         },
       });
       await tx.socialContent.update({ where: { id }, data: { version: { increment: 1 } } });
-      await this.audited(tx, actor, 'social_content.file_added', 'social_content', id, {
-        fileId,
-        kind,
-        bytes: stored.byteLength,
-      });
+      await this.audited(
+        tx,
+        actor,
+        old ? 'social_content.file_replaced' : 'social_content.file_added',
+        'social_content',
+        id,
+        { fileId, kind, bytes: stored.byteLength, ...(old ? { replaced: old.id } : {}) },
+      );
     });
     return this.getContent(actor, id);
   }
@@ -1646,7 +1676,14 @@ export class SocialLibraryService {
       db.socialManualTask.count({ where: { organizationId: org, status: 'pending' } }),
       db.socialAccount.findMany({
         where: { organizationId: org },
-        select: { enabled: true, credentialsEnc: true, tokenExpiresAt: true, lastError: true },
+        select: {
+          id: true,
+          parentId: true,
+          enabled: true,
+          credentialsEnc: true,
+          tokenExpiresAt: true,
+          lastError: true,
+        },
       }),
       db.socialDestination.count({
         where: { organizationId: org, deletedAt: null, enabled: true },
@@ -1695,7 +1732,13 @@ export class SocialLibraryService {
       pausedRecurring,
       manualPending,
       accounts: {
-        connected: accounts.filter((a) => a.enabled && a.credentialsEnc).length,
+        // An Instagram account is connected through its Facebook Page's token (ADR 0057).
+        connected: accounts.filter((a) => {
+          const p = a.parentId ? accounts.find((x) => x.id === a.parentId) : null;
+          return (
+            a.enabled && (a.parentId ? Boolean(p?.enabled && p.credentialsEnc) : a.credentialsEnc)
+          );
+        }).length,
         expiringSoon: accounts.filter((a) => a.tokenExpiresAt && a.tokenExpiresAt.getTime() < soon)
           .length,
         withErrors: accounts.filter((a) => a.lastError).length,

@@ -635,9 +635,14 @@ export class SocialGroupsService {
     const now = new Date();
     if (h.scope === 'account' && h.accountId) {
       const a = await this.prisma.db.socialAccount.findUnique({ where: { id: h.accountId } });
-      if (!a?.enabled || !a.credentialsEnc)
+      // An Instagram account signs in with its Facebook Page's token (ADR 0057).
+      const page = a?.parentId
+        ? await this.prisma.db.socialAccount.findUnique({ where: { id: a.parentId } })
+        : null;
+      const tokenRow = a?.parentId ? page : a;
+      if (!a?.enabled || !tokenRow?.enabled || !tokenRow.credentialsEnc)
         throw Problem.conflict('The account is switched off or disconnected: connect it first.');
-      if (a.tokenExpiresAt && a.tokenExpiresAt <= now)
+      if (tokenRow.tokenExpiresAt && tokenRow.tokenExpiresAt <= now)
         throw Problem.conflict('The sign-in has expired: connect the account again first.');
       if (
         (h.kind === 'token_expired' || h.kind === 'permission') &&

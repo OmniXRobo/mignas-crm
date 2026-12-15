@@ -1672,6 +1672,8 @@ model SocialAccount {
   pollState      Json           @default("{}") @map("poll_state")
   lastError      String?        @map("last_error")
   lastErrorAt    DateTime?      @map("last_error_at") @db.Timestamptz(3)
+  /// When Check connection (or a reconnect) last passed with the token the account uses (ADR 0057).
+  verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(3)
   connectedBy    String?        @map("connected_by") @db.Uuid
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)

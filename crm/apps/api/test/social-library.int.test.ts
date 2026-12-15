@@ -37,6 +37,15 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
+/** A 4×3 JPEG and a half-transparent 4×3 WebP, standing in for staff photos. */
+const JPEG = Buffer.from(
+  '/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAADAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAQp9/9k=',
+  'base64',
+);
+const WEBP = Buffer.from(
+  'UklGRloAAABXRUJQVlA4WAoAAAAQAAAAAwAAAgAAQUxQSAoAAAABB1DAiAhERP8DVlA4ICoAAACwAQCdASoEAAMAAUAmJZgCdLoABGaAAP76V3f7g5cuIKMv61CMOZCAAAA=',
+  'base64',
+);
 /** The start of an MP4 file: an `ftyp` box (enough for the type check). */
 const MP4 = Buffer.concat([
   Buffer.from([0, 0, 0, 0x18]),
@@ -236,6 +245,104 @@ describe('content library', () => {
     const again = (await manager.get(`/api/v1/social/library/contents/${c.id}`).expect(200))
       .body as SocialContentView;
     expect(again.media).toHaveLength(2);
+  });
+});
+
+describe('photos and videos (ADR 0057)', () => {
+  const add = (id: string, file: Buffer, name: string, query = '') =>
+    manager.post(`/api/v1/social/library/contents/${id}/media${query}`).attach('file', file, name);
+
+  it('stores JPEG, PNG and WebP photos as upright JPEGs, keeps MP4 videos, and replaces in place', async () => {
+    const c = await newContent('Restaurant business for sale', 'A UAE restaurant opportunity.');
+    await add(c.id, JPEG, 'front.jpg').expect(201);
+    await add(c.id, PNG, 'menu.png').expect(201);
+    await add(c.id, WEBP, 'dining.webp').expect(201);
+    const v = (await add(c.id, MP4, 'tour.mp4').expect(201)).body as SocialContentView;
+    expect(v.media.map((m) => [m.name, m.kind, m.mimeType])).toEqual([
+      ['front.jpg', 'image', 'image/jpeg'],
+      ['menu.png', 'image', 'image/jpeg'],
+      ['dining.webp', 'image', 'image/jpeg'],
+      ['tour.mp4', 'video', 'video/mp4'],
+    ]);
+    expect(v.media[2]).toMatchObject({ width: 4, height: 3 });
+    // Every photo really is a JPEG in storage, so Instagram can take it.
+    for (const m of v.media.filter((x) => x.kind === 'image')) {
+      const row = await db.socialMediaFile.findUniqueOrThrow({ where: { id: m.id } });
+      const bytes = await store.bytes(row.storageKey);
+      expect([bytes[0], bytes[1], bytes[2]]).toEqual([0xff, 0xd8, 0xff]);
+    }
+    // Still there after a reload.
+    const reloaded = (await manager.get(`/api/v1/social/library/contents/${c.id}`).expect(200))
+      .body as SocialContentView;
+    expect(reloaded.media.map((m) => m.id)).toEqual(v.media.map((m) => m.id));
+    // Replace keeps the position; the old file leaves the post.
+    const menu = v.media[1]?.id ?? '';
+    const replaced = (await add(c.id, JPEG, 'menu-new.jpg', `?replace=${menu}`).expect(201))
+      .body as SocialContentView;
+    expect(replaced.media.map((m) => m.name)).toEqual([
+      'front.jpg',
+      'menu-new.jpg',
+      'dining.webp',
+      'tour.mp4',
+    ]);
+    await add(c.id, JPEG, 'x.jpg', `?replace=${menu}`).expect(404);
+    // Clear reasons, never a server error.
+    const fake = await add(c.id, Buffer.from('GIF89a not really'), 'anim.gif').expect(400);
+    expect(JSON.stringify(fake.body)).toContain('JPEG, PNG or WebP');
+    const mov = await manager
+      .post(`/api/v1/social/library/contents/${c.id}/media`)
+      .attach('file', Buffer.from('not an mp4 video at all'), {
+        filename: 'clip.mov',
+        contentType: 'video/quicktime',
+      })
+      .expect(400);
+    expect(JSON.stringify(mov.body)).toContain('MP4');
+    // Ten files at most; replacing still works at ten.
+    for (let i = replaced.media.length; i < 10; i++)
+      await add(c.id, JPEG, `p${String(i)}.jpg`).expect(201);
+    const full = await add(c.id, JPEG, 'eleven.jpg').expect(400);
+    expect(JSON.stringify(full.body)).toContain('up to 10 files');
+    await add(c.id, PNG, 'swap.png', `?replace=${v.media[0]?.id ?? ''}`).expect(201);
+    await viewer
+      .post(`/api/v1/social/library/contents/${c.id}/media`)
+      .attach('file', JPEG, 'no.jpg')
+      .expect(403);
+  });
+
+  it('publishes to Instagram with its Page’s token, and sends it by hand only when there is no photo', async () => {
+    const org = await db.organization.findFirstOrThrow({ orderBy: { createdAt: 'asc' } });
+    const ig = await db.socialAccount.create({
+      data: {
+        organizationId: org.id,
+        platform: 'instagram',
+        externalId: '178400000000222',
+        name: 'Library test Instagram',
+        parentId: accountId,
+        subscribedAt: new Date(),
+      },
+    });
+    try {
+      const withPhoto = await newContent('IG with photo', 'Photo post.');
+      await add(withPhoto.id, JPEG, 'p.jpg').expect(201);
+      const ok = (
+        await manager
+          .post('/api/v1/social/library/schedules/preview')
+          .send({ contentId: withPhoto.id, kind: 'now', accountIds: [ig.id] })
+          .expect(200)
+      ).body as { automatic: { accountId: string }[]; manual: { reason: string }[] };
+      expect(ok.automatic.map((a) => a.accountId)).toEqual([ig.id]);
+      const noPhoto = await newContent('IG without photo', 'Text only.');
+      const manual = (
+        await manager
+          .post('/api/v1/social/library/schedules/preview')
+          .send({ contentId: noPhoto.id, kind: 'now', accountIds: [ig.id] })
+          .expect(200)
+      ).body as { automatic: unknown[]; manual: { reason: string }[] };
+      expect(manual.automatic).toEqual([]);
+      expect(manual.manual[0]?.reason).toContain('Instagram needs a photo or a video');
+    } finally {
+      await db.socialAccount.delete({ where: { id: ig.id } });
+    }
   });
 });
 

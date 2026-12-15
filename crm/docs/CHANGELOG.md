@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+
+- Instagram kept showing "401, code 190, subcode 463, access token expired" and "Receiving" after the Facebook Page was reconnected with a non-expiring token (ADR 0057, migration 0038). Instagram has Check connection and Reconnect of its own; both use the Page's saved token, rediscover the linked Instagram account and test publishing, messages and comments. An old error is cleared only after the check passes, a pause for an expired sign-in is lifted then, and an account whose sign-in Meta refused no longer shows Receiving. Library schedules now publish to Instagram (they turned it into a by-hand task before) and a paused Instagram account can be resumed.
+- Content library Add file failed on every photo with "Something went wrong on our side" (ADR 0057): the API image could not load the picture library. Photos (JPEG, PNG, WebP up to 15 MB) are stored as upright JPEGs that Instagram accepts, MP4 videos up to 200 MB now get through the web server and the virus scanner, several files upload at once with progress, failed files can be retried, and any file can be replaced. Every refusal says why.
+
 ### Added
 
 - Easier Facebook Page connection (ADR 0056): paste any token from Graph API Explorer (your User token, a System User token or the Page token), press Find my Pages and choose the Page; the CRM keeps only that Page's own token and, when the Meta app is saved, makes it one that does not expire. The browser can no longer fill the saved CRM login into the dialog. Connected Pages have a Reconnect button, highlighted when the token has expired or expires within 7 days.

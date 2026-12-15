@@ -430,6 +430,11 @@ services:
   clamav:
     <<: [*restart, *logging, *hardening]
     image: clamav/clamav:1.5
+    # The image writes CLAMD_CONF_* into clamd.conf at start. clamd closes a scan stream at 100 MB
+    # by default and skips files over MaxFileSize, so 200 MB library videos (ADR 0057) need more.
+    environment:
+      CLAMD_CONF_StreamMaxLength: 210M
+      CLAMD_CONF_MaxFileSize: 210M
     volumes:
       - clamav-db:/var/lib/clamav
     # egress: freshclam downloads signature updates.
