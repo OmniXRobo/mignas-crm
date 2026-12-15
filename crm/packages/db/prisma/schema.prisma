@@ -1679,6 +1679,7 @@ model SocialAccount {
   organization Organization       @relation(fields: [organizationId], references: [id])
   threads      SocialThread[]
   targets      SocialPostTarget[]
+  holds        SocialPublishingHold[]
 
   @@unique([organizationId, platform, externalId])
   @@index([platform, externalId])
@@ -2022,6 +2023,15 @@ model SocialContent {
   category        String?
   campaign        String?
   isTemplate      Boolean   @default(false) @map("is_template")
+  /// Who the post is for (ADR 0054): ISO 3166 alpha-2 countries (or GCC / WW) and ISO 639-1
+  /// languages, audience, products and services, objective and extra keywords. Used to match
+  /// Facebook and LinkedIn groups.
+  targetCountries String[]  @default([]) @map("target_countries")
+  languages       String[]  @default([])
+  audience        String?
+  products        String?
+  objective       String?
+  keywords        String?
   /// draft, ready or archived.
   status          String    @default("draft")
   publishCount    Int       @default(0) @map("publish_count")
@@ -2078,6 +2088,30 @@ model SocialDestination {
   brand          String?
   notes          String?
   enabled        Boolean   @default(true)
+  // Group library (ADR 0054); used by Facebook and LinkedIn groups, empty for other kinds.
+  /// The group's address reduced to platform and group id (fb:<id>, li:<id>): one entry per group.
+  urlKey              String?   @map("url_key")
+  categories          String[]  @default([])
+  /// ISO 3166 alpha-2 codes, or GCC / WW.
+  countries           String[]  @default([])
+  /// ISO 639-1 codes.
+  languages           String[]  @default([])
+  audience            String?
+  /// The group's rule on promotional posts: allowed, limited, prohibited or unknown.
+  promotion           String    @default("unknown")
+  rulesNote           String?   @map("rules_note")
+  /// member, pending, not_member or unknown.
+  membership          String    @default("unknown")
+  /// can_post, needs_approval (moderated), cannot_post or unknown.
+  permission          String    @default("unknown")
+  /// high, medium, low or unknown (as seen by the business; no API reports it).
+  activity            String    @default("unknown")
+  memberCount         Int?      @map("member_count")
+  /// At least this many days between two posts in this group (null: the business default).
+  minDaysBetweenPosts Int?      @map("min_days_between_posts")
+  blacklisted         Boolean   @default(false)
+  blacklistReason     String?   @map("blacklist_reason")
+  categorizedAt       DateTime? @map("categorized_at") @db.Timestamptz(3)
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2123,6 +2157,8 @@ model SocialSchedule {
   recurrence     Json?
   /// [{ accountId, caption }] overrides of the content's caption.
   captions       Json      @default("[]")
+  /// How Facebook and LinkedIn groups were chosen and the campaign's limits (ADR 0054).
+  groupOptions   Json?     @map("group_options")
   runCount       Int       @default(0) @map("run_count")
   nextRunAt      DateTime? @map("next_run_at") @db.Timestamptz(3)
   lastRunAt      DateTime? @map("last_run_at") @db.Timestamptz(3)
@@ -2155,8 +2191,13 @@ model SocialManualTask {
   reason          String
   caption         String    @default("")
   dueAt           DateTime  @map("due_at") @db.Timestamptz(3)
-  /// pending, done or skipped.
+  /// pending, done, skipped, rejected (by the group's moderators) or held (publishing paused).
   status          String    @default("pending")
+  /// Group tasks (ADR 0054): relevance 0–100 when chosen, the short code put in the post's links
+  /// to attribute leads, and a problem the person reported (warning or restriction).
+  score           Int?
+  refCode         String?   @unique @map("ref_code")
+  problem         String?
   notifiedAt      DateTime? @map("notified_at") @db.Timestamptz(3)
   doneBy          String?   @map("done_by") @db.Uuid
   doneAt          DateTime? @map("done_at") @db.Timestamptz(3)
@@ -2170,7 +2211,75 @@ model SocialManualTask {
   @@unique([postId, destinationId])
   @@index([organizationId, status, dueAt])
   @@index([notifiedAt, dueAt])
+  @@index([destinationId, dueAt])
   @@map("social_manual_tasks")
+}
+
+/// AI relevance of one group for one content version (ADR 0054), reused until either changes.
+model SocialGroupScore {
+  organizationId String   @map("organization_id") @db.Uuid
+  contentId      String   @map("content_id") @db.Uuid
+  destinationId  String   @map("destination_id") @db.Uuid
+  contentVersion Int      @map("content_version")
+  groupUpdatedAt DateTime @map("group_updated_at") @db.Timestamptz(3)
+  /// 0–100: business topic and audience match as the AI judged them.
+  category       Int
+  audience       Int
+  /// The group's rules forbid this kind of post.
+  conflict       Boolean  @default(false)
+  reason         String?
+  provider       String
+  scoredAt       DateTime @default(now()) @map("scored_at") @db.Timestamptz(3)
+
+  @@id([contentId, destinationId])
+  @@index([organizationId])
+  @@map("social_group_scores")
+}
+
+/// Publishing stopped for safety (ADR 0054): one account (automatic publishing), all groups on a
+/// platform, or one group. Open while resolvedAt is null; only a person resumes it.
+model SocialPublishingHold {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// account, platform or destination.
+  scope          String
+  accountId      String?   @map("account_id") @db.Uuid
+  /// facebook_group or linkedin_group for scope platform.
+  platform       String?
+  destinationId  String?   @map("destination_id") @db.Uuid
+  /// token_expired, permission, spam, rate_limit, failures, warning, restriction,
+  /// moderator_rejection or manual.
+  kind           String
+  message        String
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  notifiedAt     DateTime? @map("notified_at") @db.Timestamptz(3)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
+  resolvedBy     String?   @map("resolved_by") @db.Uuid
+  resolveNote    String?   @map("resolve_note")
+
+  account SocialAccount? @relation(fields: [accountId], references: [id])
+
+  @@index([organizationId, resolvedAt])
+  @@index([accountId, resolvedAt])
+  @@map("social_publishing_holds")
+}
+
+/// A lead that came from a group post (its reference code), for group and campaign results.
+model SocialGroupLead {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  leadIntakeId   String   @unique @map("lead_intake_id") @db.Uuid
+  taskId         String   @map("task_id") @db.Uuid
+  destinationId  String?  @map("destination_id") @db.Uuid
+  scheduleId     String?  @map("schedule_id") @db.Uuid
+  contentId      String?  @map("content_id") @db.Uuid
+  refCode        String   @map("ref_code")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([destinationId])
+  @@map("social_group_leads")
 }
 
 // ───────────── Lead assignment and routing (ADR 0052) ─────────────

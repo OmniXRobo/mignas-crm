@@ -1,6 +1,11 @@
 import type { PrismaClient } from '@flydesk/db';
 import { claimLeadNotifications } from '@flydesk/inbox';
-import { claimApprovalAlerts, claimFailureAlerts, claimManualReminders } from '@flydesk/social';
+import {
+  claimApprovalAlerts,
+  claimFailureAlerts,
+  claimHoldAlerts,
+  claimManualReminders,
+} from '@flydesk/social';
 import type { PushSender } from '../fcm.js';
 
 /**
@@ -101,10 +106,11 @@ export async function sweepPublishingAlerts(
   prisma: PrismaClient,
   sender: PushSender | null,
   now = new Date(),
-): Promise<{ failures: number; reminders: number; sent: number }> {
-  if (!sender) return { failures: 0, reminders: 0, sent: 0 };
+): Promise<{ failures: number; reminders: number; holds: number; sent: number }> {
+  if (!sender) return { failures: 0, reminders: 0, holds: 0, sent: 0 };
   const failures = await claimFailureAlerts({ prisma }, now);
   const reminders = await claimManualReminders({ prisma }, now);
+  const holds = await claimHoldAlerts({ prisma }, now);
   const r = await pushAll(
     prisma,
     sender,
@@ -123,10 +129,23 @@ export async function sweepPublishingAlerts(
         url: `/social/manage?tab=manual`,
         userIds: t.userIds,
       })),
+      // Account protection (ADR 0054): publishing paused, with the reason.
+      ...holds.map((h) => ({
+        id: `social-hold-${h.holdId}`,
+        title: 'Social publishing paused',
+        body: h.message,
+        url: `/social/manage?tab=grouplib`,
+        userIds: h.userIds,
+      })),
     ],
     now,
   );
-  return { failures: failures.length, reminders: reminders.length, sent: r.sent };
+  return {
+    failures: failures.length,
+    reminders: reminders.length,
+    holds: holds.length,
+    sent: r.sent,
+  };
 }
 
 const LEAD_TITLES: Record<string, string> = {

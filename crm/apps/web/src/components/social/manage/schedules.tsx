@@ -108,6 +108,11 @@ function ScheduleCard({
     ...s.accountIds.map((id) => options.accounts.find((a) => a.id === id)?.name),
     ...s.destinationIds.map((id) => options.destinations.find((x) => x.id === id)?.name),
   ].filter(Boolean);
+  // Facebook and LinkedIn groups live in the group library, not in the options list (ADR 0054).
+  const groupTargets = s.destinationIds.filter(
+    (id) => !options.destinations.some((x) => x.id === id),
+  ).length;
+  if (groupTargets > 0) names.push(t('groupTargets', { n: groupTargets }));
   const open = s.status !== 'cancelled' && s.status !== 'completed';
   return (
     <Card className="flex flex-col gap-2 p-4">

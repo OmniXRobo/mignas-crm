@@ -25,6 +25,7 @@ import {
   sweepProfiles,
   sweepPublish,
   recoverStuckPublishing,
+  sweepProtection,
   sweepSchedules,
 } from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
@@ -255,6 +256,12 @@ await socialQueue.upsertJobScheduler(
   { every: 300_000 },
   { name: 'social.recover' },
 );
+// Account protection (ADR 0054): accounts whose sign-in expired are paused before posting.
+await socialQueue.upsertJobScheduler(
+  'social-protection',
+  { every: 60_000 },
+  { name: 'social.protection' },
+);
 
 const worker = new Worker(
   MAINTENANCE,
@@ -431,7 +438,7 @@ const socialWorker = new Worker(
         const r = await sweepSocialApprovals(prisma, push);
         if (r.posts) log.info('social approval alerts', r);
         const p = await sweepPublishingAlerts(prisma, push);
-        if (p.failures || p.reminders) log.info('social publishing alerts', p);
+        if (p.failures || p.reminders || p.holds) log.info('social publishing alerts', p);
         return { ...r, ...p };
       }
       case 'social.schedules': {
@@ -445,6 +452,14 @@ const socialWorker = new Worker(
       case 'social.recover': {
         const r = await recoverStuckPublishing(social);
         if (r.recovered) log.warn('social posts resumed after an interrupted publish', r);
+        return r;
+      }
+      case 'social.protection': {
+        const r = await sweepProtection(social);
+        if (r.opened) {
+          log.warn('social publishing paused on accounts', r);
+          live(['social']);
+        }
         return r;
       }
       default:

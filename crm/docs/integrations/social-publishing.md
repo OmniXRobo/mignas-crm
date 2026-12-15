@@ -33,6 +33,24 @@ For these the CRM prepares the caption (caption, link, WhatsApp link, hashtags),
 download and a link to the destination, reminds the people who scheduled and approve posts 15
 minutes before, and records who posted it, when and the post's link.
 
+## Facebook and LinkedIn groups (ADR 0054)
+
+Checked again on 2026-12-14: Facebook has had no API for posting to, listing or importing groups
+since April 2024 (Graph API v19.0 deprecation), and LinkedIn has no public API for posting to
+groups (its Compliance API is for archiving regulated members' activity, not posting). Groups are
+therefore always published by a person from a prepared task; no browser automation, account
+rotation or unofficial API is used.
+
+- The group library (Social → Manage → Group library) holds each company's groups, added by
+  address one at a time or pasted in bulk, deduplicated by the group id in the address.
+- The CRM chooses (relevance score 0–100, minimum set by the business), paces (limits set by the
+  business; none are assumed safe), prepares (caption with a tracked link and an `SG-XXXXXX`
+  reference) and measures (leads matched by reference through lead routing).
+- It pauses on its own after warnings, restrictions, expired tokens, permission and spam errors,
+  rate limits, repeated failures and moderator rejections, and resumes only after a manager
+  confirms. Meta error codes mapped: 368 (spam), 4, 17, 32, 613, 80001 and HTTP 429 (rate limit),
+  10 and 200–299 (permission).
+
 ## Limits the CRM applies
 
 - Photos: JPEG, PNG or WebP up to 15 MB (stored as JPEG); videos: MP4 up to 200 MB; 10 files.

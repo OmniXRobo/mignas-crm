@@ -17,6 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   calendarMoveSchema,
+  type GroupRunPreview,
   LIBRARY_VIDEO_MAX_BYTES,
   manualDestinationInputSchema,
   type ManualDestinationView,
@@ -259,6 +260,7 @@ export class SocialLibraryController {
   ): Promise<{
     automatic: { accountId: string; platform: string }[];
     manual: { name: string; reason: string }[];
+    groups: GroupRunPreview;
   }> {
     return this.library.previewSchedule(actor, body);
   }

@@ -10,6 +10,13 @@ import {
   loadAiSettings,
   writeDraft,
 } from './ai.js';
+import {
+  holdKindForError,
+  holdText,
+  loadProtectionSettings,
+  openHold,
+  openHolds,
+} from './group-engine.js';
 import { SocialApiError } from './http.js';
 import { accessToken } from './oauth.js';
 import type { AccountRow, SocialDeps } from './types.js';
@@ -310,7 +317,12 @@ export async function sweepPublish(
   const fetcher = deps.fetch ?? fetch;
   const result = { published: 0, failed: 0 };
   const due = await deps.prisma.socialPost.findMany({
-    where: { status: 'scheduled', scheduledFor: { lte: now } },
+    where: {
+      status: 'scheduled',
+      scheduledFor: { lte: now },
+      // Accounts with an open publishing hold (ADR 0054) wait; their posts are not picked up.
+      targets: { some: { status: 'pending', account: { holds: { none: { resolvedAt: null } } } } },
+    },
     select: { id: true },
     orderBy: { scheduledFor: 'asc' },
     take: 10,
@@ -325,8 +337,10 @@ export async function sweepPublish(
       where: { id },
       include: { targets: true },
     });
+    const holds = await openHolds(deps.prisma, post.organizationId);
     for (const t of post.targets) {
       if (t.status !== 'pending') continue;
+      if (holds.accounts.has(t.accountId)) continue;
       if (t.attempts > 0 && now.getTime() - t.updatedAt.getTime() < t.attempts * 60_000) continue;
       try {
         const adapter = adapterFor(t.platform);
@@ -395,6 +409,30 @@ export async function sweepPublish(
         result.published++;
       } catch (e) {
         const attempts = t.attempts + 1;
+        // Account protection (ADR 0054): a warning sign from the platform pauses the account at
+        // once. The target waits, unsent, until an administrator confirms and resumes.
+        const holdKind = holdKindForError(e);
+        if (holdKind) {
+          await deps.prisma.$transaction(async (tx) => {
+            await tx.socialPostTarget.update({
+              where: { id: t.id },
+              data: { attempts, error: errorText(e), publicToken: null },
+            });
+            await tx.socialAccount.update({
+              where: { id: t.accountId },
+              data: { lastError: errorText(e), lastErrorAt: new Date() },
+            });
+            await openHold(tx, {
+              organizationId: post.organizationId,
+              scope: 'account',
+              accountId: t.accountId,
+              kind: holdKind,
+              message: holdText(holdKind, errorText(e).slice(0, 300)),
+            });
+          });
+          holds.accounts.set(t.accountId, holdKind);
+          continue;
+        }
         const expired = e instanceof SocialApiError && e.authExpired;
         // A platform's rate limit clears by itself: it gets a few more, slower tries.
         const limited = isRateLimited(e);
@@ -415,7 +453,10 @@ export async function sweepPublish(
             where: { id: t.accountId },
             data: { lastError: errorText(e), lastErrorAt: new Date() },
           });
-        if (final) result.failed++;
+        if (final) {
+          result.failed++;
+          await pauseAfterFailures(deps, post.organizationId, t.accountId, now);
+        }
       }
     }
     const targets = await deps.prisma.socialPostTarget.findMany({
@@ -453,6 +494,29 @@ export async function sweepPublish(
     });
   }
   return result;
+}
+
+/** Too many failed publications on one account in 24 hours pause it (ADR 0054). */
+async function pauseAfterFailures(
+  deps: SocialDeps,
+  organizationId: string,
+  accountId: string,
+  now: Date,
+): Promise<void> {
+  const settings = await loadProtectionSettings(deps.prisma, organizationId);
+  const failed = await deps.prisma.socialPostTarget.count({
+    where: { accountId, status: 'failed', updatedAt: { gt: new Date(now.getTime() - 86_400_000) } },
+  });
+  if (failed < settings.pauseAfterProblems) return;
+  await deps.prisma.$transaction(async (tx) => {
+    await openHold(tx, {
+      organizationId,
+      scope: 'account',
+      accountId,
+      kind: 'failures',
+      message: holdText('failures', `${String(failed)} failed in the last 24 hours.`),
+    });
+  });
 }
 
 /** Posts that wait for approval and whose approvers have not been told yet, with those people. */

@@ -13,6 +13,7 @@ import { CalendarTab } from './calendar';
 import { useLibraryOptions } from './common';
 import { CreateTab } from './create';
 import { DashboardTab } from './dashboard';
+import { GroupLibraryTab } from './group-library';
 import { GroupsTab } from './groups';
 import { HistoryTab } from './history';
 import { LibraryTab } from './library';
@@ -25,6 +26,7 @@ const TABS = [
   'calendar',
   'recurring',
   'groups',
+  'grouplib',
   'history',
   'accounts',
 ] as const;
@@ -100,6 +102,7 @@ export function SocialManagePage() {
             {tab === 'calendar' ? <CalendarTab options={options.data} /> : null}
             {tab === 'recurring' ? <SchedulesTab options={options.data} /> : null}
             {tab === 'groups' ? <GroupsTab options={options.data} /> : null}
+            {tab === 'grouplib' ? <GroupLibraryTab options={options.data} /> : null}
             {tab === 'history' ? <HistoryTab /> : null}
             {tab === 'accounts' ? <AccountsTab options={options.data} /> : null}
           </>

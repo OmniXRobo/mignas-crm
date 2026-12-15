@@ -14,4 +14,5 @@ export * from './contracts/social.js';
 export * from './contracts/attendance.js';
 export * from './contracts/recurrence.js';
 export * from './contracts/social-library.js';
+export * from './contracts/social-groups.js';
 export * from './contracts/lead-routing.js';

@@ -124,11 +124,13 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 
 ## Social library and lead automation (ADRs 0051, 0052)
 
-| Resource · action                                                      | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
-| ---------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
-| Social library, schedules (`social_post.create`)                       | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
-| Approve schedules (`social_post.approve`)                              | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
-| Destinations, groups, publishing rules (`social_account.manage`)       | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
-| Lead automation · read (`lead_routing.read`)                           | A                       | ✗                    | A                 | A             | D                          | ✗     |
-| Lead automation · rules, teams, settings, keys (`lead_routing.manage`) | A                       | ✗                    | A                 | A             | ✗                          | ✗     |
-| Assign or reassign a lead (`lead_routing.assign`)                      | A                       | ✗                    | ✗                 | A             | D                          | ✗     |
+| Resource · action                                                          | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| -------------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Social library, schedules (`social_post.create`)                           | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Approve schedules (`social_post.approve`)                                  | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Destinations, groups, publishing rules (`social_account.manage`)           | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Group library, protection limits, resume a pause (`social_account.manage`) | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Group recommendations, library read (`social_post.create`)                 | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Lead automation · read (`lead_routing.read`)                               | A                       | ✗                    | A                 | A             | D                          | ✗     |
+| Lead automation · rules, teams, settings, keys (`lead_routing.manage`)     | A                       | ✗                    | A                 | A             | ✗                          | ✗     |
+| Assign or reassign a lead (`lead_routing.assign`)                          | A                       | ✗                    | ✗                 | A             | D                          | ✗     |

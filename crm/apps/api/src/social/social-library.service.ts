@@ -1,16 +1,24 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@flydesk/db';
+import { Prisma } from '@flydesk/db';
 import {
+  existingGroupTimes,
   firstRun,
+  loadProtectionSettings,
   loadPublishingSettings,
+  paceGroups,
   planRun,
+  prepareGroups,
   readOwnPhoto,
   resolveDestinations,
   SocialApiError,
 } from '@flydesk/social';
 import {
   type calendarMoveSchema,
+  type GroupOptions,
+  type GroupRunPreview,
+  groupUrlKey,
+  isGroupKind,
   LIBRARY_IMAGE_MAX_BYTES,
   LIBRARY_MAX_FILES,
   LIBRARY_VIDEO_MAX_BYTES,
@@ -59,6 +67,8 @@ import { sendStoredFile } from '../common/send-file.js';
 import { MediaService } from '../media/media.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hiddenUserIds, MANAGEMENT } from '../users/founder-privacy.js';
+import { SocialDepsService } from './social-deps.service.js';
+import { SocialGroupsService } from './social-groups.service.js';
 
 export interface UploadedLibraryFile {
   buffer: Buffer;
@@ -103,6 +113,8 @@ export class SocialLibraryService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly media: MediaService,
+    private readonly social: SocialDepsService,
+    private readonly groups: SocialGroupsService,
   ) {}
 
   private canCreate(a: StaffActor) {
@@ -167,8 +179,13 @@ export class SocialLibraryService {
         select: { id: true, name: true, platform: true, enabled: true },
         orderBy: { name: 'asc' },
       }),
+      // Facebook and LinkedIn groups live in the group library (ADR 0054), not in this list.
       this.prisma.db.socialDestination.findMany({
-        where: { organizationId: org, deletedAt: null },
+        where: {
+          organizationId: org,
+          deletedAt: null,
+          kind: { notIn: ['facebook_group', 'linkedin_group'] },
+        },
         orderBy: { name: 'asc' },
       }),
       this.prisma.db.socialPublishingGroup.findMany({
@@ -188,6 +205,24 @@ export class SocialLibraryService {
       }),
       loadPublishingSettings(this.prisma.db, org),
     ]);
+    const [protection, groupCounts] = await Promise.all([
+      loadProtectionSettings(this.prisma.db, org),
+      this.prisma.db.socialDestination.groupBy({
+        by: ['kind'],
+        where: {
+          organizationId: org,
+          deletedAt: null,
+          enabled: true,
+          blacklisted: false,
+          kind: { in: ['facebook_group', 'linkedin_group'] },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const groupCount = { facebook_group: 0, linkedin_group: 0 };
+    for (const g of groupCounts)
+      if (g.kind === 'facebook_group' || g.kind === 'linkedin_group')
+        groupCount[g.kind] = g._count._all;
     const uniq = (xs: (string | null)[]) =>
       [...new Set(xs.filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b));
     return {
@@ -204,6 +239,8 @@ export class SocialLibraryService {
       categories: uniq(facets.map((f) => f.category)),
       campaigns: uniq(facets.map((f) => f.campaign)),
       settings,
+      protection,
+      groupCount,
       can: {
         create: this.canCreate(actor),
         approve: this.canApprove(actor),
@@ -263,14 +300,42 @@ export class SocialLibraryService {
     };
   }
 
+  /** A Facebook or LinkedIn group is kept once per business (ADR 0054): its address key. */
+  private async groupKey(
+    actor: StaffActor,
+    body: z.output<typeof manualDestinationInputSchema>,
+    exceptId?: string,
+  ): Promise<string | null> {
+    if (!isGroupKind(body.kind)) return null;
+    const k = groupUrlKey(body.url);
+    if (!k || k.kind !== body.kind)
+      throw Problem.validation([
+        {
+          path: 'url',
+          message: 'Paste the group’s address, e.g. https://www.facebook.com/groups/…',
+        },
+      ]);
+    const dup = await this.prisma.db.socialDestination.findFirst({
+      where: {
+        organizationId: actor.organizationId,
+        urlKey: k.key,
+        deletedAt: null,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+    });
+    if (dup) throw Problem.conflict(`This group is already in the library as "${dup.name}".`);
+    return k.key;
+  }
+
   async createDestination(
     actor: StaffActor,
     body: z.output<typeof manualDestinationInputSchema>,
   ): Promise<ManualDestinationView> {
     this.manager(actor);
+    const urlKey = await this.groupKey(actor, body);
     const row = await this.prisma.db.$transaction(async (tx) => {
       const d = await tx.socialDestination.create({
-        data: { ...body, organizationId: actor.organizationId, createdBy: actor.userId },
+        data: { ...body, urlKey, organizationId: actor.organizationId, createdBy: actor.userId },
       });
       await this.audited(tx, actor, 'social_destination.created', 'social_destination', d.id, {
         kind: d.kind,
@@ -291,8 +356,9 @@ export class SocialLibraryService {
       where: { id, organizationId: actor.organizationId, deletedAt: null },
     });
     if (!before) throw Problem.notFound();
+    const urlKey = await this.groupKey(actor, body, id);
     const row = await this.prisma.db.$transaction(async (tx) => {
-      const d = await tx.socialDestination.update({ where: { id }, data: body });
+      const d = await tx.socialDestination.update({ where: { id }, data: { ...body, urlKey } });
       await this.audited(tx, actor, 'social_destination.updated', 'social_destination', id, {
         before: { name: before.name, url: before.url, enabled: before.enabled },
         after: { name: d.name, url: d.url, enabled: d.enabled },
@@ -309,7 +375,10 @@ export class SocialLibraryService {
     });
     if (!d) throw Problem.notFound();
     await this.prisma.db.$transaction(async (tx) => {
-      await tx.socialDestination.update({ where: { id }, data: { deletedAt: new Date() } });
+      await tx.socialDestination.update({
+        where: { id },
+        data: { deletedAt: new Date(), urlKey: null },
+      });
       await this.audited(tx, actor, 'social_destination.deleted', 'social_destination', id, {
         name: d.name,
       });
@@ -464,6 +533,12 @@ export class SocialLibraryService {
       campaign: c.campaign,
       isTemplate: c.isTemplate,
       status: c.status as SocialContentStatus,
+      targetCountries: c.targetCountries,
+      languages: c.languages,
+      audience: c.audience,
+      products: c.products,
+      objective: c.objective,
+      keywords: c.keywords,
       media: c.media.map((m) => this.fileView(m)),
       publishCount: c.publishCount,
       lastPublishedAt: c.lastPublishedAt?.toISOString() ?? null,
@@ -605,6 +680,12 @@ export class SocialLibraryService {
           departmentId: c.departmentId,
           category: c.category,
           campaign: c.campaign,
+          targetCountries: c.targetCountries,
+          languages: c.languages,
+          audience: c.audience,
+          products: c.products,
+          objective: c.objective,
+          keywords: c.keywords,
           isTemplate: false,
           status: 'draft',
           createdBy: actor.userId,
@@ -809,6 +890,7 @@ export class SocialLibraryService {
         accountIds: s.accountIds,
         destinationIds: s.destinationIds,
         groupIds: s.groupIds,
+        groupOptions: (s.groupOptions as GroupOptions | null) ?? null,
         timeZone: s.timeZone,
         startAt: s.startAt?.toISOString() ?? null,
         recurrence: rule?.success ? rule.data : null,
@@ -869,6 +951,20 @@ export class SocialLibraryService {
       ]);
   }
 
+  /** Choosing groups by AI or eligibility paces them, which needs the business's limits. */
+  private async checkGroupOptions(actor: StaffActor, o: GroupOptions | null | undefined) {
+    if (!o || o.mode === 'manual') return;
+    const p = await loadProtectionSettings(this.prisma.db, actor.organizationId);
+    if (!p.groupLimits)
+      throw Problem.validation([
+        {
+          path: 'groupOptions',
+          message:
+            'Set the group publishing limits (Group library → Limits and protection) before letting the CRM choose groups.',
+        },
+      ]);
+  }
+
   async createSchedule(
     actor: StaffActor,
     body: z.output<typeof socialScheduleInputSchema>,
@@ -886,6 +982,7 @@ export class SocialLibraryService {
     )
       throw Problem.validation([{ path: 'startAt', message: 'Choose a time in the future.' }]);
     await this.checkRule(actor, body.kind === 'recurring' ? body.recurrence : null, body.timeZone);
+    await this.checkGroupOptions(actor, body.groupOptions);
     const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
     const approved = this.canApprove(actor) || !settings.requireApproval;
     const status: ScheduleStatus =
@@ -913,6 +1010,7 @@ export class SocialLibraryService {
           startAt,
           recurrence: body.recurrence ?? undefined,
           captions: body.captions,
+          groupOptions: body.groupOptions ?? undefined,
           nextRunAt: next,
           approvedBy: approved && status === 'active' ? actor.userId : null,
           approvedAt: approved && status === 'active' ? now : null,
@@ -959,6 +1057,7 @@ export class SocialLibraryService {
           : null;
     if (fields.recurrence !== undefined || fields.timeZone)
       await this.checkRule(actor, s.kind === 'recurring' ? recurrence : null, timeZone);
+    if (fields.groupOptions) await this.checkGroupOptions(actor, fields.groupOptions);
     const startAt =
       fields.startAt !== undefined ? (fields.startAt ? new Date(fields.startAt) : null) : s.startAt;
     let status = s.status as ScheduleStatus;
@@ -1002,6 +1101,9 @@ export class SocialLibraryService {
           ...(fields.accountIds ? { accountIds: fields.accountIds } : {}),
           ...(fields.destinationIds ? { destinationIds: fields.destinationIds } : {}),
           ...(fields.groupIds ? { groupIds: fields.groupIds } : {}),
+          ...(fields.groupOptions !== undefined
+            ? { groupOptions: fields.groupOptions ?? Prisma.DbNull }
+            : {}),
           ...(fields.timeZone ? { timeZone: fields.timeZone } : {}),
           ...(fields.startAt !== undefined ? { startAt } : {}),
           ...(fields.recurrence !== undefined
@@ -1310,6 +1412,9 @@ export class SocialLibraryService {
       media: (t.post.content?.media ?? []).map((m) => this.fileView(m)),
       dueAt: t.dueAt.toISOString(),
       status: t.status as ManualTaskStatus,
+      score: t.score,
+      refCode: t.refCode,
+      problem: t.problem,
       doneBy: t.doneBy ? (names.get(t.doneBy) ?? null) : null,
       doneAt: t.doneAt?.toISOString() ?? null,
       postedUrl: t.postedUrl,
@@ -1327,6 +1432,12 @@ export class SocialLibraryService {
       where: { id, organizationId: actor.organizationId },
     });
     if (!t) throw Problem.notFound();
+    if (t.status === 'held' && body.status === 'pending')
+      throw Problem.conflict('Publishing there is paused: an administrator must resume it first.');
+    if (body.status === 'rejected' && !isGroupKind(t.kind))
+      throw Problem.validation([
+        { path: 'status', message: 'Only group posts can be rejected by moderators.' },
+      ]);
     const done = body.status !== 'pending';
     await this.prisma.db.$transaction(async (tx) => {
       await tx.socialManualTask.update({
@@ -1335,10 +1446,14 @@ export class SocialLibraryService {
           status: body.status,
           postedUrl: body.postedUrl,
           note: body.note,
+          problem: body.problem ?? t.problem,
           doneBy: done ? actor.userId : null,
           doneAt: done ? new Date() : null,
         },
       });
+      // A post is only reported published once a person confirms it (ADR 0054); rejections and
+      // warnings pause publishing there.
+      await this.groups.afterTaskReport(tx, actor, t, body.status, body.problem);
       if (body.status === 'done') {
         const post = await tx.socialPost.findUnique({
           where: { id: t.postId },
@@ -1353,6 +1468,7 @@ export class SocialLibraryService {
       await this.audited(tx, actor, `social_manual_task.${body.status}`, 'social_manual_task', id, {
         destination: t.destinationName,
         postedUrl: body.postedUrl,
+        problem: body.problem,
       });
     });
   }
@@ -1480,6 +1596,7 @@ export class SocialLibraryService {
   ): Promise<{
     automatic: { accountId: string; platform: string }[];
     manual: { name: string; reason: string }[];
+    groups: GroupRunPreview;
   }> {
     this.reader(actor);
     const content = await this.content(actor, body.contentId);
@@ -1489,9 +1606,54 @@ export class SocialLibraryService {
       content,
       { skipCuts: true },
     );
+    const first =
+      firstRun(
+        {
+          kind: body.kind,
+          startAt: body.startAt ? new Date(body.startAt) : null,
+          timeZone: body.timeZone,
+          recurrence: body.recurrence,
+        },
+        new Date(),
+      ) ?? new Date();
+    // The first run's groups, checked and paced exactly as the worker will (ADR 0054).
+    const prepared = await prepareGroups(
+      this.social.deps,
+      { organizationId: actor.organizationId, groupOptions: body.groupOptions },
+      content,
+      plan.groups,
+      first,
+      { allowAiCalls: false },
+    );
+    const existing = prepared?.limits
+      ? await existingGroupTimes(this.prisma.db, actor.organizationId, first)
+      : new Map<string, number[]>();
+    const paced = prepared
+      ? paceGroups(prepared.keep, first, prepared.limits, prepared.options, existing)
+      : { planned: [], dropped: [] };
+    const groupReason =
+      'Facebook and LinkedIn offer no official API to post in groups, so it is posted by hand.';
     return {
       automatic: plan.targets.map((t) => ({ accountId: t.accountId, platform: t.platform })),
-      manual: plan.manual.map((m) => ({ name: m.name, reason: m.reason })),
+      manual: [
+        ...plan.manual.map((m) => ({ name: m.name, reason: m.reason })),
+        ...paced.planned.map((p) => ({ name: p.group.name, reason: groupReason })),
+      ],
+      groups: {
+        configured: Boolean(prepared?.limits),
+        planned: paced.planned.map((p) => ({
+          destinationId: p.group.destinationId,
+          name: p.group.name,
+          kind: p.group.kind,
+          dueAt: p.at.toISOString(),
+          score: p.group.score,
+        })),
+        dropped: [...paced.dropped, ...(prepared?.dropped ?? [])].map((d) => ({
+          destinationId: d.group.destinationId,
+          name: d.group.name,
+          reason: d.reason,
+        })),
+      },
     };
   }
 }
