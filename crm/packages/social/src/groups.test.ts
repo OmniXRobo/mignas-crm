@@ -11,7 +11,7 @@ import {
   trackedLink,
   weightedScore,
 } from './groups.js';
-import { holdKindForError, selectForRun, type RankedGroup } from './group-engine.js';
+import { holdKindForError, paceScope, selectForRun, type RankedGroup } from './group-engine.js';
 import { SocialApiError } from './http.js';
 
 const MIN = 60_000;
@@ -168,6 +168,37 @@ describe('pacing', () => {
     const r = distribute(items(3), T0, { ...limits, maxPer24h: 1, maxPerBatch: 1 }, new Map(), 1);
     expect(r.planned).toHaveLength(1);
     expect(r.dropped).toHaveLength(2);
+  });
+
+  it('counts each posting account separately and lets an item carry its own 24-hour maximum (ADR 0058)', () => {
+    const page = paceScope('facebook_group', 'page-1');
+    const profile = paceScope('facebook_group', 'profile-1');
+    expect(page).not.toBe(profile);
+    expect(paceScope('facebook_group', null)).toBe('facebook_group:-');
+    const existing = new Map([[page, [T0, T0 + 10 * MIN]]]);
+    // The Page's batch is full; the profile posts at once.
+    const r = distribute(
+      [
+        { id: 'p', scope: page },
+        { id: 'q', scope: profile },
+      ],
+      T0,
+      limits,
+      existing,
+    );
+    expect(r.planned.find((x) => x.id === 'q')?.at).toBe(T0);
+    expect(r.planned.find((x) => x.id === 'p')?.at).toBe(T0 + 70 * MIN);
+    // One post per 24 hours for this item's scope, whatever the shared maximum says.
+    const one = distribute(
+      [
+        { id: 'a', scope: profile, max24h: 1 },
+        { id: 'b', scope: profile, max24h: 1 },
+      ],
+      T0,
+      limits,
+      new Map(),
+    );
+    expect((one.planned[1]?.at ?? 0) - (one.planned[0]?.at ?? 0)).toBeGreaterThanOrEqual(DAY);
   });
 
   it('refuses limits where a batch pause is shorter than the gap between posts', () => {
