@@ -1,5 +1,12 @@
 import { call, SocialApiError } from '../http.js';
 import type { ThreadRow } from '../types.js';
+import {
+  problemText,
+  readAll,
+  readConversations,
+  readInstagramComments,
+  readPageComments,
+} from './meta-read.js';
 import type { AdapterContext, PublishInput, PublishResult, SocialAdapter } from './types.js';
 
 /**
@@ -40,8 +47,24 @@ async function sendDm(ctx: AdapterContext, pageId: string, recipient: string, te
   return { externalId: r.data.message_id };
 }
 
+/** Minutes between reads of Facebook and Instagram; webhooks bring messages sooner. */
+const META_POLL_MIN = 10;
+
 export const facebook: SocialAdapter = {
   dmBlocked,
+
+  pollEveryMin: META_POLL_MIN,
+
+  /** Latest Messenger conversations and Page comments (meta-read.ts). */
+  async poll(ctx) {
+    const page = ctx.account.externalId;
+    const r = await readAll([
+      () => readConversations(ctx, page, 'messenger', page),
+      () => readPageComments(ctx, page),
+    ]);
+    if (r.error && !r.events.length) throw r.error;
+    return { events: r.events, state: {}, problem: problemText(r.error) };
+  },
 
   replyDm(ctx, thread, text) {
     return sendDm(ctx, ctx.account.externalId, thread.externalId, text);
@@ -112,6 +135,20 @@ const VIDEO_CONTAINER_WAIT_MS = 5000;
 
 export const instagram: SocialAdapter = {
   dmBlocked,
+
+  pollEveryMin: META_POLL_MIN,
+
+  /** Latest Instagram DMs (through the linked Page) and comments (meta-read.ts). */
+  async poll(ctx) {
+    const ig = ctx.account.externalId;
+    const page = ctx.parent?.externalId;
+    const r = await readAll([
+      ...(page ? [() => readConversations(ctx, page, 'instagram', ig)] : []),
+      () => readInstagramComments(ctx, ig),
+    ]);
+    if (r.error && !r.events.length) throw r.error;
+    return { events: r.events, state: {}, problem: problemText(r.error) };
+  },
 
   replyDm(ctx, thread, text) {
     if (!ctx.parent) throw new SocialApiError('This Instagram account has lost its Facebook Page.');

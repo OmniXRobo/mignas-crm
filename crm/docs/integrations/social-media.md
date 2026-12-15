@@ -9,8 +9,8 @@ returned to the browser.
 
 | Platform  | Comments in the inbox | Private messages           | Auto-publishing photo posts        | How it connects                          |
 | --------- | --------------------- | -------------------------- | ---------------------------------- | ---------------------------------------- |
-| Facebook  | Yes (webhook `feed`)  | Yes, 24 hours after theirs | Yes                                | Page access token (same Meta app as WA)  |
-| Instagram | Yes (webhook)         | Yes, 24 hours after theirs | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
+| Facebook  | Yes (webhook + poll)  | Yes, 24 hours after theirs | Yes                                | Page access token (same Meta app as WA)  |
+| Instagram | Yes (webhook + poll)  | Yes, 24 hours after theirs | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
 | X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE   |
 | LinkedIn  | On our own posts      | No API for Page messages   | Yes                                | Business's own app, Community Mgmt API   |
 | YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client       |
@@ -31,6 +31,16 @@ content publishing.
   that uses the Page token. Then `POST /{page-id}/subscribed_apps` with
   `subscribed_fields=messages,message_echoes,feed` (plus `leadgen` when the Page is a lead-forms Page,
   ADR 0041, so that subscription is not lost).
+- **Reading without webhooks (ADR 0059):** every 10 minutes the worker also reads the latest
+  messages and comments, so the inbox fills when Meta's webhooks do not arrive (app not subscribed
+  to the Page, app still in development mode, app-level webhook fields not set, or messages sent
+  before the Page was connected). Messenger: `GET /{page-id}/conversations?platform=messenger&fields=participants,updated_time,messages.limit(20){id,message,created_time,from{id,name},attachments{mime_type,file_url,image_data}}&limit=25`.
+  Instagram DMs: the same on the linked Page with `platform=instagram` and `from{id,username,name}`.
+  Page comments: `GET /{page-id}/posts?fields=id,message,permalink_url,comments.order(reverse_chronological).limit(25){id,message,created_time,from,attachment,comments.limit(25){…}}&limit=10`.
+  Instagram comments: `GET /{ig-user-id}/media?fields=id,caption,permalink,comments.limit(25){id,text,timestamp,username,from,replies{…}}&limit=10`.
+  Threads use the same ids as webhooks (the person's PSID/IGSID, the top comment id) and messages
+  are kept once by their Meta id, so polls and webhooks never double up. One part failing (say
+  `instagram_manage_messages` missing) keeps the rest and shows the reason on the account.
 - **Connecting with any token (ADR 0056, checked 2026-12-15 against Meta's "Long-Lived Access
   Tokens"):** `POST /social/setup/meta/pages` lists the Pages a pasted token can connect. A Page
   token is used as it is. For a User or System User token the CRM calls

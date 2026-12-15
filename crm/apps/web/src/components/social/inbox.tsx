@@ -53,8 +53,9 @@ export function SocialInboxPage() {
       <p className="-mt-3 text-sm text-muted">{t('inboxHelp')}</p>
       <div className="grid min-h-[60dvh] gap-4 md:grid-cols-[minmax(260px,360px)_1fr]">
         <Card className={cn('flex flex-col gap-3 p-3', open ? 'hidden md:flex' : 'flex')}>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Select
+              className="col-span-2"
               aria-label={t('filterView')}
               value={view}
               onChange={(e) => {

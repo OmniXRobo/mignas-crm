@@ -80,7 +80,8 @@ export class LeadsService {
 
   /**
    * Connects a Page: checks the token reads the Page (`GET /{page_id}`), then subscribes the app
-   * to its `leadgen` field (`POST /{page_id}/subscribed_apps?subscribed_fields=leadgen`).
+   * to its `leadgen` field (`POST /{page_id}/subscribed_apps?subscribed_fields=leadgen`), plus
+   * the social inbox's fields when the Page is connected there too.
    */
   async connectPage(
     actor: StaffActor,
@@ -96,9 +97,20 @@ export class LeadsService {
       throw Problem.validation([
         { path: 'accessToken', message: `Meta said: ${page.error.message}` },
       ]);
+    // The list replaces the Page's fields for our app, so a Page that is also in the social
+    // inbox keeps its messages and comments (otherwise connecting lead forms silences the inbox).
+    const social = await this.prisma.db.socialAccount.count({
+      where: {
+        organizationId: actor.organizationId,
+        platform: 'facebook',
+        externalId: input.pageId,
+        enabled: true,
+      },
+    });
+    const fields = [...(social ? ['messages', 'message_echoes', 'feed'] : []), 'leadgen'];
     const sub = await this.graph.call<{ success?: boolean | string }>(
       'POST',
-      `${input.pageId}/subscribed_apps?subscribed_fields=leadgen`,
+      `${input.pageId}/subscribed_apps?subscribed_fields=${fields.join(',')}`,
       input.accessToken,
     );
     if (!sub.ok)
