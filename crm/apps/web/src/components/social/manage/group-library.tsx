@@ -3,6 +3,7 @@
 import {
   extractGroupLinks,
   GROUP_ACTIVITY,
+  groupNameKey,
   groupUrlKey,
   GROUP_IDENTITY_KINDS,
   GROUP_KINDS,
@@ -1407,27 +1408,29 @@ function ImportDialog({
       setFileError(t('file.tooBig'));
       return;
     }
-    void Promise.all(list.map(async (f) => ({ f, r: extractGroupLinks(await f.text()) }))).then(
-      (read) => {
-        setFiles((prev) => [
-          ...prev,
-          ...read.map(({ f, r }) => ({ name: f.name, found: r.found.length })),
-        ]);
-        appendLines(
-          read.flatMap(({ r }) => r.found.map((g) => (g.name ? `${g.url}, ${g.name}` : g.url))),
-        );
-        const foundNames = new Set(
-          read.flatMap(({ r }) => r.found.flatMap((g) => (g.name ? [g.name.toLowerCase()] : []))),
-        );
-        setWithout((prev) =>
-          [...new Set([...prev, ...read.flatMap(({ r }) => r.withoutAddress)])].filter(
-            (n) => !foundNames.has(n.toLowerCase()),
-          ),
-        );
-        if (read.every(({ r }) => !r.found.length && !r.withoutAddress.length))
-          setFileError(t('file.noneFound'));
-      },
-    );
+    void Promise.all(
+      list.map(async (f) => ({ f, r: extractGroupLinks(await f.text(), { fileName: f.name }) })),
+    ).then((read) => {
+      setFiles((prev) => [
+        ...prev,
+        ...read.map(({ f, r }) => ({ name: f.name, found: r.found.length })),
+      ]);
+      appendLines(
+        read.flatMap(({ r }) => r.found.map((g) => (g.name ? `${g.url}, ${g.name}` : g.url))),
+      );
+      const foundNames = new Set(
+        read.flatMap(({ r }) => r.found.flatMap((g) => (g.name ? [groupNameKey(g.name)] : []))),
+      );
+      setWithout((prev) => {
+        const byKey = new Map<string, string>();
+        for (const n of [...prev, ...read.flatMap(({ r }) => r.withoutAddress)])
+          if (!foundNames.has(groupNameKey(n)) && !byKey.has(groupNameKey(n)))
+            byKey.set(groupNameKey(n), n);
+        return [...byKey.values()];
+      });
+      if (read.every(({ r }) => !r.found.length && !r.withoutAddress.length))
+        setFileError(t('file.noneFound'));
+    });
   };
   const addLink = (name: string) => {
     const k = groupUrlKey(links[name] ?? '');

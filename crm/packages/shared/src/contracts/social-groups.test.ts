@@ -51,67 +51,122 @@ describe('extractGroupLinks (ADR 0058)', () => {
 });
 
 describe('Facebook "Download your information" groups files (ADR 0058)', () => {
+  // Shapes copied from a real export (2026-12-15); the names are made up.
   // UTF-8 written as one \u00XX escape per byte, as Facebook's JSON export does.
   const fbText = (v: string) => String.fromCharCode(...new TextEncoder().encode(v));
+  const groupEntry = (name: string) => ({
+    dict: [{ dict: [{ label: 'Name', value: name }], title: '' }],
+    title: 'Group',
+  });
 
-  it('reads group_membership_activity.json in the older data/title shape', () => {
+  it('reads group_membership_activity.json and leaves out groups the account left', () => {
     const r = extractGroupLinks(
       JSON.stringify({
         groups_joined_v2: [
           {
             timestamp: 1,
-            title: 'You joined Scrap Metal UAE.',
             data: [{ name: 'Scrap Metal UAE' }],
+            title: 'You became a member of Scrap Metal UAE.',
           },
-          { timestamp: 2, title: 'You became a member of Diesel Traders GCC.' },
-          { timestamp: 3, title: 'You joined a group.' },
-        ],
-      }),
-    );
-    expect(r.found).toEqual([]);
-    expect(r.withoutAddress).toEqual(['Scrap Metal UAE', 'Diesel Traders GCC']);
-  });
-
-  it('reads your_groups.json, fixes Arabic text and keeps links from label_values', () => {
-    const r = extractGroupLinks(
-      JSON.stringify({
-        groups_admined_v2: [{ name: fbText('عقارات دبي'), timestamp: 1 }],
-        groups: [
           {
             timestamp: 2,
-            label_values: [
-              { label: 'Name', value: 'Factories for Sale UAE' },
-              { label: 'URL', href: 'https://www.facebook.com/groups/123456789/' },
-            ],
+            data: [{ name: 'Diesel Traders GCC' }],
+            title: 'Diesel Traders GCC has approved your request to participate.',
           },
-          { timestamp: 3, label_values: [{ label: 'Group name', value: 'LPG Network' }] },
+          { timestamp: 3, data: [{ name: fbText('عقارات دبي') }], title: 'x' },
+          {
+            timestamp: 4,
+            data: [{ name: 'Old Jobs Group' }],
+            title: 'You became a member of Old Jobs Group.',
+          },
+          { timestamp: 5, title: 'You stopped being a member of Old Jobs Group.' },
+        ],
+      }),
+      { fileName: 'group_membership_activity.json' },
+    );
+    expect(r.found).toEqual([]);
+    expect(r.withoutAddress).toEqual(['Scrap Metal UAE', 'Diesel Traders GCC', 'عقارات دبي']);
+  });
+
+  it("reads the profile's own group from your_groups.json, not its description", () => {
+    const r = extractGroupLinks(
+      JSON.stringify({
+        timestamp: 1,
+        media: [],
+        label_values: [
+          { label: 'Name', value: 'UAE Tours Club' },
+          { label: 'Description', value: 'Tours https://www.facebook.com/groups/othergroup' },
+        ],
+      }),
+      { fileName: 'your_groups.json' },
+    );
+    expect(r).toEqual({ found: [], withoutAddress: ['UAE Tours Club'] });
+  });
+
+  it('pairs post links with the Group entry beside them (pending posts, admin actions)', () => {
+    const pending = [
+      {
+        timestamp: 1,
+        label_values: [
+          { label: 'Message', value: 'See https://www.facebook.com/groups/quoted/ too' },
+          {
+            label: 'URL',
+            value: 'https://www.facebook.com/groups/261763574395000/permalink/2323296331575037/',
+            href: 'https://www.facebook.com/groups/261763574395000/permalink/2323296331575037/',
+          },
+          groupEntry('Business for sale Dubai'),
+        ],
+      },
+    ];
+    const admin = {
+      timestamp: 2,
+      label_values: [
+        {
+          dict: [
+            {
+              dict: [
+                { label: 'URL', href: 'https://www.facebook.com/groups/psaoil/permalink/408/' },
+                groupEntry('Global Fuel Traders'),
+                {
+                  dict: [{ dict: [{ label: 'Name', value: 'The page itself' }] }],
+                  title: 'Author',
+                },
+              ],
+              title: '',
+            },
+          ],
+          title: 'Content',
+        },
+      ],
+    };
+    expect(extractGroupLinks(JSON.stringify(pending)).found).toEqual([
+      { url: 'https://www.facebook.com/groups/261763574395000', name: 'Business for sale Dubai' },
+    ]);
+    expect(extractGroupLinks(JSON.stringify(admin))).toEqual({
+      found: [{ url: 'https://www.facebook.com/groups/psaoil', name: 'Global Fuel Traders' }],
+      withoutAddress: [],
+    });
+  });
+
+  it('names groups from posts_in_groups.json titles and ignores invitations received', () => {
+    const posts = extractGroupLinks(
+      JSON.stringify({
+        group_posts_v2: [
+          {
+            timestamp: 1,
+            data: [{ post: 'For sale' }],
+            title: 'Acme LLC posted in Restaurants for Sale Dubai.',
+          },
+          { timestamp: 2, data: [], title: 'Acme LLC created the group UAE Tours Club.' },
         ],
       }),
     );
-    expect(r.found).toEqual([
-      { url: 'https://www.facebook.com/groups/123456789', name: 'Factories for Sale UAE' },
-    ]);
-    expect(r.withoutAddress).toEqual(['عقارات دبي', 'LPG Network']);
-  });
-
-  it('takes the group from links to posts in posts_in_groups.json, not attachment names', () => {
-    const r = extractGroupLinks(
-      JSON.stringify([
-        {
-          title: 'You posted in Restaurants for Sale Dubai.',
-          attachments: [{ data: [{ external_context: { name: 'A shared article' } }] }],
-          data: [{ post: 'For sale' }],
-          url: 'https://www.facebook.com/groups/restaurantsdubai/posts/9988776655/',
-        },
-      ]).replace('"url"', '"group_post_url"'),
+    expect(posts.withoutAddress).toEqual(['Restaurants for Sale Dubai', 'UAE Tours Club']);
+    const invites = extractGroupLinks(
+      JSON.stringify([{ timestamp: 1, label_values: [groupEntry('Not Joined Group')] }]),
+      { fileName: "group_invites_you've_received.json" },
     );
-    expect(r.found).toEqual([
-      {
-        url: 'https://www.facebook.com/groups/restaurantsdubai',
-        name: 'Restaurants for Sale Dubai',
-      },
-    ]);
-    expect(r.withoutAddress).toEqual([]);
+    expect(invites.withoutAddress).toEqual([]);
   });
 });
 
