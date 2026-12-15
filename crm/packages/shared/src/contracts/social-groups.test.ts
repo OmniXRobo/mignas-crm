@@ -50,6 +50,71 @@ describe('extractGroupLinks (ADR 0058)', () => {
   });
 });
 
+describe('Facebook "Download your information" groups files (ADR 0058)', () => {
+  // UTF-8 written as one \u00XX escape per byte, as Facebook's JSON export does.
+  const fbText = (v: string) => String.fromCharCode(...new TextEncoder().encode(v));
+
+  it('reads group_membership_activity.json in the older data/title shape', () => {
+    const r = extractGroupLinks(
+      JSON.stringify({
+        groups_joined_v2: [
+          {
+            timestamp: 1,
+            title: 'You joined Scrap Metal UAE.',
+            data: [{ name: 'Scrap Metal UAE' }],
+          },
+          { timestamp: 2, title: 'You became a member of Diesel Traders GCC.' },
+          { timestamp: 3, title: 'You joined a group.' },
+        ],
+      }),
+    );
+    expect(r.found).toEqual([]);
+    expect(r.withoutAddress).toEqual(['Scrap Metal UAE', 'Diesel Traders GCC']);
+  });
+
+  it('reads your_groups.json, fixes Arabic text and keeps links from label_values', () => {
+    const r = extractGroupLinks(
+      JSON.stringify({
+        groups_admined_v2: [{ name: fbText('عقارات دبي'), timestamp: 1 }],
+        groups: [
+          {
+            timestamp: 2,
+            label_values: [
+              { label: 'Name', value: 'Factories for Sale UAE' },
+              { label: 'URL', href: 'https://www.facebook.com/groups/123456789/' },
+            ],
+          },
+          { timestamp: 3, label_values: [{ label: 'Group name', value: 'LPG Network' }] },
+        ],
+      }),
+    );
+    expect(r.found).toEqual([
+      { url: 'https://www.facebook.com/groups/123456789', name: 'Factories for Sale UAE' },
+    ]);
+    expect(r.withoutAddress).toEqual(['عقارات دبي', 'LPG Network']);
+  });
+
+  it('takes the group from links to posts in posts_in_groups.json, not attachment names', () => {
+    const r = extractGroupLinks(
+      JSON.stringify([
+        {
+          title: 'You posted in Restaurants for Sale Dubai.',
+          attachments: [{ data: [{ external_context: { name: 'A shared article' } }] }],
+          data: [{ post: 'For sale' }],
+          url: 'https://www.facebook.com/groups/restaurantsdubai/posts/9988776655/',
+        },
+      ]).replace('"url"', '"group_post_url"'),
+    );
+    expect(r.found).toEqual([
+      {
+        url: 'https://www.facebook.com/groups/restaurantsdubai',
+        name: 'Restaurants for Sale Dubai',
+      },
+    ]);
+    expect(r.withoutAddress).toEqual([]);
+  });
+});
+
 describe('protection settings', () => {
   it('enforces the daily limit by default and keeps LinkedIn optional', () => {
     const s = socialProtectionSettingsSchema.parse({});
