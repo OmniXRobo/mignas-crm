@@ -13,7 +13,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { Page } from '../staff-shell';
@@ -51,8 +51,14 @@ export function SocialInboxPage() {
   return (
     <Page title={t('inboxTitle')} permission="social_inbox.read">
       <p className="-mt-3 text-sm text-muted">{t('inboxHelp')}</p>
-      <div className="grid min-h-[60dvh] gap-4 md:grid-cols-[minmax(260px,360px)_1fr]">
-        <Card className={cn('flex flex-col gap-3 p-3', open ? 'hidden md:flex' : 'flex')}>
+      {/* A fixed height, so the chat list and the conversation each scroll on their own. */}
+      <div className="grid h-[calc(100dvh-13rem)] min-h-[26rem] gap-4 md:grid-cols-[minmax(260px,360px)_1fr]">
+        <Card
+          className={cn(
+            'flex min-h-0 flex-col gap-3 overflow-hidden p-3',
+            open ? 'hidden md:flex' : 'flex',
+          )}
+        >
           <div className="grid grid-cols-2 gap-2">
             <Select
               className="col-span-2"
@@ -95,7 +101,7 @@ export function SocialInboxPage() {
           ) : list.data.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted">{t('noThreads')}</p>
           ) : (
-            <ul className="-mx-3 flex flex-col divide-y divide-line">
+            <ul className="-mx-3 -mb-3 flex min-h-0 flex-1 flex-col divide-y divide-line overflow-y-auto">
               {list.data.map((th) => (
                 <ThreadRow
                   key={th.id}
@@ -109,7 +115,12 @@ export function SocialInboxPage() {
             </ul>
           )}
         </Card>
-        <Card className={cn('flex flex-col p-0', open ? 'flex' : 'hidden md:flex')}>
+        <Card
+          className={cn(
+            'flex min-h-0 flex-col overflow-hidden p-0',
+            open ? 'flex' : 'hidden md:flex',
+          )}
+        >
           {open ? (
             <Conversation
               id={open}
@@ -194,6 +205,7 @@ function Conversation({ id, onBack }: { id: string; onBack: () => void }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const scroller = useRef<HTMLOListElement>(null);
   const detail = useQuery({
     queryKey: ['social', 'thread', id],
     queryFn: () => api<SocialThreadDetail>(`/social/threads/${id}`),
@@ -217,12 +229,19 @@ function Conversation({ id, onBack }: { id: string; onBack: () => void }) {
     },
   });
 
+  // Open at the newest message, and follow new ones, so the reply box sits right under it.
+  const count = detail.data?.messages.length ?? 0;
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [id, count]);
+
   if (detail.isPending) return <Spinner label={t('loading')} />;
   if (detail.error) return <ProblemNote error={detail.error} />;
   const { thread, messages, replyBlocked, can } = detail.data;
 
   return (
-    <div className="flex h-full min-h-[60dvh] flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b border-line p-3">
         <Button
           variant="ghost"
@@ -301,7 +320,11 @@ function Conversation({ id, onBack }: { id: string; onBack: () => void }) {
           {t('onPost')}: {thread.postPreview}
         </p>
       ) : null}
-      <ol className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" aria-live="polite">
+      <ol
+        ref={scroller}
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
+        aria-live="polite"
+      >
         {messages.map((m) => (
           <li
             key={m.id}
