@@ -51,6 +51,25 @@ rotation or unofficial API is used.
   confirms. Meta error codes mapped: 368 (spam), 4, 17, 32, 613, 80001 and HTTP 429 (rate limit),
   10 and 200–299 (permission).
 
+## Group sources and posting accounts (ADR 0058)
+
+Checked again on 2026-12-15: neither Facebook nor LinkedIn has an official API that lists the
+groups a Page or a person has joined. Each source card in Social → Manage → Group library →
+Sources says so instead of showing a Fetch button that cannot work.
+
+| Source                  | Fetch by API | Own data export                     | CSV / text file | Pasted addresses | One at a time |
+| ----------------------- | ------------ | ----------------------------------- | --------------- | ---------------- | ------------- |
+| Facebook Page groups    | No           | Facebook: Download your information | Yes             | Yes              | Yes           |
+| Facebook profile groups | No           | Facebook: Download your information | Yes             | Yes              | Yes           |
+| LinkedIn profile groups | No           | LinkedIn: Get a copy of your data   | Yes             | Yes              | Yes           |
+
+- Files are read in the browser; only group addresses actually in the file are imported. Group
+  names that come without an address are listed for a person to add, never guessed.
+- A posting account stores no password, cookie or sign-in. It records who joined a group, so the
+  24-hour limit counts per account; Facebook and LinkedIn have separate numbers set by the
+  business. "Enforce Daily Group Posting Limit" (on by default) only switches the 24-hour maximum;
+  pauses, group rules and the other limits always apply.
+
 ## Limits the CRM applies
 
 - Photos: JPEG, PNG or WebP up to 15 MB (stored as JPEG); videos: MP4 up to 200 MB; 10 files.

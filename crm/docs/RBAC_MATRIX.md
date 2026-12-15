@@ -131,6 +131,8 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | Destinations, groups, publishing rules (`social_account.manage`)           | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
 | Group library, protection limits, resume a pause (`social_account.manage`) | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
 | Group recommendations, library read (`social_post.create`)                 | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Posting accounts, imports, daily limit switch (`social_account.manage`)    | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
+| Reschedule a waiting task (`social_post.create`)                           | A                       | A                    | A                 | ✗             | ✗                          | ✗     |
 | Lead automation · read (`lead_routing.read`)                               | A                       | ✗                    | A                 | A             | D                          | ✗     |
 | Lead automation · rules, teams, settings, keys (`lead_routing.manage`)     | A                       | ✗                    | A                 | A             | ✗                          | ✗     |
 | Assign or reassign a lead (`lead_routing.assign`)                          | A                       | ✗                    | ✗                 | A             | D                          | ✗     |
