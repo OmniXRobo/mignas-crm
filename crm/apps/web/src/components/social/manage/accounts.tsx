@@ -104,7 +104,7 @@ function TasksCard() {
   );
 }
 
-function TaskItem({ task }: { task: ManualTaskView }) {
+export function TaskItem({ task }: { task: ManualTaskView }) {
   const t = useTranslations('socialManage');
   const d = useDates();
   const qc = useQueryClient();
@@ -126,7 +126,7 @@ function TaskItem({ task }: { task: ManualTaskView }) {
     },
   });
   const update = useMutation({
-    mutationFn: (status: 'done' | 'skipped' | 'pending' | 'rejected') =>
+    mutationFn: (status: 'done' | 'moderation' | 'skipped' | 'pending' | 'rejected') =>
       api(`/social/library/tasks/${task.id}`, {
         method: 'PATCH',
         body: {
@@ -261,7 +261,7 @@ function TaskItem({ task }: { task: ManualTaskView }) {
           </div>
         )
       ) : null}
-      {task.status === 'pending' ? (
+      {task.status === 'pending' || task.status === 'moderation' ? (
         <div className="flex flex-wrap items-end gap-2">
           <Field label={t('postedUrl')} error={fieldError(update.error, 'postedUrl')}>
             {(p) => (
@@ -296,8 +296,18 @@ function TaskItem({ task }: { task: ManualTaskView }) {
           >
             {t('skip')}
           </Button>
-          {group ? (
+          {group && task.status === 'pending' ? (
             <>
+              <Button
+                size="sm"
+                variant="secondary"
+                busy={update.isPending}
+                onClick={() => {
+                  update.mutate('moderation');
+                }}
+              >
+                {t('markModeration')}
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -344,7 +354,7 @@ function TaskItem({ task }: { task: ManualTaskView }) {
   );
 }
 
-function DestinationsCard({ options }: { options: SocialLibraryOptions }) {
+export function DestinationsCard({ options }: { options: SocialLibraryOptions }) {
   const t = useTranslations('socialManage');
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ManualDestinationView | 'new' | null>(null);

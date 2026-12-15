@@ -69,6 +69,25 @@ interface FileRow {
   kind: string;
   storageKey: string;
   cuts: unknown;
+  /** Platforms this file is for; empty or missing: every platform (ADR 0061). */
+  platforms?: string[];
+}
+
+/**
+ * The file of this kind a platform gets (ADR 0061): one chosen for that platform first, otherwise
+ * the first one meant for every platform. Files chosen for other platforms only are never used.
+ */
+export function fileForPlatform<T extends FileRow>(
+  media: T[],
+  kind: 'image' | 'video',
+  platform: string,
+): T | null {
+  const ofKind = media.filter((m) => m.kind === kind);
+  return (
+    ofKind.find((m) => m.platforms?.includes(platform)) ??
+    ofKind.find((m) => !m.platforms?.length) ??
+    null
+  );
 }
 
 /**
@@ -127,6 +146,8 @@ export async function complianceBlock(
     contentId: string;
     slot: Date;
     settings: SocialPublishingSettings;
+    /** The run's schedule: its own earlier runs are wanted repeats, not duplicates (ADR 0061). */
+    scheduleId?: string | null;
   },
 ): Promise<string | null> {
   const { accountId, contentId, slot, settings } = input;
@@ -167,6 +188,9 @@ export async function complianceBlock(
         status: live,
         post: {
           contentId,
+          ...(input.scheduleId
+            ? { OR: [{ scheduleId: null }, { scheduleId: { not: input.scheduleId } }] }
+            : {}),
           scheduledFor: {
             gt: new Date(slot.getTime() - window),
             lt: new Date(slot.getTime() + window),
@@ -238,7 +262,7 @@ export interface PreparedGroups {
  */
 export async function prepareGroups(
   deps: Pick<SocialDeps, 'prisma' | 'store' | 'keyring' | 'fetch'>,
-  schedule: { organizationId: string; groupOptions?: unknown },
+  schedule: { id?: string; organizationId: string; groupOptions?: unknown },
   content: ContentRow,
   groups: GroupRow[],
   at: Date,
@@ -255,6 +279,7 @@ export async function prepareGroups(
     settings,
     at,
     allowAiCalls: opts.allowAiCalls,
+    scheduleId: schedule.id ?? null,
   });
   const { keep, dropped } = selectForRun(ranked.groups, options, ranked.minScore);
   return {
@@ -327,10 +352,11 @@ export async function planRun(
       : []
     ).map((p) => [p.id, Boolean(p.enabled && p.credentialsEnc)]),
   );
-  const video = content.media.find((m) => m.kind === 'video') ?? null;
-  const photo = content.media.find((m) => m.kind === 'image') ?? null;
-  const autoPlatforms: SocialPlatform[] = [];
+  /** Photos to cut, with the platforms each is cut for. */
+  const photoFor = new Map<string, { file: FileRow; platforms: Set<SocialPlatform> }>();
   for (const a of accounts) {
+    const video = fileForPlatform(content.media, 'video', a.platform);
+    const photo = fileForPlatform(content.media, 'image', a.platform);
     const info = SOCIAL_PLATFORM_INFO[a.platform];
     const caption = overrides.get(a.id) ?? base;
     const adapter = adapterFor(a.platform);
@@ -381,17 +407,24 @@ export async function planRun(
       height: null,
       videoKey: video && adapter.publishesVideo ? video.storageKey : null,
     });
-    if (!video) autoPlatforms.push(a.platform);
+    if (!video && photo) {
+      const entry = photoFor.get(photo.id) ?? { file: photo, platforms: new Set() };
+      entry.platforms.add(a.platform);
+      photoFor.set(photo.id, entry);
+    }
   }
-  if (photo && autoPlatforms.length && !opts.skipCuts) {
-    const cuts = await ensureCuts(deps, photo, autoPlatforms);
-    for (const t of plan.targets) {
-      if (t.videoKey) continue;
-      const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
-      const key = cuts[`${String(width)}x${String(height)}`] ?? null;
-      t.imageKey = key;
-      t.width = key ? width : null;
-      t.height = key ? height : null;
+  if (!opts.skipCuts) {
+    for (const { file, platforms } of photoFor.values()) {
+      const cuts = await ensureCuts(deps, file, [...platforms]);
+      for (const t of plan.targets) {
+        if (t.videoKey || !platforms.has(t.platform)) continue;
+        if (fileForPlatform(content.media, 'image', t.platform)?.id !== file.id) continue;
+        const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
+        const key = cuts[`${String(width)}x${String(height)}`] ?? null;
+        t.imageKey = key;
+        t.width = key ? width : null;
+        t.height = key ? height : null;
+      }
     }
   }
   const destinations = where.destinationIds.length
@@ -476,6 +509,7 @@ export async function recordRun(
       contentId: input.contentId,
       slot: input.slot,
       settings: input.settings,
+      scheduleId: input.scheduleId,
     });
     targets.push({ ...t, skip });
   }
@@ -744,6 +778,7 @@ export async function sweepSchedules(
             data: {
               runCount: runs,
               lastRunAt: now,
+              lastError: null,
               nextRunAt: slot,
               ...(finished ? { status: 'completed' } : {}),
               version: { increment: 1 },
@@ -757,11 +792,58 @@ export async function sweepSchedules(
       result.runs += outcome.made;
       result.missed += outcome.missed;
       if (outcome.finished) result.completed++;
-    } catch {
+    } catch (e) {
       result.errors++;
+      await scheduleRunFailed(deps, id, e, now).catch(() => undefined);
     }
   }
   return result;
+}
+
+/**
+ * A run that could not be prepared (a photo that cannot be cut, storage or AI down…) is tried
+ * again on the next sweeps while it is inside the catch-up window. The reason is kept on the
+ * schedule so Scheduled Posts shows it. Once the run is too old it is recorded as missed and the
+ * schedule moves on to its next run, so one bad day never stops a daily schedule (ADR 0061).
+ */
+async function scheduleRunFailed(
+  deps: Pick<SocialDeps, 'prisma'>,
+  id: string,
+  e: unknown,
+  now: Date,
+): Promise<void> {
+  const s = await deps.prisma.socialSchedule.findUnique({ where: { id } });
+  if (!s?.nextRunAt || s.status !== 'active') return;
+  const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+  const settings = await loadPublishingSettings(deps.prisma, s.organizationId);
+  const tooOld = now.getTime() - s.nextRunAt.getTime() > settings.catchUpMinutes * 60_000;
+  if (!tooOld) {
+    if (s.lastError !== message)
+      await deps.prisma.socialSchedule.update({ where: { id }, data: { lastError: message } });
+    return;
+  }
+  const rule = s.kind === 'recurring' && s.recurrence ? recurrenceSchema.parse(s.recurrence) : null;
+  const next = rule ? nextOccurrence(rule, s.timeZone, now, s.runCount) : null;
+  await deps.prisma.$transaction(async (tx) => {
+    await tx.socialSchedule.update({
+      where: { id },
+      data: {
+        lastError: message,
+        nextRunAt: next,
+        ...(next ? {} : { status: 'completed' }),
+        version: { increment: 1 },
+      },
+    });
+    await appendAudit(tx, {
+      organizationId: s.organizationId,
+      actorType: 'system',
+      action: 'social_schedule.run_missed',
+      entityType: 'social_schedule',
+      entityId: id,
+      outcome: 'failure',
+      metadata: { slot: s.nextRunAt?.toISOString() ?? null, error: message },
+    });
+  });
 }
 
 /**

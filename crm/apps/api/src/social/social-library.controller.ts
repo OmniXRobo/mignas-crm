@@ -42,6 +42,10 @@ import {
   socialScheduleInputSchema,
   socialSchedulePatchSchema,
   type SocialScheduleView,
+  mediaPlatformsSchema,
+  socialAiPostSchema,
+  type SocialAiPostView,
+  socialResultsQuerySchema,
 } from '@flydesk/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -53,7 +57,7 @@ import { SocialLiveInterceptor } from './social-live.interceptor.js';
 import { SocialLibraryService, type UploadedLibraryFile } from './social-library.service.js';
 
 const taskQuerySchema = z.object({
-  status: z.enum(['pending', 'done', 'skipped', 'all']).default('pending'),
+  status: z.enum(['pending', 'done', 'moderation', 'skipped', 'all']).default('pending'),
 });
 const scheduleQuerySchema = z.object({ contentId: z.uuid().optional() });
 
@@ -167,9 +171,58 @@ export class SocialLibraryController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @UploadedFile() file: UploadedLibraryFile | undefined,
     @Query('replace', new ParseUUIDPipe({ optional: true })) replace: string | undefined,
+    @Query('platforms') platforms: string | undefined,
   ): Promise<SocialContentView> {
     if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a file.' }]);
-    return this.library.uploadMedia(actor, id, file, replace ?? null);
+    const only = mediaPlatformsSchema.safeParse({
+      platforms: (platforms ?? '').split(',').filter(Boolean),
+    });
+    if (!only.success)
+      throw Problem.validation([{ path: 'platforms', message: 'Unknown platform.' }]);
+    return this.library.uploadMedia(actor, id, file, replace ?? null, only.data.platforms);
+  }
+
+  /** "Use this photo for" every platform or chosen ones (ADR 0061). */
+  @Patch('contents/:id/media/:fileId')
+  @ApiZodBody(mediaPlatformsSchema)
+  filePlatforms(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('fileId', new ParseUUIDPipe()) fileId: string,
+    @ZodBody(mediaPlatformsSchema) body: z.output<typeof mediaPlatformsSchema>,
+  ): Promise<SocialContentView> {
+    return this.library.setFilePlatforms(actor, id, fileId, body.platforms);
+  }
+
+  /** The photo cut to a platform's recommended size, as it will be published (ADR 0061). */
+  @Get('media/:fileId/preview/:platform')
+  async platformPreview(
+    @Staff() actor: StaffActor,
+    @Param('fileId', new ParseUUIDPipe()) fileId: string,
+    @Param('platform') platform: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.library.platformPreview(actor, fileId, platform, res);
+  }
+
+  /** Create AI Post (ADR 0061): a draft with title, caption, hashtags and picture. */
+  @Post('ai-post')
+  @HttpCode(200)
+  @ApiZodBody(socialAiPostSchema)
+  aiPost(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialAiPostSchema) body: z.output<typeof socialAiPostSchema>,
+  ): Promise<SocialAiPostView> {
+    return this.library.aiPost(actor, body);
+  }
+
+  /** Publishing History (ADR 0061): every platform, group and date with a plain status. */
+  @Get('results')
+  results(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(socialResultsQuerySchema)) q: z.output<typeof socialResultsQuerySchema>,
+  ) {
+    return this.library.results(actor, q);
   }
 
   @Delete('contents/:id/media/:fileId')

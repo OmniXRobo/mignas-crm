@@ -42,8 +42,10 @@ import { QueryState } from '../../ui/query-state';
 import { Check } from '../../ui/tabs';
 import { CONTENT_TONE, fieldError, formatBytes, mediaUrl } from './common';
 
-const MEDIA_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4';
-const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+/** iPhone HEIC photos and MOV/HEVC videos are accepted and converted by the server (ADR 0061). */
+const MEDIA_ACCEPT =
+  'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/*,.mov,.m4v';
+const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
 /** An upload that failed, kept so it can be tried again without choosing the file again. */
 interface FailedUpload {
@@ -573,9 +575,9 @@ function ContentEditor({
   const replacing = useRef<string | null>(null);
   /** Checks type and size in the browser first, so a wrong file is not sent at all. */
   const precheck = (f: File): string | null => {
-    if (f.type === 'video/mp4' || /\.mp4$/i.test(f.name))
+    if (f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(f.name))
       return f.size > LIBRARY_VIDEO_MAX_BYTES ? t('tooBigVideo', { name: f.name }) : null;
-    if (PHOTO_TYPES.has(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name))
+    if (PHOTO_TYPES.has(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name))
       return f.size > LIBRARY_IMAGE_MAX_BYTES ? t('tooBigPhoto', { name: f.name }) : null;
     return t('wrongType', { name: f.name });
   };

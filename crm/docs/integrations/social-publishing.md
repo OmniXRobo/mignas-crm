@@ -80,6 +80,28 @@ Sources says so instead of showing a Fetch button that cannot work.
 - Platform rate limits (HTTP 429, Meta codes 4, 17, 32, 613, 80001) get three extra, slower tries;
   an expired token stops retries and is shown on the account in Settings.
 
+## Simplified screens, AI pictures and AI costs (ADR 0061)
+
+Checked 2026-12-15:
+
+- **Joined groups.** Still no official API lists the groups a Facebook or LinkedIn account
+  joined. Facebook's "Download your information" (`your_facebook_activity/groups/` or
+  `this_profile's_activity_across_facebook/groups/`) lists most groups by name only; the CRM saves
+  those with the platform's group search address and upgrades them when a file has the address.
+- **OpenAI pictures with the logo.** `POST https://api.openai.com/v1/images/edits` (multipart,
+  `image[]` reference pictures, `prompt`, `size`, `output_format=jpeg`) for GPT Image models;
+  sizes are multiples of 16 within 1:3–3:1 (OpenAI Images API reference).
+- **OpenAI prices used for the cost estimate** (per 1M tokens,
+  [pricing](https://developers.openai.com/api/docs/pricing)): gpt-6.3-astra $8 / $40, gpt-6.2-sol
+  $2 / $10, gpt-6.1-terra $1 / $5, gpt-6-luna $0.10 / $0.50; gpt-image-2.6 text input $5, image
+  output $30. Other models show tokens without a cost; the provider's bill is final.
+- **X Communities.** `POST /2/tweets` accepts `community_id` (X API v2 reference); not used until the business's X app
+  access for it is confirmed, so communities are prepared for a person.
+- **Pinterest.** API v5 `POST /v5/pins` with `boards:write` and `pins:write`; apps on Trial access
+  create sandbox pins only, Standard access is needed for public pins (Pinterest API v5
+  reference). Prepared for a
+  person until the business has Standard access.
+
 ## Not done (needs a later approval or work)
 
 - Engagement statistics (likes, comments, reach) are not read; the dashboard says so.

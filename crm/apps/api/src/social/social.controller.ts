@@ -46,6 +46,9 @@ import {
   socialThreadStatusSchema,
   type SocialThreadView,
   type StaffOption,
+  socialAiTestSchema,
+  type SocialAiTestView,
+  type SocialAiUsageView,
 } from '@flydesk/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -126,6 +129,17 @@ export class SocialSetupController {
    * Reconnects a Facebook Page or its Instagram account with the Page's saved token: re-checks it,
    * subscribes the Page's webhooks again and rediscovers the Instagram account (ADR 0057).
    */
+  /** Check Connection for any platform (ADR 0061). */
+  @Can('social_account.manage')
+  @Post('accounts/:id/verify')
+  @HttpCode(200)
+  verify(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<{ ok: boolean; message: string }> {
+    return this.setup.verifyAccount(actor, id);
+  }
+
   @Can('social_account.manage')
   @Post('accounts/:id/reconnect')
   @HttpCode(200)
@@ -177,6 +191,49 @@ export class SocialSetupController {
     @ZodBody(socialAiSettingsSchema) body: z.output<typeof socialAiSettingsSchema>,
   ): Promise<SocialAiSettingsView> {
     return this.setup.saveAi(actor, body);
+  }
+
+  /** Test connection with the saved key (ADR 0061). */
+  @Can('social_account.manage')
+  @Post('ai/test')
+  @HttpCode(200)
+  @ApiZodBody(socialAiTestSchema)
+  testAi(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialAiTestSchema) body: z.output<typeof socialAiTestSchema>,
+  ): Promise<SocialAiTestView> {
+    return this.setup.testAi(actor, body.what);
+  }
+
+  /** AI use and estimated cost this month (ADR 0061). */
+  @Can('social_account.manage')
+  @Get('ai/usage')
+  aiUsage(@Staff() actor: StaffActor): Promise<SocialAiUsageView> {
+    return this.setup.aiUsage(actor);
+  }
+
+  /** The logo AI pictures use (ADR 0061). Multipart `file`, a PNG, JPEG or WebP up to 5 MB. */
+  @Can('social_account.manage')
+  @Post('ai/logo')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  saveLogo(
+    @Staff() actor: StaffActor,
+    @UploadedFile() file: { buffer: Buffer; size: number } | undefined,
+  ): Promise<SocialAiSettingsView> {
+    if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a logo.' }]);
+    return this.setup.saveLogo(actor, new Uint8Array(file.buffer));
+  }
+
+  @Can('social_account.manage')
+  @Delete('ai/logo')
+  removeLogo(@Staff() actor: StaffActor): Promise<SocialAiSettingsView> {
+    return this.setup.removeLogo(actor);
+  }
+
+  @Get('ai/logo')
+  async logo(@Staff() actor: StaffActor, @Res() res: Response): Promise<void> {
+    await this.setup.logo(actor, res);
   }
 }
 

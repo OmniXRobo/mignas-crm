@@ -12,6 +12,7 @@ import type {
   SocialAiWriteView,
   SocialPlanView,
   SocialAiSettingsView,
+  SocialContentView,
   SocialPostsView,
   SocialPostView,
   SocialSetupView,
@@ -811,6 +812,117 @@ describe('AI posts', () => {
       expect(audit?.metadata).toMatchObject({ provider: 'anthropic', improved: true });
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('creates an AI post with the brand details, the logo and a picture, and counts its cost (ADR 0061)', async () => {
+    const OPENAI_KEY = 'sk-test-openai-key-000000000000';
+    await manager
+      .put('/api/v1/social/setup/ai')
+      .send({
+        textProvider: 'openai',
+        textModel: 'gpt-6.1-terra',
+        imageProvider: 'openai',
+        imageModel: 'gpt-image-2.6-sunburst',
+        openaiKey: OPENAI_KEY,
+        language: 'en',
+        brand: {
+          companyName: 'Test Brokers',
+          website: 'https://brokers.example',
+          whatsappNumbers: ['+971 50 111 1111', '+971 50 222 2222', '+971 50 333 3333'],
+          contactLine: '',
+        },
+      })
+      .expect(200);
+    await consultant
+      .post('/api/v1/social/setup/ai/logo')
+      .attach('file', PNG, 'logo.png')
+      .expect(403);
+    const withLogo = (
+      await manager.post('/api/v1/social/setup/ai/logo').attach('file', PNG, 'logo.png').expect(201)
+    ).body as { hasLogo: boolean; brand: { companyName: string } };
+    expect(withLogo).toMatchObject({ hasLogo: true, brand: { companyName: 'Test Brokers' } });
+    const real = globalThis.fetch;
+    const calls: { url: string; body: unknown }[] = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith('https://api.openai.com/')) return real(input, init);
+      calls.push({ url, body: init?.body });
+      const json = url.endsWith('/v1/responses')
+        ? {
+            output: [
+              {
+                type: 'message',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: JSON.stringify({
+                      title: 'Restaurant for sale',
+                      caption: 'A premium restaurant in Dubai is for sale.',
+                      hashtags: '#Dubai #RestaurantForSale',
+                      imagePrompt: 'A black and gold poster of an elegant restaurant',
+                    }),
+                  },
+                ],
+              },
+            ],
+            usage: { input_tokens: 900, output_tokens: 200 },
+          }
+        : {
+            data: [{ b64_json: PNG.toString('base64') }],
+            usage: { input_tokens: 80, output_tokens: 4000 },
+          };
+      return Promise.resolve(new Response(JSON.stringify(json), { status: 200 }));
+    });
+    try {
+      const made = (
+        await manager
+          .post('/api/v1/social/library/ai-post')
+          .send({
+            instruction:
+              'Premium black-and-gold advertisement for a restaurant for sale with our logo and three WhatsApp numbers',
+          })
+          .expect(200)
+      ).body as { content: SocialContentView; imageNote: string | null };
+      expect(made.imageNote).toBeNull();
+      expect(made.content).toMatchObject({ title: 'Restaurant for sale', status: 'draft' });
+      expect(made.content.media.map((m) => m.name)).toEqual(['AI picture.jpg']);
+      expect(String(calls[0]?.body)).toContain('+971 50 333 3333');
+      expect(String(calls[0]?.body)).not.toContain(OPENAI_KEY);
+      expect(calls[1]?.url).toBe('https://api.openai.com/v1/images/edits');
+      // Only the picture again: the text stays, the old AI picture is replaced.
+      const again = (
+        await manager
+          .post('/api/v1/social/library/ai-post')
+          .send({
+            instruction: 'Make the picture brighter',
+            contentId: made.content.id,
+            part: 'image',
+          })
+          .expect(200)
+      ).body as { content: SocialContentView };
+      expect(again.content.title).toBe('Restaurant for sale');
+      expect(again.content.media).toHaveLength(1);
+      const usage = (await manager.get('/api/v1/social/setup/ai/usage').expect(200)).body as {
+        totalUsd: number;
+        rows: { model: string; calls: number }[];
+      };
+      expect(usage.rows.find((r) => r.model === 'gpt-6.1-terra')?.calls).toBeGreaterThanOrEqual(2);
+      expect(usage.totalUsd).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+      // Back to the settings the later tests start from: AI pictures off, no logo.
+      await manager.delete('/api/v1/social/setup/ai/logo').expect(200);
+      await manager
+        .put('/api/v1/social/setup/ai')
+        .send({
+          textProvider: 'anthropic',
+          textModel: 'claude-sonnet-5-5',
+          imageProvider: 'none',
+          imageModel: 'gpt-image-2',
+          language: 'en',
+        })
+        .expect(200);
     }
   });
 

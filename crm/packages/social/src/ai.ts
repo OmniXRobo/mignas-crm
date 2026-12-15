@@ -1,7 +1,9 @@
 import { decryptField, type Keyring, type PrismaClient } from '@flydesk/db';
 import {
   isGeminiFreeTierModel,
+  SOCIAL_AI_BRAND_DEFAULTS,
   SOCIAL_AI_DEFAULTS,
+  type SocialAiBrand,
   SOCIAL_PLATFORM_INFO,
   type SocialAiSettingsView,
   type SocialImageProvider,
@@ -21,6 +23,82 @@ import { AI_KEY_CONTEXT, AI_SETTINGS_KEY } from './types.js';
  * media. A provider is only ever called when the admin chose it: there is no fallback.
  */
 
+/** What one AI call used (ADR 0061), reported by the provider in its answer. */
+export interface AiUsage {
+  provider: 'anthropic' | 'openai' | 'gemini';
+  model: string;
+  kind: 'text' | 'image';
+  inputTokens: number;
+  outputTokens: number;
+  images: number;
+}
+export type AiUsageSink = (u: AiUsage) => void;
+
+/**
+ * List prices in US dollars per million tokens, for the cost estimate on AI settings (ADR 0061).
+ * OpenAI: developers.openai.com/api/docs/pricing, checked 2026-12-15 (Standard tier). Models not
+ * listed show their tokens without a cost; the provider's own billing page is the real bill.
+ */
+export const AI_PRICES: Record<string, { input: number; output: number }> = {
+  'gpt-6.3-astra': { input: 8, output: 40 },
+  'gpt-6.2-sol': { input: 2, output: 10 },
+  'gpt-6.1-terra': { input: 1, output: 5 },
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
+  // Image models: text input and image output tokens.
+  'gpt-image-2.6-sunburst': { input: 5, output: 30 },
+  'gpt-image-2.6-flare': { input: 5, output: 30 },
+};
+
+/** Estimated cost in millionths of a dollar, or null when the model's price is not known. */
+export function aiCostMicros(u: AiUsage): number | null {
+  const p = AI_PRICES[u.model];
+  if (!p) return null;
+  return Math.round(u.inputTokens * p.input + u.outputTokens * p.output);
+}
+
+/** Saves one AI call's usage; never fails the caller (usage is informational). */
+export async function recordAiUsage(
+  prisma: PrismaClient,
+  organizationId: string,
+  purpose: string,
+  u: AiUsage,
+  opts: { createdBy?: string | null; ok?: boolean } = {},
+): Promise<void> {
+  try {
+    await prisma.socialAiUsage.create({
+      data: {
+        organizationId,
+        provider: u.provider,
+        model: u.model,
+        kind: u.kind,
+        purpose,
+        inputTokens: u.inputTokens,
+        outputTokens: u.outputTokens,
+        images: u.images,
+        costMicros: aiCostMicros(u),
+        ok: opts.ok ?? true,
+        createdBy: opts.createdBy ?? null,
+      },
+    });
+  } catch {
+    // Usage is a report; a failed write must not break the post.
+  }
+}
+
+/** A sink that saves each call's usage for one organisation and purpose. */
+export function usageRecorder(
+  prisma: PrismaClient,
+  organizationId: string,
+  purpose: string,
+  createdBy: string | null = null,
+): AiUsageSink {
+  return (u) => {
+    void recordAiUsage(prisma, organizationId, purpose, u, { createdBy });
+  };
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
 /** As stored in app_settings (key `social.ai`); keys are FieldCrypto ciphertext in base64. */
 export interface StoredAiSettings {
   textProvider: SocialTextProvider;
@@ -35,10 +113,27 @@ export interface StoredAiSettings {
   language: 'en' | 'ar' | 'both';
   hashtags: string;
   prepareHours: number;
+  /** Company details the AI reuses (ADR 0061). */
+  brand?: SocialAiBrand;
+  /** Storage key of the logo AI pictures use (ADR 0061). */
+  logoKey?: string | null;
 }
 
 export function aiDefaults(): StoredAiSettings {
-  return { ...SOCIAL_AI_DEFAULTS };
+  return { ...SOCIAL_AI_DEFAULTS, brand: { ...SOCIAL_AI_BRAND_DEFAULTS }, logoKey: null };
+}
+
+/** The company details as lines the AI may use, or '' when none are saved. */
+export function brandFacts(s: StoredAiSettings): string {
+  const b = s.brand ?? SOCIAL_AI_BRAND_DEFAULTS;
+  return [
+    b.companyName ? `Company name: ${b.companyName}` : '',
+    b.website ? `Website: ${b.website}` : '',
+    b.whatsappNumbers.length ? `WhatsApp numbers: ${b.whatsappNumbers.join(', ')}` : '',
+    b.contactLine ? `Other contact details: ${b.contactLine}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export async function loadAiSettings(
@@ -52,7 +147,12 @@ export async function loadAiSettings(
   // Settings saved before ADR 0050 had no image choice: an OpenAI key meant AI photos.
   const imageProvider: SocialImageProvider =
     stored.imageProvider ?? (stored.openaiKeyEnc ? 'openai' : 'none');
-  return { ...aiDefaults(), ...stored, imageProvider };
+  return {
+    ...aiDefaults(),
+    ...stored,
+    brand: { ...SOCIAL_AI_BRAND_DEFAULTS, ...(stored.brand ?? {}) },
+    imageProvider,
+  };
 }
 
 export function aiView(s: StoredAiSettings): SocialAiSettingsView {
@@ -77,6 +177,8 @@ export function aiView(s: StoredAiSettings): SocialAiSettingsView {
     language: s.language,
     hashtags: s.hashtags,
     prepareHours: s.prepareHours,
+    brand: { ...SOCIAL_AI_BRAND_DEFAULTS, ...(s.brand ?? {}) },
+    hasLogo: Boolean(s.logoKey),
     ready: {
       text:
         textKey[s.textProvider] &&
@@ -169,7 +271,10 @@ export function draftPrompt(
   const system = [
     'You write social media posts for a business. Answer with JSON only, no other text.',
     s.brandVoice ? `About the business and its voice:\n${s.brandVoice}` : '',
-    'Never invent prices, figures, awards, client names or guarantees that are not in the brief.',
+    brandFacts(s)
+      ? `The business's own details (use them exactly when the brief asks for contacts, the website or WhatsApp numbers):\n${brandFacts(s)}`
+      : '',
+    'Never invent prices, figures, awards, client names, phone numbers or guarantees that are not in the brief or the details above.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -210,6 +315,7 @@ export function parseDraft(text: string, platforms: SocialPlatform[]): DraftText
 interface GeminiAnswer {
   candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
   promptFeedback?: { blockReason?: string };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
 }
 
 export async function writeDraft(
@@ -218,9 +324,10 @@ export async function writeDraft(
   s: StoredAiSettings,
   brief: string,
   platforms: SocialPlatform[],
+  onUsage?: AiUsageSink,
 ): Promise<DraftText> {
   const { system, user } = draftPrompt(s, brief, platforms);
-  return parseDraft(await askText(fetcher, keyring, s, system, user), platforms);
+  return parseDraft(await askText(fetcher, keyring, s, system, user, null, onUsage), platforms);
 }
 
 /**
@@ -235,41 +342,50 @@ export async function askText(
   system: string,
   user: string,
   image: Uint8Array | null = null,
+  onUsage?: AiUsageSink,
 ): Promise<string> {
   const photo = image ? Buffer.from(image).toString('base64') : null;
+  const report = (provider: AiUsage['provider'], inputTokens: number, outputTokens: number) =>
+    onUsage?.({
+      provider,
+      model: s.textModel,
+      kind: 'text',
+      inputTokens,
+      outputTokens,
+      images: 0,
+    });
   if (s.textProvider === 'anthropic') {
     // Messages API (docs.anthropic.com): base64 image blocks before the text.
-    const r = await call<{ content?: { type: string; text?: string }[] }>(
-      fetcher,
-      'Anthropic',
-      'https://api.anthropic.com/v1/messages',
-      {
-        headers: {
-          'x-api-key': key(keyring, s, 'anthropic'),
-          'anthropic-version': '2023-06-01',
-        },
-        json: {
-          model: s.textModel,
-          max_tokens: 4000,
-          system,
-          messages: [
-            {
-              role: 'user',
-              content: photo
-                ? [
-                    {
-                      type: 'image',
-                      source: { type: 'base64', media_type: 'image/jpeg', data: photo },
-                    },
-                    { type: 'text', text: user },
-                  ]
-                : user,
-            },
-          ],
-        },
-        timeoutMs: 120_000,
+    const r = await call<{
+      content?: { type: string; text?: string }[];
+      usage?: { input_tokens?: number; output_tokens?: number };
+    }>(fetcher, 'Anthropic', 'https://api.anthropic.com/v1/messages', {
+      headers: {
+        'x-api-key': key(keyring, s, 'anthropic'),
+        'anthropic-version': '2023-06-01',
       },
-    );
+      json: {
+        model: s.textModel,
+        max_tokens: 4000,
+        system,
+        messages: [
+          {
+            role: 'user',
+            content: photo
+              ? [
+                  {
+                    type: 'image',
+                    source: { type: 'base64', media_type: 'image/jpeg', data: photo },
+                  },
+                  { type: 'text', text: user },
+                ]
+              : user,
+          },
+        ],
+      },
+      timeoutMs: 120_000,
+    });
+    report('anthropic', num(r.data.usage?.input_tokens), num(r.data.usage?.output_tokens));
     return (r.data.content ?? []).map((c) => (c.type === 'text' ? (c.text ?? '') : '')).join('');
   }
   if (s.textProvider === 'gemini') {
@@ -306,6 +422,11 @@ export async function askText(
       if (e instanceof SocialApiError && e.status === 429) throw geminiQuotaError(e.body);
       throw e;
     }
+    report(
+      'gemini',
+      num(r.data.usageMetadata?.promptTokenCount),
+      num(r.data.usageMetadata?.candidatesTokenCount),
+    );
     const block = r.data.promptFeedback?.blockReason;
     if (block) throw new SocialApiError(`Gemini refused the brief (${block}). Reword it.`);
     return (r.data.candidates?.[0]?.content?.parts ?? [])
@@ -316,6 +437,7 @@ export async function askText(
   // Responses API (platform.openai.com): input_text and input_image (data URL) parts.
   const r = await call<{
     output?: { type: string; content?: { type: string; text?: string }[] }[];
+    usage?: { input_tokens?: number; output_tokens?: number };
   }>(fetcher, 'OpenAI', 'https://api.openai.com/v1/responses', {
     headers: { Authorization: `Bearer ${key(keyring, s, 'openai')}` },
     json: {
@@ -335,6 +457,7 @@ export async function askText(
     },
     timeoutMs: 120_000,
   });
+  report('openai', num(r.data.usage?.input_tokens), num(r.data.usage?.output_tokens));
   return (r.data.output ?? [])
     .filter((o) => o.type === 'message')
     .flatMap((o) => o.content ?? [])
@@ -365,20 +488,53 @@ export async function drawImage(
   s: StoredAiSettings,
   prompt: string,
   size: string,
+  opts: {
+    onUsage?: AiUsageSink;
+    /**
+     * Pictures the image must use (the business's logo, ADR 0061): sent to the Images API edit
+     * endpoint (`image[]`), which draws a new picture with them in it.
+     */
+    references?: { bytes: Uint8Array; name: string; mimeType: string }[];
+  } = {},
 ): Promise<Uint8Array> {
   // AI photos cost money: only when the admin turned them on.
   if (s.imageProvider !== 'openai')
-    throw new SocialApiError('AI photos are off in Settings > Social media. Upload a photo.');
-  const r = await call<{ data?: { b64_json?: string }[] }>(
-    fetcher,
-    'OpenAI',
-    'https://api.openai.com/v1/images/generations',
-    {
-      headers: { Authorization: `Bearer ${key(keyring, s, 'openai')}` },
+    throw new SocialApiError('AI photos are off in AI settings. Upload a photo instead.');
+  const auth = { Authorization: `Bearer ${key(keyring, s, 'openai')}` };
+  type ImageAnswer = {
+    data?: { b64_json?: string }[];
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
+  let r: { data: ImageAnswer };
+  if (opts.references?.length) {
+    const form = new FormData();
+    form.set('model', s.imageModel);
+    form.set('prompt', prompt);
+    form.set('size', size);
+    form.set('n', '1');
+    form.set('output_format', 'jpeg');
+    for (const ref of opts.references)
+      form.append('image[]', new Blob([ref.bytes], { type: ref.mimeType }), ref.name);
+    r = await call<ImageAnswer>(fetcher, 'OpenAI', 'https://api.openai.com/v1/images/edits', {
+      headers: auth,
+      body: form,
+      timeoutMs: 240_000,
+    });
+  } else {
+    r = await call<ImageAnswer>(fetcher, 'OpenAI', 'https://api.openai.com/v1/images/generations', {
+      headers: auth,
       json: { model: s.imageModel, prompt, size, n: 1, output_format: 'jpeg' },
       timeoutMs: 240_000,
-    },
-  );
+    });
+  }
+  opts.onUsage?.({
+    provider: 'openai',
+    model: s.imageModel,
+    kind: 'image',
+    inputTokens: num(r.data.usage?.input_tokens),
+    outputTokens: num(r.data.usage?.output_tokens),
+    images: 1,
+  });
   const b64 = r.data.data?.[0]?.b64_json;
   if (!b64) throw new SocialApiError('OpenAI returned no image.');
   return new Uint8Array(Buffer.from(b64, 'base64'));
@@ -469,7 +625,10 @@ export function libraryPrompt(
   const system = [
     'You write social media posts for a business. Answer with JSON only, no other text.',
     s.brandVoice ? `About the business and its voice:\n${s.brandVoice}` : '',
-    'Never invent prices, figures, awards, client names or guarantees that are not in the brief.',
+    brandFacts(s)
+      ? `The business's own details (use them exactly when the brief asks for contacts, the website or WhatsApp numbers):\n${brandFacts(s)}`
+      : '',
+    'Never invent prices, figures, awards, client names, phone numbers or guarantees that are not in the brief or the details above.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -518,7 +677,71 @@ export async function writeLibraryPost(
   s: StoredAiSettings,
   brief: string,
   current: { caption: string; hashtags: string } | null = null,
+  onUsage?: AiUsageSink,
 ): Promise<LibraryDraft> {
   const { system, user } = libraryPrompt(s, brief, current);
-  return parseLibraryDraft(await askText(fetcher, keyring, s, system, user));
+  return parseLibraryDraft(await askText(fetcher, keyring, s, system, user, null, onUsage));
+}
+
+/** An AI post (ADR 0061): the library draft plus the prompt for its advertising picture. */
+export interface AiPostDraft extends LibraryDraft {
+  imagePrompt: string;
+}
+
+/**
+ * Writes a whole post from one instruction ("a black-and-gold advert for a restaurant for sale in
+ * the UAE with our logo and three WhatsApp numbers"): title, caption, hashtags and a prompt for
+ * the picture, using the saved company details, never invented ones.
+ */
+export async function writeAiPost(
+  fetcher: Fetch,
+  keyring: Keyring,
+  s: StoredAiSettings,
+  instruction: string,
+  opts: { withLogo: boolean; onUsage?: AiUsageSink } = { withLogo: false },
+): Promise<AiPostDraft> {
+  const { system, user } = libraryPrompt(s, instruction, null);
+  const ask = [
+    user.replace(
+      'Answer exactly as: {"title": "...", "caption": "...", "hashtags": "#one #two"}',
+      '',
+    ),
+    `Also write "imagePrompt": a prompt for an image model to draw the advertising picture for this post${s.imageStyle ? ` in this style: ${s.imageStyle}` : ''}. Describe the scene, colours and layout. Any words in the picture must be short and spelled exactly; use only contact details given above.${opts.withLogo ? ' The business logo is supplied as a reference picture: place it clearly, unchanged, in a corner.' : ''}`,
+    'Answer exactly as: {"title": "...", "caption": "...", "hashtags": "#one #two", "imagePrompt": "..."}',
+  ].join('\n\n');
+  const text = await askText(fetcher, keyring, s, system, ask, null, opts.onUsage);
+  const draft = parseLibraryDraft(text);
+  let imagePrompt = '';
+  try {
+    const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as {
+      imagePrompt?: unknown;
+    };
+    if (typeof j.imagePrompt === 'string') imagePrompt = j.imagePrompt.trim().slice(0, 3000);
+  } catch {
+    // parseLibraryDraft already read the same JSON; a missing prompt falls back below.
+  }
+  if (!imagePrompt)
+    imagePrompt = `An advertising picture for: ${instruction}${s.imageStyle ? `. Style: ${s.imageStyle}` : ''}`;
+  return { ...draft, imagePrompt };
+}
+
+/**
+ * The business's logo for AI pictures (ADR 0061): a JPEG, PNG or WebP, kept as a PNG (so a clear
+ * background stays clear) at most 1024 pixels on its longest side.
+ */
+export async function logoPng(src: Uint8Array): Promise<Uint8Array> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(src).metadata()).format;
+  } catch {
+    throw new SocialApiError('This file is not a picture. Choose a PNG, JPEG or WebP logo.');
+  }
+  if (!format || !OWN_PHOTO_FORMATS.has(format))
+    throw new SocialApiError('Choose a PNG, JPEG or WebP logo.');
+  const out = await sharp(src)
+    .rotate()
+    .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+    .png()
+    .toBuffer();
+  return new Uint8Array(out);
 }

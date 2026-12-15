@@ -17,7 +17,7 @@ import {
 } from '@flydesk/shared';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { aiView, askText, loadAiSettings } from './ai.js';
+import { aiView, askText, loadAiSettings, usageRecorder } from './ai.js';
 import {
   breakdownFor,
   type ContentProfile,
@@ -52,7 +52,7 @@ export async function loadProtectionSettings(
 }
 
 /** Task statuses that count as a publication planned or made (limits, frequency, repeats). */
-export const LIVE_TASK = ['pending', 'done', 'held'];
+export const LIVE_TASK = ['pending', 'done', 'moderation', 'held'];
 
 export interface GroupRow {
   id: string;
@@ -329,7 +329,15 @@ export async function aiScores(
       const { system, user } = groupPrompt(content, chunk);
       const answer = aiAnswerSchema.safeParse(
         readJson(
-          await askText(fetcher, deps.keyring, settings, system, user, i === 0 ? photo : null),
+          await askText(
+            fetcher,
+            deps.keyring,
+            settings,
+            system,
+            user,
+            i === 0 ? photo : null,
+            usageRecorder(deps.prisma, content.organizationId, 'groups'),
+          ),
         ),
       );
       if (!answer.success) throw new SocialApiError('The AI answer is missing the scores.');
@@ -407,6 +415,11 @@ export async function rankGroups(
     settings: SocialProtectionSettings;
     at: Date;
     allowAiCalls: boolean;
+    /**
+     * The schedule this run belongs to: its own earlier runs are the repeats the person asked
+     * for (a post every day to the same groups), so they never count as duplicates (ADR 0061).
+     */
+    scheduleId?: string | null;
   },
 ): Promise<{ groups: RankedGroup[]; aiUsed: boolean; aiNote: string | null; minScore: number }> {
   const { content, options, settings, at } = input;
@@ -426,7 +439,12 @@ export async function rankGroups(
         organizationId: org,
         destinationId: { in: ids },
         status: { in: LIVE_TASK },
-        post: { contentId: content.id },
+        post: {
+          contentId: content.id,
+          ...(input.scheduleId
+            ? { OR: [{ scheduleId: null }, { scheduleId: { not: input.scheduleId } }] }
+            : {}),
+        },
       },
       select: { destinationId: true, status: true, dueAt: true, doneAt: true },
     }),
@@ -998,7 +1016,17 @@ export async function aiCategorize(
         .filter(Boolean)
         .join('\n\n');
       const parsed = categorizeSchema.safeParse(
-        readJson(await askText(fetcher, deps.keyring, settings, system, user)),
+        readJson(
+          await askText(
+            fetcher,
+            deps.keyring,
+            settings,
+            system,
+            user,
+            null,
+            usageRecorder(deps.prisma, organizationId, 'groups'),
+          ),
+        ),
       );
       if (!parsed.success) throw new SocialApiError('The AI answer is missing the categories.');
       const refs = new Map(chunk.map((c) => [c.ref, c.g]));

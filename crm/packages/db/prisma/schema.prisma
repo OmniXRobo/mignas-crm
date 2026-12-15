@@ -2070,6 +2070,8 @@ model SocialMediaFile {
   height         Int?
   position       Int      @default(0)
   cuts           Json     @default("{}")
+  /// Platforms this file is for (ADR 0061, "a different photo per platform"); empty: every platform.
+  platforms      String[] @default([])
   createdBy      String?  @map("created_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -2170,6 +2172,8 @@ model SocialSchedule {
   runCount           Int       @default(0) @map("run_count")
   nextRunAt          DateTime? @map("next_run_at") @db.Timestamptz(3)
   lastRunAt          DateTime? @map("last_run_at") @db.Timestamptz(3)
+  /// Why the latest run could not be prepared (ADR 0061); cleared by the next good run.
+  lastError          String?   @map("last_error")
   approvedBy         String?   @map("approved_by") @db.Uuid
   approvedAt         DateTime? @map("approved_at") @db.Timestamptz(3)
   createdBy          String?   @map("created_by") @db.Uuid
@@ -2510,4 +2514,28 @@ model MetaAdCatalog {
 
   @@unique([organizationId, kind, externalId])
   @@map("meta_ad_catalog")
+}
+
+/// One AI call for social media (ADR 0061): which provider and model, what it was for, the tokens
+/// or images it used and its estimated cost in millionths of a US dollar (null when the model's
+/// price is not known). Read by AI settings to show usage; no prompt or key is stored.
+model SocialAiUsage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  provider       String
+  model          String
+  /// text or image.
+  kind           String
+  /// What it was for: post, image, groups, test…
+  purpose        String
+  inputTokens    Int      @default(0) @map("input_tokens")
+  outputTokens   Int      @default(0) @map("output_tokens")
+  images         Int      @default(0)
+  costMicros     Int?     @map("cost_micros")
+  ok             Boolean  @default(true)
+  createdBy      String?  @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("social_ai_usage")
 }

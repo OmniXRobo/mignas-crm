@@ -16,6 +16,11 @@ import {
   AiQuotaError,
   loadAiSettings,
   writeLibraryPost,
+  writeAiPost,
+  drawImage,
+  ensureCuts,
+  generationSize,
+  usageRecorder,
   resolveDestinations,
   SocialApiError,
 } from '@flydesk/social';
@@ -65,6 +70,12 @@ import {
   type socialScheduleInputSchema,
   type socialSchedulePatchSchema,
   type SocialScheduleView,
+  RESULT_STATUSES,
+  type ResultStatus,
+  type socialAiPostSchema,
+  type SocialAiPostView,
+  type socialResultsQuerySchema,
+  type SocialResultRow,
 } from '@flydesk/shared';
 import type { Response } from 'express';
 import { uuidv7 } from 'uuidv7';
@@ -175,6 +186,7 @@ export class SocialLibraryService {
         settings,
         body.brief,
         body.caption ? { caption: body.caption, hashtags: body.hashtags } : null,
+        usageRecorder(deps.prisma, actor.organizationId, 'ai_write', actor.userId),
       );
     } catch (e) {
       if (e instanceof AiQuotaError || e instanceof SocialApiError)
@@ -557,6 +569,7 @@ export class SocialLibraryService {
       width: f.width,
       height: f.height,
       position: f.position,
+      platforms: f.platforms,
     };
   }
 
@@ -801,6 +814,7 @@ export class SocialLibraryService {
     id: string,
     file: UploadedLibraryFile,
     replace: string | null = null,
+    platforms: string[] = [],
   ): Promise<SocialContentView> {
     this.writer(actor);
     const c = await this.content(actor, id);
@@ -817,14 +831,11 @@ export class SocialLibraryService {
       file.buffer.byteOffset,
       file.buffer.byteLength,
     );
-    const video = isMp4(bytes);
-    if (!video && file.mimetype.startsWith('video/'))
-      throw Problem.validation([
-        {
-          path: 'file',
-          message: 'Videos must be MP4 files (H.264). Convert the video and try again.',
-        },
-      ]);
+    // MP4 and iPhone MOV files start with an `ftyp` box; other videos (WebM…) are told by type.
+    const heic = /^(heic|heix|mif1|msf1)$/.test(
+      Buffer.from(bytes.subarray(8, 12)).toString('latin1'),
+    );
+    const video = (isMp4(bytes) && !heic) || file.mimetype.startsWith('video/');
     if (video && bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
       throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
     if (!video && bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)
@@ -835,9 +846,34 @@ export class SocialLibraryService {
     let stored: Uint8Array = bytes;
     let width: number | null = null;
     let height: number | null = null;
-    if (!video) {
+    if (video) {
+      // Phone videos (MOV, HEVC) become H.264 MP4, which every platform takes (ADR 0061).
+      const web = await this.media.webVideo(bytes);
+      if (!web && !isMp4(bytes))
+        throw Problem.validation([
+          {
+            path: 'file',
+            message: 'Videos must be MP4 files (H.264). Convert the video and try again.',
+          },
+        ]);
+      if (web) stored = web.bytes;
+      if (stored.byteLength > LIBRARY_VIDEO_MAX_BYTES)
+        throw Problem.validation([
+          { path: 'file', message: 'The converted video is over 200 MB. Upload a shorter video.' },
+        ]);
+    } else {
+      let src = bytes;
       try {
-        const photo = await libraryPhoto(bytes);
+        let photo;
+        try {
+          photo = await libraryPhoto(src);
+        } catch (first) {
+          // iPhone HEIC photos: read through ffmpeg when the image library cannot (ADR 0061).
+          const jpeg = heic ? await this.media.photoToJpeg(bytes) : null;
+          if (!jpeg) throw first;
+          src = jpeg;
+          photo = await libraryPhoto(src);
+        }
         stored = photo.bytes;
         width = photo.width;
         height = photo.height;
@@ -845,10 +881,11 @@ export class SocialLibraryService {
         throw Problem.validation([
           {
             path: 'file',
-            message:
-              e instanceof SocialApiError
+            message: heic
+              ? 'This iPhone photo (HEIC) could not be read. Export it as JPEG, or set the iPhone camera to "Most Compatible", and upload again.'
+              : e instanceof SocialApiError
                 ? e.message
-                : 'Choose a JPEG, PNG or WebP photo, or an MP4 video.',
+                : 'Choose a JPEG, PNG or WebP photo, or a video.',
           },
         ]);
       }
@@ -879,6 +916,7 @@ export class SocialLibraryService {
           width,
           height,
           position: old ? old.position : nextPosition(c.media),
+          platforms: old && !platforms.length ? old.platforms : platforms,
           createdBy: actor.userId,
         },
       });
@@ -991,6 +1029,7 @@ export class SocialLibraryService {
         runCount: s.runCount,
         nextRunAt: s.nextRunAt?.toISOString() ?? null,
         lastRunAt: s.lastRunAt?.toISOString() ?? null,
+        lastError: s.lastError,
         upcoming: upcoming.map((d) => d.toISOString()),
         createdBy: s.createdBy ? (names.get(s.createdBy) ?? null) : null,
         approvedBy: s.approvedBy ? (names.get(s.approvedBy) ?? null) : null,
@@ -1907,5 +1946,304 @@ export class SocialLibraryService {
         })),
       },
     };
+  }
+
+  // ───────────── Simplified publishing (ADR 0061) ─────────────
+
+  /** "Use this photo for": every platform (empty list) or the chosen ones. */
+  async setFilePlatforms(
+    actor: StaffActor,
+    id: string,
+    fileId: string,
+    platforms: string[],
+  ): Promise<SocialContentView> {
+    this.writer(actor);
+    const c = await this.content(actor, id);
+    if (!c.media.some((m) => m.id === fileId)) throw Problem.notFound();
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialMediaFile.update({ where: { id: fileId }, data: { platforms } });
+      await tx.socialContent.update({ where: { id }, data: { version: { increment: 1 } } });
+      await this.audited(tx, actor, 'social_content.file_platforms', 'social_content', id, {
+        fileId,
+        platforms,
+      });
+    });
+    return this.getContent(actor, id);
+  }
+
+  /**
+   * A photo cut to one platform's recommended size, as it will be published (ADR 0061). The cut is
+   * made once and kept; the original stays untouched.
+   */
+  async platformPreview(
+    actor: StaffActor,
+    fileId: string,
+    platform: string,
+    res: Response,
+  ): Promise<void> {
+    this.reader(actor);
+    if (!(platform in SOCIAL_PLATFORM_INFO)) throw Problem.notFound();
+    const f = await this.prisma.db.socialMediaFile.findFirst({
+      where: { id: fileId, organizationId: actor.organizationId },
+    });
+    if (!f || f.kind !== 'image') throw Problem.notFound();
+    const p = platform as keyof typeof SOCIAL_PLATFORM_INFO;
+    const cuts = await ensureCuts(this.social.deps, f, [p]);
+    const { width, height } = SOCIAL_PLATFORM_INFO[p].image;
+    const key = cuts[`${String(width)}x${String(height)}`];
+    if (!key) throw Problem.notFound();
+    const obj = await this.media.storage().get(key);
+    sendStoredFile(
+      res,
+      {
+        body: obj.body,
+        fileName: `${platform}-${String(width)}x${String(height)}.jpg`,
+        mimeType: 'image/jpeg',
+        contentLength: obj.contentLength,
+      },
+      { download: false },
+    );
+  }
+
+  /**
+   * Publishing History (ADR 0061): every publication by platform, account or group and date, with
+   * five plain statuses. Automatic posts count as published only once the platform returned the
+   * post; manual ones only once a person confirmed them.
+   */
+  async results(
+    actor: StaffActor,
+    q: z.output<typeof socialResultsQuerySchema>,
+  ): Promise<{ rows: SocialResultRow[]; more: boolean; counts: Record<ResultStatus, number> }> {
+    this.reader(actor);
+    const org = actor.organizationId;
+    const take = 400;
+    const [targets, tasks] = await Promise.all([
+      this.prisma.db.socialPostTarget.findMany({
+        where: { organizationId: org, post: { status: { notIn: ['rejected', 'draft_failed'] } } },
+        include: {
+          account: { select: { name: true } },
+          post: {
+            select: {
+              id: true,
+              scheduledFor: true,
+              contentId: true,
+              brief: true,
+              content: { select: { title: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take,
+      }),
+      this.prisma.db.socialManualTask.findMany({
+        where: { organizationId: org },
+        include: {
+          post: {
+            select: {
+              id: true,
+              contentId: true,
+              brief: true,
+              content: {
+                select: { title: true, media: { orderBy: { position: 'asc' } } },
+              },
+            },
+          },
+        },
+        orderBy: { dueAt: 'desc' },
+        take,
+      }),
+    ]);
+    const now = Date.now();
+    const rows: SocialResultRow[] = [
+      ...targets.map((t): SocialResultRow => {
+        const status: ResultStatus =
+          t.status === 'published'
+            ? 'published'
+            : t.status === 'failed' || t.status === 'skipped'
+              ? 'failed'
+              : 'scheduled';
+        return {
+          id: `t:${t.id}`,
+          kind: 'automatic',
+          postId: t.postId,
+          contentId: t.post.contentId,
+          title: t.post.content?.title ?? t.post.brief,
+          platform: t.platform,
+          destination: t.account.name,
+          destinationUrl: null,
+          scheduledAt: t.post.scheduledFor.toISOString(),
+          publishedAt: t.publishedAt?.toISOString() ?? null,
+          status,
+          url: t.url,
+          error:
+            t.status === 'skipped'
+              ? `Not published: ${t.error ?? 'skipped.'}`
+              : t.status === 'pending' && t.error
+                ? `Trying again: ${t.error}`
+                : t.status === 'failed'
+                  ? t.error
+                  : null,
+          canRetry: t.status === 'failed',
+          caption: null,
+          media: [],
+        };
+      }),
+      ...tasks.map((t): SocialResultRow => {
+        const status: ResultStatus =
+          t.status === 'done'
+            ? 'published'
+            : t.status === 'moderation'
+              ? 'moderation'
+              : t.status === 'skipped' || t.status === 'rejected'
+                ? 'failed'
+                : t.status === 'pending' && t.dueAt.getTime() > now
+                  ? 'scheduled'
+                  : 'manual_action';
+        return {
+          id: `m:${t.id}`,
+          kind: 'manual',
+          postId: t.postId,
+          contentId: t.post.contentId,
+          title: t.post.content?.title ?? t.post.brief,
+          platform: t.kind,
+          destination: t.destinationName,
+          destinationUrl: t.destinationUrl,
+          scheduledAt: t.dueAt.toISOString(),
+          publishedAt: t.status === 'done' ? (t.doneAt?.toISOString() ?? null) : null,
+          status,
+          url: t.postedUrl,
+          error:
+            t.status === 'rejected'
+              ? `Rejected by the group's moderators${t.note ? `: ${t.note}` : '.'}`
+              : t.status === 'skipped'
+                ? `Not posted${t.note ? `: ${t.note}` : '.'}`
+                : t.status === 'held'
+                  ? `Publishing here is paused${t.problem ? `: ${t.problem}` : '.'}`
+                  : null,
+          canRetry: false,
+          caption: t.caption,
+          media: (t.post.content?.media ?? []).map((m) => this.fileView(m)),
+        };
+      }),
+    ];
+    rows.sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
+    const counts = Object.fromEntries(RESULT_STATUSES.map((st) => [st, 0])) as Record<
+      ResultStatus,
+      number
+    >;
+    for (const r of rows) counts[r.status]++;
+    const needle = q.q?.toLowerCase();
+    const shown = rows.filter(
+      (r) =>
+        (q.status === 'all' || r.status === q.status) &&
+        (!needle ||
+          r.title.toLowerCase().includes(needle) ||
+          r.destination.toLowerCase().includes(needle)),
+    );
+    const size = 50;
+    const start = (q.page - 1) * size;
+    return { rows: shown.slice(start, start + size), more: shown.length > start + size, counts };
+  }
+
+  /**
+   * Create AI Post (ADR 0061): from one instruction the text AI writes the title, caption and
+   * hashtags with the saved company details, and the image AI draws the advert (with the saved
+   * logo). The result is a draft in the Content Library for the person to edit and approve;
+   * regenerating replaces the text, the picture, or both.
+   */
+  async aiPost(
+    actor: StaffActor,
+    body: z.output<typeof socialAiPostSchema>,
+  ): Promise<SocialAiPostView> {
+    this.writer(actor);
+    const deps = this.social.deps;
+    const settings = await loadAiSettings(deps.prisma, actor.organizationId);
+    const view = aiView(settings);
+    if (!view.ready.text)
+      throw Problem.notConfigured(
+        'No text AI is set up. An admin adds an API key in Connected Accounts → AI settings.',
+      );
+    const existing = body.contentId ? await this.content(actor, body.contentId) : null;
+    const usage = usageRecorder(deps.prisma, actor.organizationId, 'ai_post', actor.userId);
+    const logo =
+      settings.logoKey && deps.store
+        ? await deps.store.bytes(settings.logoKey).catch(() => null)
+        : null;
+    let draft;
+    try {
+      draft = await writeAiPost(fetch, deps.keyring, settings, body.instruction, {
+        withLogo: Boolean(logo),
+        onUsage: usage,
+      });
+    } catch (e) {
+      if (e instanceof AiQuotaError || e instanceof SocialApiError)
+        throw Problem.validation([{ path: 'instruction', message: e.message }]);
+      throw e;
+    }
+    let id = existing?.id ?? null;
+    if (!existing || body.part !== 'image') {
+      id = await this.prisma.db.$transaction(async (tx) => {
+        const data = {
+          title: draft.title,
+          caption: draft.caption,
+          hashtags: draft.hashtags,
+          // The instruction also tells AI group selection what the post is about.
+          objective: body.instruction.slice(0, 300),
+        };
+        const c = existing
+          ? await tx.socialContent.update({
+              where: { id: existing.id },
+              data: { ...data, version: { increment: 1 } },
+            })
+          : await tx.socialContent.create({
+              data: {
+                ...data,
+                brand: body.brand,
+                status: 'draft',
+                organizationId: actor.organizationId,
+                createdBy: actor.userId,
+              },
+            });
+        await this.audited(tx, actor, 'social_content.ai_post', 'social_content', c.id, {
+          provider: settings.textProvider,
+          regenerated: Boolean(existing),
+          part: body.part,
+        });
+        return c.id;
+      });
+    }
+    if (!id) throw Problem.notFound();
+    let imageNote: string | null = null;
+    if (body.withImage && body.part !== 'text') {
+      if (!view.ready.image)
+        imageNote =
+          'AI pictures are off or no OpenAI key is saved (AI settings). Upload a photo instead.';
+      else {
+        try {
+          const size = generationSize(settings.imageModel, 1080, 1350);
+          const bytes = await drawImage(fetch, deps.keyring, settings, draft.imagePrompt, size, {
+            onUsage: usage,
+            references: logo ? [{ bytes: logo, name: 'logo.png', mimeType: 'image/png' }] : [],
+          });
+          const current = await this.content(actor, id);
+          const old = current.media.find((m) => m.name.startsWith('AI picture'));
+          await this.uploadMedia(
+            actor,
+            id,
+            {
+              buffer: Buffer.from(bytes),
+              mimetype: 'image/jpeg',
+              originalname: 'AI picture.jpg',
+              size: bytes.byteLength,
+            },
+            old?.id ?? null,
+          );
+        } catch (e) {
+          if (e instanceof AiQuotaError || e instanceof SocialApiError) imageNote = e.message;
+          else throw e;
+        }
+      }
+    }
+    return { content: await this.getContent(actor, id), imageNote };
   }
 }
