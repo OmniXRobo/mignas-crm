@@ -30,6 +30,8 @@ export interface PollResult {
   events: InboundEvent[];
   /** Saved as the account's poll state for next time. */
   state: Record<string, unknown>;
+  /** Part of the read failed (say a missing permission) though the rest was kept. */
+  problem?: string | null;
 }
 
 /** What the CRM can do on one platform; missing methods mean the platform's API does not allow it. */

@@ -6,8 +6,10 @@ import { accessToken } from './oauth.js';
 import type { SocialDeps } from './types.js';
 
 /**
- * Reads comments and DMs from platforms without webhooks for them (YouTube, X, LinkedIn), each on
- * its own interval. Errors are kept on the account for the settings screen.
+ * Reads comments and DMs on each platform's own interval: YouTube, X and LinkedIn have no
+ * webhooks for them, and Facebook and Instagram are read too so the inbox fills even when Meta's
+ * webhooks do not arrive (ADR 0052). Errors are kept on the account for the settings screen; a
+ * poll clears only an error a poll left, never a publishing error.
  */
 export async function sweepPoll(
   deps: SocialDeps,
@@ -18,8 +20,9 @@ export async function sweepPoll(
   const accounts = await deps.prisma.socialAccount.findMany({
     where: {
       enabled: true,
-      platform: { in: ['youtube', 'x', 'linkedin'] },
-      credentialsEnc: { not: null },
+      platform: { in: ['youtube', 'x', 'linkedin', 'facebook', 'instagram'] },
+      // Instagram accounts use their Facebook Page's token.
+      OR: [{ credentialsEnc: { not: null } }, { parentId: { not: null } }],
     },
   });
   for (const a of accounts) {
@@ -44,24 +47,37 @@ export async function sweepPoll(
         });
         pollState = { postUrns: posts.map((p) => p.externalId).filter(Boolean) };
       }
+      const parent = a.parentId
+        ? await deps.prisma.socialAccount.findUnique({ where: { id: a.parentId } })
+        : null;
+      if (a.parentId && !parent?.enabled) continue;
       const token = await accessToken(deps, a.id);
       const r = await adapter.poll({
         deps,
         fetch: fetcher,
         account: { ...a, pollState },
-        parent: null,
+        parent,
         token,
       });
       for (const e of r.events) {
         if (await fileEvent(deps.prisma, a, e)) result.messages++;
       }
+      if (r.problem) result.errors++;
+      // A poll's own error carries the poll's time; anything else (publishing) is left alone.
+      const pollError =
+        a.lastErrorAt !== null &&
+        a.lastPolledAt !== null &&
+        a.lastErrorAt.getTime() === a.lastPolledAt.getTime();
       await deps.prisma.socialAccount.update({
         where: { id: a.id },
         data: {
           lastPolledAt: now,
           pollState: r.state as Prisma.InputJsonObject,
-          lastError: null,
-          lastErrorAt: null,
+          ...(r.problem
+            ? { lastError: r.problem, lastErrorAt: now }
+            : pollError || !a.lastError
+              ? { lastError: null, lastErrorAt: null }
+              : {}),
         },
       });
     } catch (e) {
