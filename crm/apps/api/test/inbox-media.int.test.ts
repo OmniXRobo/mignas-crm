@@ -51,6 +51,8 @@ let visaExec: Agent;
 let manager: Agent;
 let founder: Agent;
 const sent: Record<string, unknown>[] = [];
+/** Meta refuses free text to this number: outside the 24-hour window (ADR 0055). */
+let refuseTo: string | null = null;
 const uploads: { type: string; fileName: string; bytes: Buffer }[] = [];
 let seq = 0;
 
@@ -121,7 +123,12 @@ function startGraph(): Promise<string> {
         return;
       }
       if (req.method === 'POST' && url === `/v25.0/${PHONE_ID}/messages`) {
-        sent.push(JSON.parse(raw.toString()) as Record<string, unknown>);
+        const body = JSON.parse(raw.toString()) as Record<string, unknown>;
+        sent.push(body);
+        if (refuseTo && body.to === refuseTo && body.type !== 'template') {
+          send(400, { error: { message: 'Re-engagement message', code: 131047 } });
+          return;
+        }
         seq += 1;
         send(200, { messages: [{ id: `wamid.MOUT${String(seq)}` }] });
         return;
@@ -487,6 +494,8 @@ describe('forwarding', () => {
       where: { id: omar },
       data: { lastInboundAt: new Date(Date.now() - 48 * 3600_000) },
     });
+    // The CRM sends; Meta refuses outside the window (ADR 0055).
+    refuseTo = '971502220001';
     const r = (
       await exec1
         .post(`/api/v1/inbox/messages/${text?.id ?? ''}/forward`)
@@ -495,6 +504,7 @@ describe('forwarding', () => {
     ).body as ForwardResult;
     expect(r.results[0]).toMatchObject({ ok: false });
     expect(r.results[0]?.error).toMatch(/24 hours/);
+    refuseTo = null;
     await db.conversation.update({ where: { id: omar }, data: { lastInboundAt: new Date() } });
   });
 
