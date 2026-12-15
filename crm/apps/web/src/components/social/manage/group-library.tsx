@@ -3,6 +3,7 @@
 import {
   extractGroupLinks,
   GROUP_ACTIVITY,
+  groupUrlKey,
   GROUP_IDENTITY_KINDS,
   GROUP_KINDS,
   GROUP_SOURCE_SUPPORT,
@@ -1384,25 +1385,55 @@ function ImportDialog({
   const [categories, setCategories] = useState('');
   const [categorize, setCategorize] = useState(true);
   const [identityId, setIdentityId] = useState(identity?.id ?? '');
-  const [file, setFile] = useState<{ name: string; found: number; without: string[] } | null>(null);
+  const [files, setFiles] = useState<{ name: string; found: number }[]>([]);
+  const [without, setWithout] = useState<string[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
-  /** Reads an export (JSON or HTML), a CSV file or text in the browser: only addresses in it. */
-  const readFile = (f: File) => {
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const kindOfIdentity = (identities.data ?? []).find((i) => i.id === identityId)?.kind;
+  const searchUrl = (name: string) =>
+    kindOfIdentity === 'linkedin_profile'
+      ? `https://www.linkedin.com/search/results/groups/?keywords=${encodeURIComponent(name)}`
+      : `https://www.facebook.com/search/groups/?q=${encodeURIComponent(name)}`;
+  const appendLines = (rows: string[]) => {
+    setText((prev) => [prev.trim(), ...rows].filter(Boolean).join('\n'));
+  };
+  /**
+   * Reads exports (JSON or HTML), CSV or text files in the browser: only addresses in them are
+   * added; group names that come without an address are listed to be completed by hand.
+   */
+  const readFiles = (list: File[]) => {
     setFileError(null);
-    if (f.size > 20 * 1024 * 1024) {
+    if (list.some((f) => f.size > 20 * 1024 * 1024)) {
       setFileError(t('file.tooBig'));
       return;
     }
-    void f.text().then((content) => {
-      const r = extractGroupLinks(content);
-      setFile({ name: f.name, found: r.found.length, without: r.withoutAddress });
-      if (!r.found.length) setFileError(t('file.noneFound'));
-      setText((prev) =>
-        [prev.trim(), ...r.found.map((g) => (g.name ? `${g.url}, ${g.name}` : g.url))]
-          .filter(Boolean)
-          .join('\n'),
-      );
-    });
+    void Promise.all(list.map(async (f) => ({ f, r: extractGroupLinks(await f.text()) }))).then(
+      (read) => {
+        setFiles((prev) => [
+          ...prev,
+          ...read.map(({ f, r }) => ({ name: f.name, found: r.found.length })),
+        ]);
+        appendLines(
+          read.flatMap(({ r }) => r.found.map((g) => (g.name ? `${g.url}, ${g.name}` : g.url))),
+        );
+        const foundNames = new Set(
+          read.flatMap(({ r }) => r.found.flatMap((g) => (g.name ? [g.name.toLowerCase()] : []))),
+        );
+        setWithout((prev) =>
+          [...new Set([...prev, ...read.flatMap(({ r }) => r.withoutAddress)])].filter(
+            (n) => !foundNames.has(n.toLowerCase()),
+          ),
+        );
+        if (read.every(({ r }) => !r.found.length && !r.withoutAddress.length))
+          setFileError(t('file.noneFound'));
+      },
+    );
+  };
+  const addLink = (name: string) => {
+    const k = groupUrlKey(links[name] ?? '');
+    if (!k) return;
+    appendLines([`${k.url}, ${name}`]);
+    setWithout((w) => w.filter((x) => x !== name));
   };
   const run = useMutation({
     mutationFn: () =>
@@ -1455,30 +1486,64 @@ function ImportDialog({
             <input
               {...p}
               type="file"
+              multiple
               accept=".json,.html,.htm,.csv,.txt,application/json,text/html,text/csv,text/plain"
               className="text-sm file:me-3 file:rounded-lg file:border file:border-line file:bg-surface2 file:px-3 file:py-1.5"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) readFile(f);
+                const list = [...(e.target.files ?? [])];
+                if (list.length) readFiles(list);
                 e.target.value = '';
               }}
             />
           )}
         </Field>
-        {file ? (
-          <div className="rounded-lg bg-surface2 p-3 text-xs">
-            <p>{t('file.read', { name: file.name, n: file.found })}</p>
-            {file.without.length ? (
-              <details className="mt-1">
-                <summary className="cursor-pointer text-warning">
-                  {t('file.without', { n: file.without.length })}
-                </summary>
-                <ul className="mt-1 max-h-32 overflow-y-auto text-muted">
-                  {file.without.slice(0, 200).map((n) => (
-                    <li key={n}>{n}</li>
+        {files.length ? (
+          <div className="flex flex-col gap-2 rounded-lg bg-surface2 p-3 text-xs">
+            {files.map((f, i) => (
+              <p key={`${f.name}-${String(i)}`}>{t('file.read', { name: f.name, n: f.found })}</p>
+            ))}
+            {without.length ? (
+              <div className="flex flex-col gap-1">
+                <p className="text-warning">{t('file.without', { n: without.length })}</p>
+                <ul className="flex max-h-60 flex-col gap-1.5 overflow-y-auto">
+                  {without.slice(0, 300).map((n) => (
+                    <li key={n} className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate font-medium">{n}</span>
+                      <a
+                        href={searchUrl(n)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-link"
+                      >
+                        <ExternalLink className="size-3" aria-hidden />
+                        {kindOfIdentity === 'linkedin_profile'
+                          ? t('file.findLinkedin')
+                          : t('file.findFacebook')}
+                      </a>
+                      <input
+                        type="url"
+                        aria-label={t('file.pasteFor', { name: n })}
+                        placeholder={t('file.pasteHere')}
+                        value={links[n] ?? ''}
+                        onChange={(e) => {
+                          setLinks((l) => ({ ...l, [n]: e.target.value }));
+                        }}
+                        className="h-8 w-56 rounded-md border border-line bg-surface px-2"
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={!groupUrlKey(links[n] ?? '')}
+                        onClick={() => {
+                          addLink(n);
+                        }}
+                      >
+                        {t('file.add')}
+                      </Button>
+                    </li>
                   ))}
                 </ul>
-              </details>
+              </div>
             ) : null}
           </div>
         ) : null}

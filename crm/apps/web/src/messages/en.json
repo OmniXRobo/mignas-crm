@@ -3116,11 +3116,16 @@
     "noAccount": "No account",
     "file": {
       "tooBig": "The file is larger than 20 MB. Upload only the groups part of the export.",
-      "noneFound": "No Facebook or LinkedIn group addresses were found in this file.",
+      "noneFound": "No Facebook or LinkedIn groups were found in these files.",
       "label": "Export or CSV file",
-      "hint": "Facebook “Download your information” (JSON or HTML), LinkedIn “Get a copy of your data”, or a CSV file. It is read in your browser.",
+      "hint": "You can choose several files at once. From the Facebook export use the groups folder: your_groups.json, group_membership_activity.json, posts_in_groups.json and your_pending_group_posts.json. LinkedIn: Get a copy of your data. Or any CSV file. Files are read in your browser.",
       "read": "{name}: {n} group addresses found and added below.",
-      "without": "{n} group names had no address in the file. Add their addresses by hand."
+      "without": "{n, plural, one {# group came} other {# groups came}} without an address in the file (Facebook exports usually list groups by name only). Open each one on Facebook, copy the address from the browser and paste it here.",
+      "findFacebook": "Find on Facebook",
+      "findLinkedin": "Find on LinkedIn",
+      "pasteFor": "Group address for {name}",
+      "pasteHere": "Paste the group address",
+      "add": "Add"
     },
     "allAccounts": "All accounts",
     "allCategories": "All categories",

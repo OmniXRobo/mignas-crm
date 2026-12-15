@@ -171,9 +171,40 @@ export interface GroupIdentityView {
 }
 
 /**
+ * Facebook's "Download your information" JSON writes UTF-8 text as one \u00XX escape per byte, so
+ * Arabic and other non-Latin names arrive garbled ("Ø§Ù"). Such text is re-read as UTF-8; text
+ * that is not of that shape is returned unchanged.
+ */
+export function fixFacebookText(v: string): string {
+  // eslint-disable-next-line no-control-regex
+  if (!/[\u0080-\u00ff]/.test(v) || /[^\u0000-\u00ff]/.test(v)) return v;
+  try {
+    const bytes = Uint8Array.from(v, (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return v;
+  }
+}
+
+/** "You joined X.", "You became a member of X." and similar Facebook titles: the group's name. */
+function joinedName(title: string): string | null {
+  const m =
+    /\b(?:joined|became a member of|are now a member of|requested to join|were added to|posted in)\s+(?:the group\s+)?(.+?)\.?$/i.exec(
+      title.trim(),
+    );
+  const name = m?.[1]?.trim();
+  return name && !/^(a|the) group$/i.test(name) ? name : null;
+}
+
+/**
  * Group addresses (and names) found in a file: a platform data export (JSON or HTML), a CSV file
  * or any text. Only addresses actually in the file are returned; names found without an address
  * are listed separately so a person can add them, never guessed (ADR 0058).
+ *
+ * Facebook exports (`this_profile's_activity_across_facebook/groups/`): `your_groups.json` lists
+ * the groups the profile manages and `group_membership_activity.json` the groups it joined, by
+ * name; `posts_in_groups.json` and `your_pending_group_posts.json` can hold links into the groups.
+ * Older `data: [{ name }]` and newer `label_values: [{ label, value, href }]` entries are both read.
  */
 export function extractGroupLinks(textIn: string): {
   found: { url: string; name: string | null }[];
@@ -193,7 +224,7 @@ export function extractGroupLinks(textIn: string): {
     else if (!had.name && clean) had.name = clean;
   };
   let json: unknown = undefined;
-  const trimmed = textIn.trim();
+  const trimmed = textIn.trim().replace(/^\uFEFF/, '');
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
       json = JSON.parse(trimmed);
@@ -203,6 +234,7 @@ export function extractGroupLinks(textIn: string): {
   }
   if (json !== undefined) {
     const NAME_KEYS = ['name', 'title', 'group_name', 'groupname', 'group'];
+    const PLAIN_NAME_KEYS = ['name', 'group_name', 'groupname'];
     const walk = (v: unknown, path: string) => {
       if (Array.isArray(v)) {
         v.forEach((x) => {
@@ -212,19 +244,51 @@ export function extractGroupLinks(textIn: string): {
       }
       if (!v || typeof v !== 'object') return;
       const o = v as Record<string, unknown>;
-      const strings = Object.entries(o).filter(
-        (e): e is [string, string] => typeof e[1] === 'string',
-      );
+      const strings = Object.entries(o)
+        .filter((e): e is [string, string] => typeof e[1] === 'string')
+        .map(([k, x]) => [k, fixFacebookText(x)] as [string, string]);
+      // Newer exports: [{ label: 'Name', value: '…' }, { label: 'URL', href: '…' }].
+      const labels = Array.isArray(o.label_values)
+        ? (o.label_values as unknown[]).flatMap((l) => {
+            if (!l || typeof l !== 'object') return [];
+            const r = l as Record<string, unknown>;
+            return [
+              {
+                label: typeof r.label === 'string' ? r.label.toLowerCase().trim() : '',
+                value: typeof r.value === 'string' ? fixFacebookText(r.value) : '',
+                href: typeof r.href === 'string' ? r.href : '',
+              },
+            ];
+          })
+        : [];
+      const labelName = labels.find((l) =>
+        ['name', 'group', 'group name', 'group_name', 'title'].includes(l.label),
+      )?.value;
       const nameEntry = strings.find(([k]) => NAME_KEYS.includes(k.toLowerCase()));
-      const urls = strings.flatMap(([, x]) => x.match(URL_RE) ?? []);
-      for (const u of urls) add(u, nameEntry?.[1] ?? null);
-      // A title is often a sentence ("You joined …"): only a name counts without an address.
-      const plainName = strings.find(([k]) =>
-        ['name', 'group_name', 'groupname'].includes(k.toLowerCase()),
-      );
-      if (!urls.length && plainName && /group/i.test(path)) named.add(plainName[1].trim());
+      const urls = [
+        ...strings.flatMap(([, x]) => x.match(URL_RE) ?? []),
+        ...labels.flatMap((l) => [
+          ...(l.href.match(URL_RE) ?? []),
+          ...(l.value.match(URL_RE) ?? []),
+        ]),
+      ];
+      const plainName =
+        labelName ?? strings.find(([k]) => PLAIN_NAME_KEYS.includes(k.toLowerCase()))?.[1];
+      const title = strings.find(([k]) => k.toLowerCase() === 'title')?.[1];
+      const titleName = title
+        ? (joinedName(title) ?? (/^you\b/i.test(title.trim()) ? null : title))
+        : null;
+      const otherName = nameEntry && nameEntry[0].toLowerCase() !== 'title' ? nameEntry[1] : null;
+      for (const u of urls) add(u, plainName ?? titleName ?? otherName);
+      if (!urls.length && /group/i.test(path) && !/attachments|media|comments/i.test(path)) {
+        // A title is often a sentence ("You joined …"): only its group name is taken.
+        const fromTitle = title ? joinedName(title) : null;
+        const hasData = Array.isArray(o.data) && o.data.length > 0;
+        const n = plainName ?? (hasData ? null : fromTitle);
+        if (n?.trim()) named.add(n.trim());
+      }
       for (const [k, x] of Object.entries(o))
-        if (x && typeof x === 'object') walk(x, `${path}/${k}`);
+        if (x && typeof x === 'object' && k !== 'label_values') walk(x, `${path}/${k}`);
     };
     walk(json, '');
   } else {
