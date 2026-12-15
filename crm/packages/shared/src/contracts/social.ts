@@ -297,6 +297,41 @@ export function isGeminiFreeTierModel(model: string): boolean {
   return GEMINI_FREE_TIER_MODELS.some((m) => m.id === model);
 }
 
+/** Company details for AI posts (ADR 0061). The logo is uploaded on its own. */
+export const socialAiBrandSchema = z.object({
+  companyName: z.string().trim().max(120).default(''),
+  website: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => !v || /^https?:\/\/[^\s]+$/i.test(v), 'Use a full https:// address.')
+    .default(''),
+  whatsappNumbers: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^\+?[0-9 ()-]{6,24}$/, 'Use a phone number such as +971 50 123 4567.'),
+    )
+    .max(10)
+    .default([]),
+  /** Any other line the AI may add (address, email, licence number). */
+  contactLine: z.string().trim().max(300).default(''),
+});
+export type SocialAiBrand = z.output<typeof socialAiBrandSchema>;
+export const SOCIAL_AI_BRAND_DEFAULTS: SocialAiBrand = socialAiBrandSchema.parse({});
+
+/** OpenAI text models offered on AI settings, cheapest last (prices: ADR 0061). */
+export const OPENAI_TEXT_MODELS = [
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra (recommended)' },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol (higher quality)' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna (lowest cost)' },
+] as const;
+export const OPENAI_IMAGE_MODELS = [
+  { id: 'gpt-image-2.6-sunburst', label: 'GPT Image 2.6 Sunburst (recommended)' },
+  { id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare' },
+] as const;
+
 export const socialAiSettingsSchema = z
   .object({
     textProvider: z.enum(SOCIAL_TEXT_PROVIDERS),
@@ -317,6 +352,11 @@ export const socialAiSettingsSchema = z
     hashtags: z.string().trim().max(500).default(''),
     /** Plans are drafted this many hours before their time. */
     prepareHours: z.number().int().min(1).max(336).default(48),
+    /**
+     * The business's details the AI reuses in every post and picture (ADR 0061): its name,
+     * website and registered WhatsApp numbers. Left out keeps what is saved.
+     */
+    brand: socialAiBrandSchema.optional(),
   })
   .superRefine((v, ctx) => {
     if (v.textProvider === 'gemini' && !isGeminiFreeTierModel(v.textModel))
@@ -341,6 +381,9 @@ export interface SocialAiSettingsView {
   language: 'en' | 'ar' | 'both';
   hashtags: string;
   prepareHours: number;
+  brand: SocialAiBrand;
+  /** A logo is saved for AI pictures. */
+  hasLogo: boolean;
   /**
    * Text and AI photos can be made (keys present for the chosen providers). Image is false when
    * AI photos are off: people then upload their own.
@@ -348,10 +391,11 @@ export interface SocialAiSettingsView {
   ready: { text: boolean; image: boolean };
 }
 
+/** OpenAI is the recommended provider for both captions and pictures (ADR 0061). */
 export const SOCIAL_AI_DEFAULTS = {
-  textProvider: 'anthropic',
-  textModel: 'claude-sonnet-5-5',
-  imageModel: 'gpt-image-2',
+  textProvider: 'openai',
+  textModel: 'gpt-6.1-terra',
+  imageModel: 'gpt-image-2.6-sunburst',
   imageProvider: 'none',
   brandVoice: '',
   imageStyle: '',
@@ -616,4 +660,32 @@ function zonedToUtc(y: number, mo: number, d: number, h: number, mi: number, tz:
     guess += Date.UTC(y, mo - 1, d, h, mi) - asUtc;
   }
   return new Date(guess);
+}
+
+/** AI use this month and in total (ADR 0061), from the CRM's own log of each call. */
+export interface SocialAiUsageView {
+  since: string;
+  rows: {
+    provider: string;
+    model: string;
+    kind: 'text' | 'image';
+    calls: number;
+    inputTokens: number;
+    outputTokens: number;
+    images: number;
+    /** Estimated US dollars; null when the model's price is not known to the CRM. */
+    costUsd: number | null;
+  }[];
+  totalUsd: number;
+  /** Some calls used a model without a known price: the total is lower than the bill. */
+  partial: boolean;
+}
+
+export const socialAiTestSchema = z.object({ what: z.enum(['text', 'image']).default('text') });
+export interface SocialAiTestView {
+  ok: boolean;
+  provider: string;
+  model: string;
+  message: string;
+  ms: number;
 }

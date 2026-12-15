@@ -1,21 +1,15 @@
 'use client';
 
 import {
-  GEMINI_DEFAULT_MODEL,
-  GEMINI_FREE_TIER_MODELS,
-  isGeminiFreeTierModel,
   type MetaCheckView,
   type SocialReconnectView,
-  SOCIAL_AI_DEFAULTS,
   SOCIAL_PLATFORM_INFO,
   SOCIAL_PLATFORMS,
   type SocialAccountView,
-  type SocialAiSettingsView,
   type SocialMetaConnectView,
   type SocialMetaPagesView,
   type SocialPlatform,
   type SocialSetupView,
-  type SocialTextProvider,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -27,7 +21,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -44,6 +37,7 @@ import { Field, Input, Select } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
 import { Switch } from '../ui/switch';
+import { AiSettingsCard } from './ai-settings';
 import { PLATFORM_LABEL, PlatformIcon } from './platform';
 
 const KEY = ['social', 'setup'] as const;
@@ -94,14 +88,20 @@ export function SocialSettingsPage() {
               <PlatformCard key={p} platform={p} setup={setup.data} />
             ))}
           </div>
-          <AiCard ai={setup.data.ai} />
+          <AiSettingsCard ai={setup.data.ai} />
         </>
       )}
     </Page>
   );
 }
 
-function PlatformCard({ platform, setup }: { platform: SocialPlatform; setup: SocialSetupView }) {
+export function PlatformCard({
+  platform,
+  setup,
+}: {
+  platform: SocialPlatform;
+  setup: SocialSetupView;
+}) {
   const t = useTranslations('socialSettings');
   const info = SOCIAL_PLATFORM_INFO[platform];
   const accounts = setup.accounts.filter((a) => a.platform === platform);
@@ -805,312 +805,5 @@ function AppDialog({
         </div>
       </form>
     </Dialog>
-  );
-}
-
-function AiCard({ ai }: { ai: SocialAiSettingsView }) {
-  const t = useTranslations('socialSettings');
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [form, setForm] = useState({
-    textProvider: ai.textProvider,
-    textModel: ai.textModel,
-    imageModel: ai.imageModel,
-    imageProvider: ai.imageProvider,
-    brandVoice: ai.brandVoice,
-    imageStyle: ai.imageStyle,
-    language: ai.language,
-    hashtags: ai.hashtags,
-    prepareHours: ai.prepareHours,
-  });
-  const [anthropicKey, setAnthropicKey] = useState('');
-  const [openaiKey, setOpenaiKey] = useState('');
-  const [geminiKey, setGeminiKey] = useState('');
-  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
-    setForm((f) => ({ ...f, [k]: v }));
-  };
-  const save = useMutation({
-    mutationFn: () =>
-      api('/social/setup/ai', {
-        method: 'PUT',
-        body: {
-          ...form,
-          ...(anthropicKey ? { anthropicKey } : {}),
-          ...(openaiKey ? { openaiKey } : {}),
-          ...(geminiKey ? { geminiKey } : {}),
-        },
-      }),
-    onSuccess: () => {
-      setAnthropicKey('');
-      setOpenaiKey('');
-      setGeminiKey('');
-      toast(t('aiSaved'), 'success');
-      void qc.invalidateQueries({ queryKey: ['social'] });
-    },
-  });
-  return (
-    <Card className="flex flex-col gap-4">
-      <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Sparkles className="size-5" aria-hidden />
-          {t('aiTitle')}
-        </h2>
-        <p className="mt-1 text-sm text-muted">{t('aiHelp')}</p>
-        <div className="mt-2 flex flex-wrap gap-1">
-          <Badge tone={ai.ready.text ? 'success' : 'warning'}>
-            {ai.ready.text ? t('textReady') : t('textNotReady')}
-          </Badge>
-          <Badge tone={ai.imageProvider === 'none' || ai.ready.image ? 'success' : 'warning'}>
-            {ai.imageProvider === 'none'
-              ? t('imageOwn')
-              : ai.ready.image
-                ? t('imageReady')
-                : t('imageNotReady')}
-          </Badge>
-        </div>
-      </div>
-      <form
-        className="grid gap-4 md:grid-cols-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field label={t('textProvider')}>
-          {(p) => (
-            <Select
-              {...p}
-              value={form.textProvider}
-              onChange={(e) => {
-                const next = e.target.value as SocialTextProvider;
-                set('textProvider', next);
-                // Gemini is offered on free-tier models only; other providers take a typed model.
-                if (next === 'gemini' && !isGeminiFreeTierModel(form.textModel))
-                  set('textModel', GEMINI_DEFAULT_MODEL);
-                if (next === 'anthropic' && isGeminiFreeTierModel(form.textModel))
-                  set('textModel', SOCIAL_AI_DEFAULTS.textModel);
-                if (next === 'openai' && isGeminiFreeTierModel(form.textModel))
-                  set('textModel', '');
-              }}
-            >
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="openai">OpenAI</option>
-              <option value="gemini">{t('geminiFree')}</option>
-            </Select>
-          )}
-        </Field>
-        {form.textProvider === 'gemini' ? (
-          <Field
-            label={t('textModel')}
-            hint={t('geminiModelHint')}
-            error={fieldError(save.error, 'textModel')}
-          >
-            {(p) => (
-              <Select
-                {...p}
-                dir="ltr"
-                value={form.textModel}
-                onChange={(e) => {
-                  set('textModel', e.target.value);
-                }}
-              >
-                {GEMINI_FREE_TIER_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} ({m.id})
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : (
-          <Field label={t('textModel')} error={fieldError(save.error, 'textModel')}>
-            {(p) => (
-              <Input
-                {...p}
-                dir="ltr"
-                value={form.textModel}
-                onChange={(e) => {
-                  set('textModel', e.target.value);
-                }}
-              />
-            )}
-          </Field>
-        )}
-        <Field label={t('imageProvider')} hint={t('imageProviderHint')}>
-          {(p) => (
-            <Select
-              {...p}
-              value={form.imageProvider}
-              onChange={(e) => {
-                set('imageProvider', e.target.value as 'none' | 'openai');
-              }}
-            >
-              <option value="none">{t('imageSource.none')}</option>
-              <option value="openai">{t('imageSource.openai')}</option>
-            </Select>
-          )}
-        </Field>
-        {form.imageProvider === 'openai' ? (
-          <Field
-            label={t('imageModel')}
-            hint={t('imageModelHint')}
-            error={fieldError(save.error, 'imageModel')}
-          >
-            {(p) => (
-              <Input
-                {...p}
-                dir="ltr"
-                value={form.imageModel}
-                onChange={(e) => {
-                  set('imageModel', e.target.value);
-                }}
-              />
-            )}
-          </Field>
-        ) : null}
-        <Field label={t('language')}>
-          {(p) => (
-            <Select
-              {...p}
-              value={form.language}
-              onChange={(e) => {
-                set('language', e.target.value as 'en' | 'ar' | 'both');
-              }}
-            >
-              <option value="en">{t('lang.en')}</option>
-              <option value="ar">{t('lang.ar')}</option>
-              <option value="both">{t('lang.both')}</option>
-            </Select>
-          )}
-        </Field>
-        <Field
-          label={t('anthropicKey')}
-          hint={ai.hasAnthropicKey ? t('keySaved') : t('keyMissing')}
-          error={fieldError(save.error, 'anthropicKey')}
-        >
-          {(p) => (
-            <Input
-              {...p}
-              type="password"
-              dir="ltr"
-              autoComplete="off"
-              value={anthropicKey}
-              onChange={(e) => {
-                setAnthropicKey(e.target.value);
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          label={t('openaiKey')}
-          hint={ai.hasOpenaiKey ? t('keySaved') : t('keyMissing')}
-          error={fieldError(save.error, 'openaiKey')}
-        >
-          {(p) => (
-            <Input
-              {...p}
-              type="password"
-              dir="ltr"
-              autoComplete="off"
-              value={openaiKey}
-              onChange={(e) => {
-                setOpenaiKey(e.target.value);
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          label={t('geminiKey')}
-          hint={`${ai.hasGeminiKey ? t('keySaved') : t('keyMissing')} ${t('geminiKeyHint')}`}
-          error={fieldError(save.error, 'geminiKey')}
-        >
-          {(p) => (
-            <Input
-              {...p}
-              type="password"
-              dir="ltr"
-              autoComplete="off"
-              value={geminiKey}
-              onChange={(e) => {
-                setGeminiKey(e.target.value);
-              }}
-            />
-          )}
-        </Field>
-        <div className="md:col-span-2">
-          <Field label={t('brandVoice')} hint={t('brandVoiceHint')}>
-            {(p) => (
-              <textarea
-                {...p}
-                rows={4}
-                maxLength={3000}
-                dir="auto"
-                value={form.brandVoice}
-                onChange={(e) => {
-                  set('brandVoice', e.target.value);
-                }}
-                className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none"
-              />
-            )}
-          </Field>
-        </div>
-        {form.imageProvider === 'openai' ? (
-          <Field label={t('imageStyle')} hint={t('imageStyleHint')}>
-            {(p) => (
-              <Input
-                {...p}
-                maxLength={1000}
-                dir="auto"
-                value={form.imageStyle}
-                onChange={(e) => {
-                  set('imageStyle', e.target.value);
-                }}
-              />
-            )}
-          </Field>
-        ) : null}
-        <Field label={t('hashtags')}>
-          {(p) => (
-            <Input
-              {...p}
-              maxLength={500}
-              dir="auto"
-              value={form.hashtags}
-              onChange={(e) => {
-                set('hashtags', e.target.value);
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          label={t('prepareHours')}
-          hint={t('prepareHoursHint')}
-          error={fieldError(save.error, 'prepareHours')}
-        >
-          {(p) => (
-            <Input
-              {...p}
-              type="number"
-              min={1}
-              max={336}
-              value={form.prepareHours}
-              onChange={(e) => {
-                set('prepareHours', Number(e.target.value));
-              }}
-            />
-          )}
-        </Field>
-        {save.error && !(save.error instanceof ApiError && save.error.problem.errors?.length) ? (
-          <div className="md:col-span-2">
-            <ProblemNote error={save.error} />
-          </div>
-        ) : null}
-        <div className="flex justify-end md:col-span-2">
-          <Button type="submit" busy={save.isPending}>
-            {t('save')}
-          </Button>
-        </div>
-      </form>
-    </Card>
   );
 }

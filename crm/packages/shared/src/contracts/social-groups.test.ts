@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractGroupLinks,
+  groupSearchUrl,
+  groupUrlKey,
+  isNameOnlyGroupUrl,
   groupLimitsSchema,
   socialProtectionSettingsSchema,
 } from './social-groups.js';
@@ -100,7 +103,7 @@ describe('Facebook "Download your information" groups files (ADR 0058)', () => {
       }),
       { fileName: 'your_groups.json' },
     );
-    expect(r).toEqual({ found: [], withoutAddress: ['UAE Tours Club'] });
+    expect(r).toMatchObject({ found: [], withoutAddress: ['UAE Tours Club'] });
   });
 
   it('pairs post links with the Group entry beside them (pending posts, admin actions)', () => {
@@ -142,7 +145,7 @@ describe('Facebook "Download your information" groups files (ADR 0058)', () => {
     expect(extractGroupLinks(JSON.stringify(pending)).found).toEqual([
       { url: 'https://www.facebook.com/groups/261763574395000', name: 'Business for sale Dubai' },
     ]);
-    expect(extractGroupLinks(JSON.stringify(admin))).toEqual({
+    expect(extractGroupLinks(JSON.stringify(admin))).toMatchObject({
       found: [{ url: 'https://www.facebook.com/groups/psaoil', name: 'Global Fuel Traders' }],
       withoutAddress: [],
     });
@@ -185,5 +188,52 @@ describe('protection settings', () => {
       duplicateWindowDays: 30,
     });
     expect(l.maxPer24hLinkedin).toBeNull();
+  });
+});
+
+describe('group names, ids and nested JSON (simplified import)', () => {
+  it('turns a group id into its address and keeps nested names', () => {
+    const r = extractGroupLinks(
+      JSON.stringify({
+        export: {
+          account: 'My profile',
+          joined_groups: [
+            { group_id: '123456789012', name: 'UAE Business for Sale' },
+            { name: 'Restaurants Dubai', url: 'https://www.facebook.com/groups/restodubai/' },
+            { name: 'Investors GCC' },
+          ],
+        },
+      }),
+      { fileName: 'my_groups.json' },
+    );
+    expect(r.found).toEqual([
+      { url: 'https://www.facebook.com/groups/123456789012', name: 'UAE Business for Sale' },
+      { url: 'https://www.facebook.com/groups/restodubai', name: 'Restaurants Dubai' },
+    ]);
+    expect(r.withoutAddress).toEqual(['Investors GCC']);
+  });
+
+  it('keeps a group known by name only as a search address with its own key', () => {
+    const url = groupSearchUrl('facebook_group', 'Dubai, Hotels & Cafés');
+    const k = groupUrlKey(url);
+    expect(k?.kind).toBe('facebook_group');
+    expect(k?.key).toBe('fbname:dubai, hotels & cafés');
+    expect(isNameOnlyGroupUrl(url)).toBe(true);
+    expect(isNameOnlyGroupUrl('https://www.facebook.com/groups/123')).toBe(false);
+    expect(groupUrlKey(groupSearchUrl('linkedin_group', 'Oil Traders'))?.key).toBe(
+      'liname:oil traders',
+    );
+  });
+});
+
+describe('import problems are explained', () => {
+  it('says when a JSON file is broken or has no groups', () => {
+    const broken = extractGroupLinks('{"groups": [', { fileName: 'groups.json' });
+    expect(broken.problem).toBe('invalid_json');
+    expect(broken.detail).toBeTruthy();
+    const none = extractGroupLinks(JSON.stringify({ settings: { theme: 'dark' } }));
+    expect(none.problem).toBe('no_groups');
+    const ok = extractGroupLinks('https://www.facebook.com/groups/abc');
+    expect(ok.problem).toBeNull();
   });
 });

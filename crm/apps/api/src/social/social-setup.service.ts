@@ -2,8 +2,14 @@ import { Injectable } from '@nestjs/common';
 import {
   AI_KEY_CONTEXT,
   AI_SETTINGS_KEY,
+  accessToken,
   aiView,
   appSecretContext,
+  askText,
+  drawImage,
+  generationSize,
+  logoPng,
+  usageRecorder,
   authorizeUrl,
   checkInstagramAccount,
   checkMetaPageToken,
@@ -28,6 +34,8 @@ import {
   type MetaCheckView,
   OAUTH_PLATFORMS,
   scopeFilter,
+  type SocialAiTestView,
+  type SocialAiUsageView,
   type SocialAccountView,
   type socialAiSettingsSchema,
   type SocialAiSettingsView,
@@ -40,6 +48,8 @@ import {
   type SocialSetupView,
 } from '@flydesk/shared';
 import type { Prisma } from '@flydesk/db';
+import type { Response } from 'express';
+import { uuidv7 } from 'uuidv7';
 import type { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
@@ -798,7 +808,7 @@ export class SocialSetupService {
     q: { code?: unknown; state?: unknown; error?: unknown; error_description?: unknown },
   ): Promise<string> {
     const back = (params: Record<string, string>) =>
-      `${this.social.staffOrigin}/settings/social?${new URLSearchParams(params).toString()}`;
+      `${this.social.staffOrigin}/social/manage?${new URLSearchParams({ tab: 'accounts', ...params }).toString()}`;
     try {
       this.manager(actor);
       if (!isOAuthPlatform(platform)) throw new SocialApiError('Unknown platform.');
@@ -968,6 +978,8 @@ export class SocialSetupService {
       language: input.language,
       hashtags: input.hashtags,
       prepareHours: input.prepareHours,
+      brand: input.brand ?? current.brand,
+      logoKey: current.logoKey ?? null,
     };
     await this.prisma.db.$transaction(async (tx) => {
       await tx.appSetting.upsert({
@@ -1012,5 +1024,220 @@ export class SocialSetupService {
     if (e instanceof SocialApiError) return e.message;
     if (e instanceof Problem) return e.message;
     return 'Something went wrong. Try again.';
+  }
+
+  // ───────────── AI settings: logo, test and usage (ADR 0061) ─────────────
+
+  private async storeAi(actor: StaffActor, next: StoredAiSettings, action: string, meta: object) {
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.appSetting.upsert({
+        where: {
+          organizationId_key: { organizationId: actor.organizationId, key: AI_SETTINGS_KEY },
+        },
+        create: {
+          organizationId: actor.organizationId,
+          key: AI_SETTINGS_KEY,
+          value: { ...next },
+          updatedBy: actor.userId,
+        },
+        update: { value: { ...next }, updatedBy: actor.userId },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        action,
+        entityType: 'app_setting',
+        entityId: null,
+        metadata: { ...meta },
+      });
+    });
+  }
+
+  /** The logo AI pictures use. Replaces the saved one. */
+  async saveLogo(actor: StaffActor, bytes: Uint8Array): Promise<SocialAiSettingsView> {
+    this.manager(actor);
+    const deps = this.social.deps;
+    if (!deps.store) throw Problem.notConfigured('File storage is not set up on this server.');
+    let png: Uint8Array;
+    try {
+      png = await logoPng(bytes);
+    } catch (e) {
+      throw Problem.validation([
+        { path: 'file', message: e instanceof SocialApiError ? e.message : 'Choose a logo.' },
+      ]);
+    }
+    const current = await loadAiSettings(this.prisma.db, actor.organizationId);
+    const key = `social/${actor.organizationId}/brand/logo-${uuidv7()}.png`;
+    await deps.store.put(key, png, 'image/png');
+    const next: StoredAiSettings = { ...current, logoKey: key };
+    await this.storeAi(actor, next, 'social_ai.logo_saved', { bytes: png.byteLength });
+    return aiView(next);
+  }
+
+  async removeLogo(actor: StaffActor): Promise<SocialAiSettingsView> {
+    this.manager(actor);
+    const current = await loadAiSettings(this.prisma.db, actor.organizationId);
+    const next: StoredAiSettings = { ...current, logoKey: null };
+    await this.storeAi(actor, next, 'social_ai.logo_removed', {});
+    return aiView(next);
+  }
+
+  async logo(actor: StaffActor, res: Response): Promise<void> {
+    if (!scopeFilter(actor, 'social_post.create') && !scopeFilter(actor, 'social_account.manage'))
+      throw Problem.forbidden();
+    const s = await loadAiSettings(this.prisma.db, actor.organizationId);
+    const store = this.social.deps.store;
+    if (!s.logoKey || !store) throw Problem.notFound();
+    const bytes = await store.bytes(s.logoKey);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    res.end(Buffer.from(bytes));
+  }
+
+  /**
+   * Test connection: one tiny request to the chosen text model, or a small picture from the
+   * image model, with the saved key. The answer says what the provider said.
+   */
+  async testAi(actor: StaffActor, what: 'text' | 'image'): Promise<SocialAiTestView> {
+    this.manager(actor);
+    const s = await loadAiSettings(this.prisma.db, actor.organizationId);
+    const started = Date.now();
+    const usage = usageRecorder(this.prisma.db, actor.organizationId, 'test', actor.userId);
+    const provider = what === 'image' ? 'openai' : s.textProvider;
+    const model = what === 'image' ? s.imageModel : s.textModel;
+    try {
+      if (what === 'image') {
+        await drawImage(
+          fetch,
+          this.crypto.keyring,
+          s,
+          'A plain gold circle on a navy background.',
+          generationSize(s.imageModel, 1024, 1024),
+          {
+            onUsage: usage,
+          },
+        );
+      } else {
+        const answer = await askText(
+          fetch,
+          this.crypto.keyring,
+          s,
+          'Answer with JSON only.',
+          'Reply exactly {"ok": true}',
+          null,
+          usage,
+        );
+        if (!answer.includes('ok'))
+          throw new SocialApiError('The model answered, but not as asked.');
+      }
+      return {
+        ok: true,
+        provider,
+        model,
+        message: 'Connected: the model answered.',
+        ms: Date.now() - started,
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        provider,
+        model,
+        message: e instanceof SocialApiError ? e.message : 'The request failed.',
+        ms: Date.now() - started,
+      };
+    }
+  }
+
+  /** AI use this calendar month, by provider and model, with the estimated cost. */
+  async aiUsage(actor: StaffActor): Promise<SocialAiUsageView> {
+    this.manager(actor);
+    const now = new Date();
+    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const rows = await this.prisma.db.socialAiUsage.groupBy({
+      by: ['provider', 'model', 'kind'],
+      where: { organizationId: actor.organizationId, createdAt: { gte: since } },
+      _count: { _all: true },
+      _sum: { inputTokens: true, outputTokens: true, images: true, costMicros: true },
+    });
+    const unpriced = await this.prisma.db.socialAiUsage.count({
+      where: { organizationId: actor.organizationId, createdAt: { gte: since }, costMicros: null },
+    });
+    const out = rows.map((r) => ({
+      provider: r.provider,
+      model: r.model,
+      kind: r.kind === 'image' ? ('image' as const) : ('text' as const),
+      calls: r._count._all,
+      inputTokens: r._sum.inputTokens ?? 0,
+      outputTokens: r._sum.outputTokens ?? 0,
+      images: r._sum.images ?? 0,
+      costUsd: r._sum.costMicros === null ? null : r._sum.costMicros / 1_000_000,
+    }));
+    return {
+      since: since.toISOString(),
+      rows: out,
+      totalUsd: out.reduce((a, r) => a + (r.costUsd ?? 0), 0),
+      partial: unpriced > 0,
+    };
+  }
+
+  /**
+   * Check Connection for any account (ADR 0061): Facebook Pages and Instagram run the full Meta
+   * check; LinkedIn, X and YouTube refresh the sign-in if needed and ask the platform who the
+   * token belongs to. The answer is one line for the person; failures are kept on the account.
+   */
+  async verifyAccount(actor: StaffActor, id: string): Promise<{ ok: boolean; message: string }> {
+    this.manager(actor);
+    const row = await this.own(actor, id);
+    if (row.platform === 'facebook' || row.platform === 'instagram') {
+      try {
+        const r = await this.checkAccount(actor, id);
+        return r.ok
+          ? { ok: true, message: 'Connected: Meta accepted the token and its permissions.' }
+          : { ok: false, message: metaCheckReason(r) };
+      } catch (e) {
+        return { ok: false, message: this.reason(e) };
+      }
+    }
+    if (!isOAuthPlatform(row.platform))
+      return {
+        ok: false,
+        message:
+          'This platform has no official connection: its posts are prepared for you to post by hand.',
+      };
+    const now = new Date();
+    try {
+      const token = await accessToken(this.social.deps, row.id);
+      const found = await findOAuthAccounts(
+        fetch,
+        row.platform,
+        token,
+        this.social.deps.linkedinVersion,
+      );
+      if (!found.some((f) => f.externalId === row.externalId))
+        throw new SocialApiError(
+          'The sign-in works, but it no longer reaches this account. Sign in again with a user who manages it.',
+        );
+      await this.prisma.db.socialAccount.update({
+        where: { id: row.id },
+        data: { lastError: null, lastErrorAt: null, verifiedAt: now },
+      });
+      return { ok: true, message: 'Connected: the platform confirmed this account.' };
+    } catch (e) {
+      const message = this.reason(e);
+      await this.prisma.db.socialAccount.update({
+        where: { id: row.id },
+        data: { lastError: message.slice(0, 1000), lastErrorAt: now },
+      });
+      return { ok: false, message };
+    } finally {
+      await this.audit.record({
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        action: 'social_account.verified',
+        entityType: 'social_account',
+        entityId: row.id,
+        metadata: { platform: row.platform },
+      });
+    }
   }
 }

@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
   CalendarClock,
-  CalendarDays,
   ClipboardList,
   Contact,
   Flag,
@@ -133,16 +132,12 @@ export const NAV: NavItem[] = [
     permission: 'lead_routing.read',
   },
   { href: '/social', label: 'social', icon: MessagesSquare, permission: 'social_inbox.read' },
-  {
-    href: '/social/posts',
-    label: 'socialPosts',
-    icon: Megaphone,
-    permission: ['social_post.create', 'social_post.approve'],
-  },
+  // The older AI posts page (/social/posts) stays reachable by address; Social media management
+  // covers creating, scheduling and results in one place (ADR 0061).
   {
     href: '/social/manage',
     label: 'socialManage',
-    icon: CalendarDays,
+    icon: Megaphone,
     permission: ['social_post.create', 'social_post.approve', 'social_account.manage'],
   },
   { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },

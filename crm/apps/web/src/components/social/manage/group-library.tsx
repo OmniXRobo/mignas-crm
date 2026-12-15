@@ -292,7 +292,7 @@ function Overview({ options, go }: { options: SocialLibraryOptions; go: (s: Sub)
   );
 }
 
-function HoldsCard({ holds, canManage }: { holds: HoldView[]; canManage: boolean }) {
+export function HoldsCard({ holds, canManage }: { holds: HoldView[]; canManage: boolean }) {
   const t = useTranslations('socialGroups');
   const d = useDates();
   const [resuming, setResuming] = useState<HoldView | null>(null);

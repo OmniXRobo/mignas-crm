@@ -8,6 +8,7 @@ import {
   drawImage,
   generationSize,
   loadAiSettings,
+  usageRecorder,
   writeDraft,
 } from './ai.js';
 import {
@@ -179,7 +180,8 @@ export async function sweepGenerate(
         throw new SocialApiError('None of the chosen accounts can publish.');
       const s = await loadAiSettings(deps.prisma, post.organizationId);
       const platforms = [...new Set(post.targets.map((t) => t.platform))];
-      const draft = await writeDraft(fetcher, deps.keyring, s, post.brief, platforms);
+      const usage = usageRecorder(deps.prisma, post.organizationId, 'post');
+      const draft = await writeDraft(fetcher, deps.keyring, s, post.brief, platforms, usage);
 
       // Photos staff uploaded stay; the AI only draws when no own photo is there and the admin
       // turned AI photos on (a paid service, never used without that choice).
@@ -202,6 +204,7 @@ export async function sweepGenerate(
             s,
             draft.imagePrompt,
             generationSize(s.imageModel, width, height),
+            { onUsage: usage },
           );
           const jpeg = await cutImage(src, width, height);
           const key = `social/${post.organizationId}/${post.id}/${k}-${String(post.attempts)}.jpg`;

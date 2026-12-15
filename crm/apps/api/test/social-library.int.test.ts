@@ -621,6 +621,109 @@ describe('schedules', () => {
   });
 });
 
+describe('simple publishing (ADR 0061)', () => {
+  it('publishes the same approved post every day to the account and prepares the groups', async () => {
+    const c = await newContent('Every day', 'The same approved post each day.');
+    const n = String(Date.now()).slice(-9);
+    const imported = (
+      await manager
+        .post('/api/v1/social/group-library/import')
+        .send({
+          text: [
+            `https://www.facebook.com/groups/77${n}, Dubai Business Owners ${n}`,
+            `https://www.facebook.com/search/groups/?q=UAE%20Investors%20${n}, UAE Investors ${n}`,
+          ].join('\n'),
+        })
+        .expect(200)
+    ).body as { added: number };
+    expect(imported, JSON.stringify(imported)).toMatchObject({ added: 2 });
+    const groups = await db.socialDestination.findMany({
+      where: {
+        kind: 'facebook_group',
+        name: { in: [`Dubai Business Owners ${n}`, `UAE Investors ${n}`] },
+      },
+    });
+    expect(groups).toHaveLength(2);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
+    const end = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(
+      new Date(Date.now() + 5 * 86_400_000),
+    );
+    const s = await schedule({
+      contentId: c.id,
+      kind: 'recurring',
+      accountIds: [accountId],
+      destinationIds: groups.map((g) => g.id),
+      recurrence: { freq: 'daily', interval: 1, times: ['10:00'], startDate: today, endDate: end },
+      groupOptions: { mode: 'manual', excludePublished: false },
+    });
+    const before = published.length;
+    for (let day = 0; day < 2; day++) {
+      const fresh = await db.socialSchedule.findUniqueOrThrow({ where: { id: s.id } });
+      const at = fresh.nextRunAt ?? new Date();
+      expect((await sweepSchedules(deps(), at)).runs).toBe(1);
+      await sweepPublish(deps(), at);
+    }
+    // Day two is not refused as a repeat of day one: the same schedule is meant to repeat.
+    expect(published.length - before).toBe(2);
+    const tasks = await db.socialManualTask.findMany({ where: { post: { scheduleId: s.id } } });
+    expect(tasks).toHaveLength(4);
+    expect(tasks.every((t) => t.status === 'pending')).toBe(true);
+    const fresh = await db.socialSchedule.findUniqueOrThrow({ where: { id: s.id } });
+    expect(fresh.lastError).toBeNull();
+
+    const r = (
+      await manager.get(`/api/v1/social/library/results?q=${encodeURIComponent('Every day')}`)
+    ).body as {
+      rows: { kind: string; status: string; destination: string; caption: string | null }[];
+      counts: Record<string, number>;
+    };
+    expect(r.rows.filter((x) => x.kind === 'automatic' && x.status === 'published')).toHaveLength(
+      2,
+    );
+    const manual = r.rows.filter((x) => x.kind === 'manual');
+    expect(manual).toHaveLength(4);
+    // Due now: Manual Action Required; due later (tomorrow's group posts): Scheduled.
+    expect(
+      manual.every((x) => ['manual_action', 'scheduled'].includes(x.status) && x.caption),
+    ).toBe(true);
+    expect(r.counts.published).toBeGreaterThanOrEqual(2);
+    // People without access to social posts see nothing.
+    await viewer.get('/api/v1/social/library/results').expect(403);
+
+    await manager
+      .patch(`/api/v1/social/library/schedules/${s.id}`)
+      .send({ version: fresh.version, action: 'cancel' })
+      .expect(200);
+  });
+
+  it('keeps a photo for one platform and shows it cut to that platform', async () => {
+    const c = await newContent('Per platform', 'A photo for Instagram only.');
+    const one = (
+      await manager
+        .post(`/api/v1/social/library/contents/${c.id}/media?platforms=instagram`)
+        .attach('file', JPEG, { filename: 'ig.jpg', contentType: 'image/jpeg' })
+        .expect(201)
+    ).body as SocialContentView;
+    expect(one.media[0]?.platforms).toEqual(['instagram']);
+    await manager
+      .post(`/api/v1/social/library/contents/${c.id}/media?platforms=myspace`)
+      .attach('file', JPEG, { filename: 'x.jpg', contentType: 'image/jpeg' })
+      .expect(400);
+    const fileId = one.media[0]?.id ?? '';
+    const preview = await manager
+      .get(`/api/v1/social/library/media/${fileId}/preview/instagram`)
+      .expect(200);
+    expect(preview.headers['content-type']).toBe('image/jpeg');
+    const all = (
+      await manager
+        .patch(`/api/v1/social/library/contents/${c.id}/media/${fileId}`)
+        .send({ platforms: [] })
+        .expect(200)
+    ).body as SocialContentView;
+    expect(all.media[0]?.platforms).toEqual([]);
+  });
+});
+
 describe('company isolation', () => {
   it('never shows another company’s content', async () => {
     const other = await db.organization.create({ data: { name: 'Other social co' } });

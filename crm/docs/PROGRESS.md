@@ -122,6 +122,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M30 | Any-token Page connect, AI writing, library rotation     | ✅     | ADR 0056; Reconnect button; Write with AI; posts in turn               |
 | M31 | Instagram check/reconnect, library uploads in production | ✅     | ADR 0057; migration 0038; Instagram uses the Page token; upload fixes  |
 | M32 | Group sources, posting accounts, daily group limit       | ✅     | ADR 0058; migration 0039; no API lists joined groups: exports, CSV     |
+| M33 | Simplified social media: five screens, daily repeats     | ✅     | ADR 0061; migration 0040; groups by name, AI posts with logo, costs    |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

@@ -8,7 +8,7 @@ import {
   languageList,
   type SocialProtectionSettings,
 } from './social-groups.js';
-import type { SocialPlatform } from './social.js';
+import { SOCIAL_PLATFORMS, type SocialPlatform } from './social.js';
 
 /**
  * Social media library, scheduling and publishing (ADR 0051): reusable content with photos and
@@ -27,6 +27,7 @@ export const MANUAL_DESTINATION_KINDS = [
   'facebook_group',
   'linkedin_group',
   'linkedin_profile',
+  'x_community',
   'tiktok',
   'pinterest',
   'snapchat',
@@ -46,6 +47,7 @@ export const MANUAL_DESTINATION_INFO: Record<
   facebook_group: { label: 'Facebook Group', reasonKey: 'facebookGroup' },
   linkedin_group: { label: 'LinkedIn Group', reasonKey: 'linkedinGroup' },
   linkedin_profile: { label: 'LinkedIn personal profile', reasonKey: 'linkedinProfile' },
+  x_community: { label: 'X Community', reasonKey: 'xCommunity' },
   tiktok: { label: 'TikTok', reasonKey: 'tiktok' },
   pinterest: { label: 'Pinterest', reasonKey: 'pinterest' },
   snapchat: { label: 'Snapchat', reasonKey: 'snapchat' },
@@ -163,7 +165,14 @@ export interface SocialMediaFileView {
   width: number | null;
   height: number | null;
   position: number;
+  /** Platforms this file is for (ADR 0061); empty: every platform. */
+  platforms: string[];
 }
+
+/** "Use this photo for": every platform (empty) or the ones chosen (ADR 0061). */
+export const mediaPlatformsSchema = z.object({
+  platforms: z.array(z.enum(SOCIAL_PLATFORMS)).max(SOCIAL_PLATFORMS.length).default([]),
+});
 
 export interface SocialContentView {
   id: string;
@@ -314,6 +323,8 @@ export interface SocialScheduleView {
   runCount: number;
   nextRunAt: string | null;
   lastRunAt: string | null;
+  /** Why the latest run could not be prepared (ADR 0061), until a run succeeds. */
+  lastError: string | null;
   /** The next few runs (for the screen), in UTC. */
   upcoming: string[];
   createdBy: string | null;
@@ -325,11 +336,19 @@ export interface SocialScheduleView {
 // ───────────── Manual publishing tasks ─────────────
 
 /** rejected: the group's moderators declined it; held: publishing there is paused (ADR 0054). */
-export const MANUAL_TASK_STATUSES = ['pending', 'done', 'skipped', 'rejected', 'held'] as const;
+/** moderation: posted, waiting for the group's moderators to approve it (ADR 0061). */
+export const MANUAL_TASK_STATUSES = [
+  'pending',
+  'done',
+  'moderation',
+  'skipped',
+  'rejected',
+  'held',
+] as const;
 export type ManualTaskStatus = (typeof MANUAL_TASK_STATUSES)[number];
 
 export const manualTaskPatchSchema = z.object({
-  status: z.enum(['done', 'skipped', 'pending', 'rejected']),
+  status: z.enum(['done', 'moderation', 'skipped', 'pending', 'rejected']),
   postedUrl: httpsUrl.nullable().default(null),
   note: z.string().trim().max(500).nullable().default(null),
   /**
@@ -516,4 +535,63 @@ export interface SocialAiWriteView {
   title: string;
   caption: string;
   hashtags: string;
+}
+
+// ───────────── Simplified publishing (ADR 0061) ─────────────
+
+/** The five statuses Publishing History shows. */
+export const RESULT_STATUSES = [
+  'scheduled',
+  'published',
+  'failed',
+  'manual_action',
+  'moderation',
+] as const;
+export type ResultStatus = (typeof RESULT_STATUSES)[number];
+
+export const socialResultsQuerySchema = z.object({
+  status: z.enum([...RESULT_STATUSES, 'all']).default('all'),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+
+/** One publication: a post on one account, or one manual destination or group, for one date. */
+export interface SocialResultRow {
+  /** `t:<target id>` for automatic publications, `m:<task id>` for manual ones. */
+  id: string;
+  kind: 'automatic' | 'manual';
+  postId: string;
+  contentId: string | null;
+  title: string;
+  /** facebook, instagram…, or facebook_group, linkedin_group, tiktok… */
+  platform: string;
+  destination: string;
+  destinationUrl: string | null;
+  scheduledAt: string;
+  publishedAt: string | null;
+  status: ResultStatus;
+  url: string | null;
+  error: string | null;
+  /** A Retry button: failed automatic publications. */
+  canRetry: boolean;
+  /** Manual: the caption to copy and the files to download. */
+  caption: string | null;
+  media: SocialMediaFileView[];
+}
+
+export const socialAiPostSchema = z.object({
+  instruction: z.string().trim().min(5, 'Say what the post is about.').max(2000),
+  /** Draw an advertising picture as well (AI photos must be on). */
+  withImage: z.boolean().default(true),
+  /** Regenerate into this draft instead of making a new one. */
+  contentId: z.uuid().nullable().default(null),
+  /** What to make again: everything, only the text, or only the picture. */
+  part: z.enum(['all', 'text', 'image']).default('all'),
+  brand: z.string().trim().max(80).nullable().default(null),
+});
+
+export interface SocialAiPostView {
+  content: SocialContentView;
+  /** Why the picture was not made (AI photos off, quota…), shown next to the draft. */
+  imageNote: string | null;
 }

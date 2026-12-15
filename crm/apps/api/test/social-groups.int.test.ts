@@ -897,6 +897,46 @@ describe('posting accounts, imports and per-account limits (ADR 0058)', () => {
   });
 });
 
+describe('groups known by name only (ADR 0061)', () => {
+  it('keeps name-only groups from an export and gives them their address on refresh', async () => {
+    const n = String(Date.now()).slice(-9);
+    const first = (
+      await manager
+        .post('/api/v1/social/group-library/import')
+        .send({
+          text: [
+            `https://www.facebook.com/search/groups/?q=${encodeURIComponent(`Dubai traders ${n}`)}, Dubai traders ${n}`,
+            `https://www.facebook.com/search/groups/?q=${encodeURIComponent(`Gold buyers ${n}`)}, Gold buyers ${n}`,
+          ].join('\n'),
+        })
+        .expect(200)
+    ).body as GroupBulkResult;
+    expect(first).toMatchObject({ added: 2, updated: 0 });
+    // A newer export has one of them with its real address: it is upgraded, not added again,
+    // and importing the same names again adds nothing.
+    const refresh = (
+      await manager
+        .post('/api/v1/social/group-library/import')
+        .send({
+          text: [
+            `https://www.facebook.com/groups/55${n}, Dubai Traders ${n}`,
+            `https://www.facebook.com/search/groups/?q=${encodeURIComponent(`Gold buyers ${n}`)}, Gold buyers ${n}`,
+          ].join('\n'),
+        })
+        .expect(200)
+    ).body as GroupBulkResult;
+    expect(refresh).toMatchObject({ added: 0, updated: 1 });
+    expect(refresh.duplicates).toHaveLength(1);
+    const list = (await manager.get(`/api/v1/social/group-library?q=${n}`).expect(200))
+      .body as GroupView[];
+    expect(list).toHaveLength(2);
+    expect(list.find((g) => g.name.startsWith('Dubai'))?.url).toBe(
+      `https://www.facebook.com/groups/55${n}`,
+    );
+    expect(list.find((g) => g.name.startsWith('Gold'))?.url).toContain('/search/groups/');
+  });
+});
+
 describe('company isolation', () => {
   it('never shows or changes another company’s groups', async () => {
     const other = await db.organization.create({ data: { name: 'Other groups co' } });

@@ -60,6 +60,8 @@ export function groupUrlKey(raw: string): { kind: GroupKind; key: string; url: s
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   const host = u.hostname.toLowerCase().replace(/^(www|m|web|mbasic|business)\./, '');
   const parts = u.pathname.split('/').filter(Boolean);
+  const named = searchGroupKey(host, parts, u.searchParams);
+  if (named) return named;
   if (parts[0]?.toLowerCase() !== 'groups' || !parts[1]) return null;
   const id = decodeURIComponent(parts[1]).toLowerCase();
   if (!/^[\p{L}\p{N}._-]{1,200}$/u.test(id)) return null;
@@ -76,6 +78,51 @@ export function groupUrlKey(raw: string): { kind: GroupKind; key: string; url: s
       url: `https://www.linkedin.com/groups/${encodeURIComponent(id)}`,
     };
   return null;
+}
+
+/**
+ * A group known only by its name (a platform export often lists joined groups without their
+ * address): saved with the platform's own group search for that name, so "Open group" still finds
+ * it. The key is the name, so the same group is not added twice; when its real address is pasted
+ * later, the group gets that key instead.
+ */
+export function groupSearchUrl(kind: GroupKind, name: string): string {
+  const q = encodeURIComponent(name.replace(/\s+/g, ' ').trim());
+  return kind === 'linkedin_group'
+    ? `https://www.linkedin.com/search/results/groups/?keywords=${q}`
+    : `https://www.facebook.com/search/groups/?q=${q}`;
+}
+
+/** True when a group was saved by name only (no address of its own yet). */
+export function isNameOnlyGroupUrl(url: string): boolean {
+  const k = groupUrlKey(url);
+  return !!k && /^(fbname|liname):/.test(k.key);
+}
+
+function searchGroupKey(
+  host: string,
+  parts: string[],
+  q: URLSearchParams,
+): { kind: GroupKind; key: string; url: string } | null {
+  const path = parts.map((p) => p.toLowerCase()).join('/');
+  let kind: GroupKind | null = null;
+  let name: string | null = null;
+  if ((host === 'facebook.com' || host === 'fb.com') && path === 'search/groups') {
+    kind = 'facebook_group';
+    name = q.get('q');
+  } else if (host === 'linkedin.com' && path === 'search/results/groups') {
+    kind = 'linkedin_group';
+    name = q.get('keywords');
+  }
+  if (!kind || !name) return null;
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 160);
+  const key = groupNameKey(clean);
+  if (!key) return null;
+  return {
+    kind,
+    key: `${kind === 'linkedin_group' ? 'liname' : 'fbname'}:${key}`,
+    url: groupSearchUrl(kind, clean),
+  };
 }
 
 const text = (max: number) => z.string().trim().max(max).nullable().default(null);
@@ -233,6 +280,12 @@ export function extractGroupLinks(
 ): {
   found: { url: string; name: string | null }[];
   withoutAddress: string[];
+  /**
+   * Why nothing could be read, for a clear message: `invalid_json` (the file looks like JSON but
+   * does not parse; `detail` says where) or `no_groups` (readable, but no group name, link or id).
+   */
+  problem: 'invalid_json' | 'no_groups' | null;
+  detail: string | null;
 } {
   const found = new Map<string, { url: string; name: string | null }>();
   /** Group name → time of its latest membership event (joined or seen), or -1 once left. */
@@ -261,13 +314,17 @@ export function extractGroupLinks(
     if (!had || at >= had.at) named.set(key, { name: had?.name ?? c, at, left });
   };
   let json: unknown = undefined;
+  let jsonError: string | null = null;
   const trimmed = textIn.trim().replace(/^\uFEFF/, '');
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
       json = JSON.parse(trimmed);
-    } catch {
+    } catch (e) {
       json = undefined;
+      jsonError = e instanceof Error ? e.message : 'JSON could not be read';
     }
+  } else if (/\.json$/i.test(opts.fileName ?? '') && trimmed) {
+    jsonError = 'The file does not start with { or [';
   }
   if (json !== undefined) {
     const isObj = (x: unknown): x is Record<string, unknown> =>
@@ -323,7 +380,17 @@ export function extractGroupLinks(
         if (isObj(n)) seen(text(n.value), when);
       }
       // Plain { name, url } objects (CSV-like JSON from other tools).
-      const plain = text(v.name) || text(v.group_name) || text(v.groupname);
+      const plain = text(v.name) || text(v.group_name) || text(v.groupName) || text(v.groupname);
+      // A group's numeric id without its address: Facebook's address is /groups/<id>.
+      const inGroups = /group/i.test(`${opts.fileName ?? ''} ${path}`);
+      const idValue: unknown =
+        v.group_id ?? v.groupId ?? v.group_fbid ?? (inGroups && plain ? v.id : undefined);
+      const gid = typeof idValue === 'number' ? String(idValue) : text(idValue);
+      const oneUrl = new RegExp(URL_RE.source, 'i');
+      const ownUrl = Object.values(v).some((x) => typeof x === 'string' && oneUrl.test(x));
+      if (/^\d{5,25}$/.test(gid) && !ownUrl && !/linkedin/i.test(JSON.stringify(v).slice(0, 2000)))
+        add(`https://www.facebook.com/groups/${gid}`, group ?? (plain || null));
+      else if (plain && inGroups && !ownUrl && !dataName && !title) seen(plain, when);
       for (const [k, x] of Object.entries(v)) {
         if (k === 'label' || k === 'title' || k === 'description') continue;
         if (typeof x === 'string') {
@@ -360,12 +427,16 @@ export function extractGroupLinks(
   const left = new Set([...named].filter(([, x]) => x.left).map(([k]) => k));
   const list = [...found.values()].filter((f) => !f.name || !left.has(nameKey(f.name)));
   const foundNames = new Set(list.flatMap((f) => (f.name ? [nameKey(f.name)] : [])));
+  const withoutAddress = [...named]
+    .filter(([k, x]) => !x.left && !foundNames.has(k))
+    .map(([, x]) => x.name)
+    .slice(0, 2000);
+  const empty = !list.length && !withoutAddress.length;
   return {
     found: list,
-    withoutAddress: [...named]
-      .filter(([k, x]) => !x.left && !foundNames.has(k))
-      .map(([, x]) => x.name)
-      .slice(0, 2000),
+    withoutAddress,
+    problem: empty ? (jsonError ? 'invalid_json' : 'no_groups') : null,
+    detail: empty ? jsonError : null,
   };
 }
 
@@ -479,6 +550,8 @@ export interface GroupBulkResult {
   added: number;
   /** Already in the library, now also linked to the importing account (ADR 0058). */
   linked: number;
+  /** Saved by name only before; the file brought their real address (ADR 0061). */
+  updated: number;
   /** Already in the library (same group address). */
   duplicates: { line: number; url: string; existing: string }[];
   invalid: { line: number; text: string; reason: string }[];

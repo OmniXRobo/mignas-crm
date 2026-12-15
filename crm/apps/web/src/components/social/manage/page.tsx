@@ -1,57 +1,48 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
 import { Page } from '../../staff-shell';
-import { Card } from '../../ui/card';
 import { QueryState } from '../../ui/query-state';
 import { TabBar } from '../../ui/tabs';
-import { AccountsTab } from './accounts';
-import { CalendarTab } from './calendar';
+import { ConnectedAccountsTab } from './connected';
 import { useLibraryOptions } from './common';
-import { CreateTab } from './create';
-import { DashboardTab } from './dashboard';
-import { GroupLibraryTab } from './group-library';
-import { GroupsTab } from './groups';
-import { HistoryTab } from './history';
+import { CreatePostTab } from './create-post';
+import { PublishingHistoryTab } from './results';
 import { LibraryTab } from './library';
-import { SchedulesTab } from './schedules';
+import { ScheduledPostsTab } from './scheduled';
 
-const TABS = [
-  'dashboard',
-  'library',
-  'create',
-  'calendar',
-  'recurring',
-  'groups',
-  'grouplib',
-  'history',
-  'accounts',
-] as const;
+/** The five screens of Social media management (ADR 0061). */
+const TABS = ['accounts', 'library', 'create', 'scheduled', 'history'] as const;
 export type SocialTab = (typeof TABS)[number];
 
+/** Addresses saved from the earlier, longer menu still open the right screen. */
+const OLD_TABS: Record<string, SocialTab> = {
+  dashboard: 'create',
+  calendar: 'scheduled',
+  recurring: 'scheduled',
+  groups: 'accounts',
+  grouplib: 'accounts',
+};
+
 /**
- * Social media management (ADR 0051): the content library, scheduling (once, recurring, manual),
- * the publishing calendar, groups of destinations, history and the connected accounts.
+ * Social media management, simplified (ADR 0061): connect accounts and import groups, keep posts
+ * in the library, create a post by hand or with AI, schedule it once or every day, and see each
+ * result. Platform rules and account protection keep running in the background.
  */
 export function SocialManagePage() {
-  const t = useTranslations('socialManage');
+  const t = useTranslations('socialSimple');
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const raw = params.get('tab');
-  const tab: SocialTab = (TABS as readonly string[]).includes(raw ?? '')
+  const raw = params.get('tab') ?? '';
+  const tab: SocialTab = (TABS as readonly string[]).includes(raw)
     ? (raw as SocialTab)
-    : 'dashboard';
-  /** Content picked in the library for "Create post". */
-  const [contentId, setContentId] = useState<string | null>(params.get('content'));
+    : (OLD_TABS[raw] ?? 'create');
   const options = useLibraryOptions();
   const go = (next: SocialTab, content?: string) => {
-    if (content !== undefined) setContentId(content);
     const q = new URLSearchParams({ tab: next });
-    if (next === 'create' && (content ?? contentId)) q.set('content', content ?? contentId ?? '');
+    if (content) q.set('content', content);
     router.replace(`${pathname}?${q.toString()}`, { scroll: false });
   };
 
@@ -72,15 +63,7 @@ export function SocialManagePage() {
       <QueryState query={options}>
         {options.data ? (
           <>
-            {options.data.accounts.length === 0 && options.data.destinations.length === 0 ? (
-              <Card className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm">{t('noAccounts')}</p>
-                <Link href="/settings/social" className="text-sm font-medium text-link">
-                  {t('connectAccounts')}
-                </Link>
-              </Card>
-            ) : null}
-            {tab === 'dashboard' ? <DashboardTab go={go} /> : null}
+            {tab === 'accounts' ? <ConnectedAccountsTab options={options.data} /> : null}
             {tab === 'library' ? (
               <LibraryTab
                 options={options.data}
@@ -90,21 +73,19 @@ export function SocialManagePage() {
               />
             ) : null}
             {tab === 'create' ? (
-              <CreateTab
+              <CreatePostTab
                 options={options.data}
-                contentId={contentId}
-                onContent={setContentId}
+                contentId={params.get('content')}
                 onDone={() => {
-                  go('recurring');
+                  go('scheduled');
+                }}
+                onAccounts={() => {
+                  go('accounts');
                 }}
               />
             ) : null}
-            {tab === 'calendar' ? <CalendarTab options={options.data} /> : null}
-            {tab === 'recurring' ? <SchedulesTab options={options.data} /> : null}
-            {tab === 'groups' ? <GroupsTab options={options.data} /> : null}
-            {tab === 'grouplib' ? <GroupLibraryTab options={options.data} /> : null}
-            {tab === 'history' ? <HistoryTab /> : null}
-            {tab === 'accounts' ? <AccountsTab options={options.data} /> : null}
+            {tab === 'scheduled' ? <ScheduledPostsTab options={options.data} /> : null}
+            {tab === 'history' ? <PublishingHistoryTab /> : null}
           </>
         ) : null}
       </QueryState>

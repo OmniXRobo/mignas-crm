@@ -31,6 +31,7 @@ import {
   type groupQuerySchema,
   type groupRecommendSchema,
   type GroupRecommendResult,
+  groupNameKey,
   groupUrlKey,
   type GroupView,
   type holdCreateSchema,
@@ -368,6 +369,7 @@ export class SocialGroupsService {
     const result: GroupBulkResult = {
       added: 0,
       linked: 0,
+      updated: 0,
       duplicates: [],
       invalid: [],
       categorized: 0,
@@ -405,9 +407,13 @@ export class SocialGroupsService {
         result.duplicates.push({ line: i + 1, url: k.url, existing: earlier });
         return;
       }
+      const nameOnly = /^(fbname|liname):/.test(k.key);
       const name =
         rest.join(' ').trim().slice(0, 160) ||
-        decodeURIComponent(k.key.slice(3)).replace(/[-_.]+/g, ' ');
+        (nameOnly
+          ? (new URL(k.url).searchParams.get(k.kind === 'linkedin_group' ? 'keywords' : 'q') ??
+            k.key.slice(7))
+          : decodeURIComponent(k.key.slice(3)).replace(/[-_.]+/g, ' '));
       seen.set(k.key, name);
       toAdd.push({ kind: k.kind, url: k.url, key: k.key, name });
     });
@@ -422,18 +428,50 @@ export class SocialGroupsService {
       select: { id: true, urlKey: true, name: true, identityIds: true },
     });
     const inLibrary = new Map(existing.map((e) => [e.urlKey, e]));
+    // The same group by name (ADR 0061): a group saved by name only gets its real address when a
+    // file brings it, and a name-only line for a group already saved with its address is a
+    // duplicate, so importing again (Refresh) never adds a group twice.
+    const byName = new Map<string, { id: string; urlKey: string | null; name: string }>();
+    const liveGroups = await this.prisma.db.socialDestination.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        deletedAt: null,
+        kind: { in: ['facebook_group', 'linkedin_group'] },
+      },
+      select: { id: true, kind: true, urlKey: true, name: true, identityIds: true },
+    });
+    for (const g of liveGroups) byName.set(`${g.kind}|${groupNameKey(g.name)}`, g);
+    const upgrades: { id: string; url: string; key: string }[] = [];
+    for (const t of [...toAdd]) {
+      if (inLibrary.has(t.key)) continue;
+      const same = byName.get(`${t.kind}|${groupNameKey(t.name)}`);
+      if (!same) continue;
+      const sameIsNameOnly = /^(fbname|liname):/.test(same.urlKey ?? '');
+      const tIsNameOnly = /^(fbname|liname):/.test(t.key);
+      const full = liveGroups.find((g) => g.id === same.id);
+      if (sameIsNameOnly && !tIsNameOnly) upgrades.push({ id: same.id, url: t.url, key: t.key });
+      if (full) inLibrary.set(t.key, { ...full, urlKey: t.key });
+    }
     // A group already in the library that this account also joined is linked to it, not added
     // again: one group, several accounts, still one post per run (ADR 0058).
     const toLink: string[] = [];
     const fresh = toAdd.filter((t) => {
       const e = inLibrary.get(t.key);
       if (!e) return true;
-      if (identity && !e.identityIds.includes(identity.id)) toLink.push(e.id);
-      else result.duplicates.push({ line: 0, url: t.url, existing: e.name });
+      if (identity && !e.identityIds.includes(identity.id)) {
+        if (!toLink.includes(e.id)) toLink.push(e.id);
+      } else if (!upgrades.some((u) => u.id === e.id))
+        result.duplicates.push({ line: 0, url: t.url, existing: e.name });
       return false;
     });
     const created = await this.prisma.db.$transaction(async (tx) => {
       const ids: string[] = [];
+      for (const u of upgrades)
+        await tx.socialDestination.update({
+          where: { id: u.id },
+          data: { url: u.url, urlKey: u.key },
+        });
+      result.updated = upgrades.length;
       if (identity && toLink.length) {
         await tx.socialDestination.updateMany({
           where: { id: { in: toLink }, organizationId: actor.organizationId },
