@@ -415,6 +415,8 @@ erDiagram
 
 **Library auto-schedule (ADR 0056, migration 0037):** `SOCIAL_SCHEDULE` gains `rotation_content_ids uuid[]` (more library posts posted in turn, one per run).
 
+**Group sources (ADR 0058, migration 0039):** `SOCIAL_GROUP_IDENTITY (kind facebook_page|facebook_profile|linkedin_profile, name, account_id → the connected Facebook Page, profile_url, enabled, last_sync_at, last_sync_count, deleted_at)`; `SOCIAL_DESTINATION` gains `identity_ids uuid[]` (the posting accounts that joined the group); `SOCIAL_MANUAL_TASK` gains `identity_id` (the account that posts it). No credential is stored for a posting account.
+
 **Lead automation (ADR 0052, migration 0035):** `LEAD_ROUTING_RULE (kind campaign|whatsapp|rule, stage, priority, enabled, conditions json, actions json, match_count, version)`; `LEAD_POOL (method, members json, only_available, require_signed_in, rr_state json)`; `LEAD_ESCALATION_RULE (pool_id, response_minutes, action, supervisor_ids, max_reassignments)`; `LEAD_INTAKE (source, source_ref UK per org, facts json, details_enc, phone_hash, email_hash, status assigned|unassigned|duplicate, repeat_of_id, rule_id, stage, method, pool_id, department_id, assignee_id, assigned_at, first_response_at, escalations, past_assignee_ids)` → `LEAD_ASSIGNMENT_EVENT (from, to, by, method, reason, rule)`; `LEAD_INTAKE_KEY (key_hash UK, prefix, revoked_at)`; `META_AD_CATALOG (kind campaign|adset|ad|form, external_id UK per org+kind, name, parent ids, status)`.
 
 ## 7. Platform

@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@flydesk/db';
 import {
+  distribute,
   existingGroupTimes,
   firstRun,
   loadProtectionSettings,
   loadPublishingSettings,
   paceGroups,
+  paceScope,
   planRun,
   prepareGroups,
   libraryPhoto,
@@ -30,6 +32,7 @@ import {
   type manualDestinationInputSchema,
   type ManualDestinationView,
   type manualTaskPatchSchema,
+  type manualTaskRescheduleSchema,
   type ManualTaskStatus,
   type ManualTaskView,
   nextOccurrence,
@@ -1543,10 +1546,20 @@ export class SocialLibraryService {
       orderBy: { dueAt: status === 'pending' ? 'asc' : 'desc' },
       take: 200,
     });
-    const names = await this.names(
-      actor,
-      rows.map((r) => r.doneBy),
-    );
+    const [names, identities] = await Promise.all([
+      this.names(
+        actor,
+        rows.map((r) => r.doneBy),
+      ),
+      this.prisma.db.socialGroupIdentity.findMany({
+        where: {
+          organizationId: actor.organizationId,
+          id: { in: rows.flatMap((r) => (r.identityId ? [r.identityId] : [])) },
+        },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const identityName = new Map(identities.map((i) => [i.id, i.name]));
     return rows.map((t) => ({
       id: t.id,
       postId: t.postId,
@@ -1564,6 +1577,8 @@ export class SocialLibraryService {
       score: t.score,
       refCode: t.refCode,
       problem: t.problem,
+      identityId: t.identityId,
+      identityName: t.identityId ? (identityName.get(t.identityId) ?? null) : null,
       doneBy: t.doneBy ? (names.get(t.doneBy) ?? null) : null,
       doneAt: t.doneAt?.toISOString() ?? null,
       postedUrl: t.postedUrl,
@@ -1620,6 +1635,73 @@ export class SocialLibraryService {
         problem: body.problem,
       });
     });
+  }
+
+  /**
+   * Moves a pending (or paused) task to another time (ADR 0058). A group task must still fit its
+   * posting account's limits at the new time: otherwise the next time that fits is offered.
+   */
+  async rescheduleTask(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof manualTaskRescheduleSchema>,
+  ): Promise<{ dueAt: string }> {
+    this.writer(actor);
+    const t = await this.prisma.db.socialManualTask.findFirst({
+      where: { id, organizationId: actor.organizationId },
+    });
+    if (!t) throw Problem.notFound();
+    if (t.status !== 'pending' && t.status !== 'held')
+      throw Problem.conflict('Only a task still waiting to be posted can be moved.');
+    const now = Date.now();
+    const at = new Date(body.dueAt);
+    if (at.getTime() < now - 60_000)
+      throw Problem.validation([{ path: 'dueAt', message: 'Choose a time in the future.' }]);
+    if (at.getTime() > now + 60 * 86_400_000)
+      throw Problem.validation([
+        { path: 'dueAt', message: 'Choose a time within the next 60 days.' },
+      ]);
+    if (isGroupKind(t.kind)) {
+      const settings = await loadProtectionSettings(this.prisma.db, actor.organizationId);
+      const limits = settings.groupLimits;
+      if (!limits)
+        throw Problem.conflict('Group limits are not set: an administrator must set them first.');
+      const scope = paceScope(t.kind, t.identityId);
+      const existing = await existingGroupTimes(
+        this.prisma.db,
+        actor.organizationId,
+        new Date(now),
+      );
+      // This task's own current time does not count against its new one.
+      const mine = existing.get(scope) ?? [];
+      const i = mine.indexOf(t.dueAt.getTime());
+      if (i >= 0) mine.splice(i, 1);
+      const per24h = !settings.enforceDailyLimit
+        ? 1_000_000
+        : t.kind === 'linkedin_group'
+          ? (limits.maxPer24hLinkedin ?? limits.maxPer24h)
+          : limits.maxPer24h;
+      const fit = distribute(
+        [{ id: t.id, scope, max24h: per24h }],
+        at.getTime(),
+        { ...limits, maxPerCampaign: 1 },
+        existing,
+      ).planned[0];
+      if (!fit) throw Problem.conflict('No time within 60 days fits the group posting limits.');
+      if (fit.at - at.getTime() > 60_000)
+        throw Problem.conflict(
+          `That time is over the group posting limits for this account. The next time that fits is ${new Date(fit.at).toISOString()}.`,
+        );
+    }
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialManualTask.update({ where: { id }, data: { dueAt: at } });
+      await this.audited(tx, actor, 'social_manual_task.rescheduled', 'social_manual_task', id, {
+        destination: t.destinationName,
+        from: t.dueAt.toISOString(),
+        to: at.toISOString(),
+      });
+    });
+    return { dueAt: at.toISOString() };
   }
 
   // ───────────── Dashboard ─────────────
@@ -1791,7 +1873,14 @@ export class SocialLibraryService {
       ? await existingGroupTimes(this.prisma.db, actor.organizationId, first)
       : new Map<string, number[]>();
     const paced = prepared
-      ? paceGroups(prepared.keep, first, prepared.limits, prepared.options, existing)
+      ? paceGroups(
+          prepared.keep,
+          first,
+          prepared.limits,
+          prepared.options,
+          existing,
+          prepared.enforceDailyLimit,
+        )
       : { planned: [], dropped: [] };
     const groupReason =
       'Facebook and LinkedIn offer no official API to post in groups, so it is posted by hand.';
@@ -1809,6 +1898,7 @@ export class SocialLibraryService {
           kind: p.group.kind,
           dueAt: p.at.toISOString(),
           score: p.group.score,
+          identityName: p.group.identityName,
         })),
         dropped: [...paced.dropped, ...(prepared?.dropped ?? [])].map((d) => ({
           destinationId: d.group.destinationId,

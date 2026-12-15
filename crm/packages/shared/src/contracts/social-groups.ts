@@ -80,6 +80,181 @@ export function groupUrlKey(raw: string): { kind: GroupKind; key: string; url: s
 
 const text = (max: number) => z.string().trim().max(max).nullable().default(null);
 
+// ───────────── Posting accounts (ADR 0058) ─────────────
+
+/**
+ * Who joined a group and posts in it: a Facebook Page, a Facebook personal profile or a LinkedIn
+ * personal profile. No password or session cookie is ever stored; neither platform has an API
+ * that lists or posts to groups, so these only say who posts and count limits per account.
+ */
+export const GROUP_IDENTITY_KINDS = [
+  'facebook_page',
+  'facebook_profile',
+  'linkedin_profile',
+] as const;
+export type GroupIdentityKind = (typeof GROUP_IDENTITY_KINDS)[number];
+export const identityGroupKind = (k: GroupIdentityKind): GroupKind =>
+  k === 'linkedin_profile' ? 'linkedin_group' : 'facebook_group';
+
+/**
+ * What each source can do (checked 2026-12-15): no official API lists the groups an account has
+ * joined, so groups come from the account owner's own data export, a CSV file, pasted addresses
+ * or one at a time. `exportName` is the platform's own name for the export.
+ */
+export const GROUP_SOURCE_SUPPORT: Record<
+  GroupIdentityKind,
+  { apiFetch: false; exportName: string; csv: true; addresses: true; manual: true }
+> = {
+  facebook_page: {
+    apiFetch: false,
+    exportName: 'Facebook: Download your information',
+    csv: true,
+    addresses: true,
+    manual: true,
+  },
+  facebook_profile: {
+    apiFetch: false,
+    exportName: 'Facebook: Download your information',
+    csv: true,
+    addresses: true,
+    manual: true,
+  },
+  linkedin_profile: {
+    apiFetch: false,
+    exportName: 'LinkedIn: Get a copy of your data',
+    csv: true,
+    addresses: true,
+    manual: true,
+  },
+};
+
+const httpsAddress = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => /^https:\/\/[^\s]+$/i.test(v), 'Use a full https:// address.');
+
+export const groupIdentityInputSchema = z
+  .object({
+    kind: z.enum(GROUP_IDENTITY_KINDS),
+    name: z.string().trim().min(1, 'Give the account a name.').max(120),
+    /** The connected Facebook Page in Settings → Social media (Facebook Page sources only). */
+    accountId: z.uuid().nullable().default(null),
+    profileUrl: httpsAddress.nullable().default(null),
+    enabled: z.boolean().default(true),
+  })
+  .superRefine((v, ctx) => {
+    if (v.accountId && v.kind !== 'facebook_page')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accountId'],
+        message: 'Only a Facebook Page source can be linked to a connected Page.',
+      });
+  });
+export type GroupIdentityInput = z.input<typeof groupIdentityInputSchema>;
+
+export interface GroupIdentityView {
+  id: string;
+  kind: GroupIdentityKind;
+  name: string;
+  accountId: string | null;
+  accountName: string | null;
+  profileUrl: string | null;
+  enabled: boolean;
+  /** Groups in the library this account is a member of. */
+  groups: number;
+  lastSyncAt: string | null;
+  lastSyncCount: number | null;
+  /** Group posts by this account: done in the last 24 hours, and planned. */
+  postedLast24h: number;
+  planned: number;
+}
+
+/**
+ * Group addresses (and names) found in a file: a platform data export (JSON or HTML), a CSV file
+ * or any text. Only addresses actually in the file are returned; names found without an address
+ * are listed separately so a person can add them, never guessed (ADR 0058).
+ */
+export function extractGroupLinks(textIn: string): {
+  found: { url: string; name: string | null }[];
+  withoutAddress: string[];
+} {
+  const found = new Map<string, { url: string; name: string | null }>();
+  const named = new Set<string>();
+  const URL_RE =
+    /https?:\/\/(?:www\.|m\.|web\.|mbasic\.|business\.)?(?:facebook\.com|fb\.com|linkedin\.com)\/groups\/[^\s"'<>,;)\]}]+/gi;
+  const isUrl = (c: string) => new RegExp(URL_RE.source, 'i').test(c) || /^https?:/i.test(c);
+  const add = (url: string, name: string | null) => {
+    const k = groupUrlKey(url.replace(/&amp;/g, '&'));
+    if (!k) return;
+    const clean = name?.replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+    const had = found.get(k.key);
+    if (!had) found.set(k.key, { url: k.url, name: clean });
+    else if (!had.name && clean) had.name = clean;
+  };
+  let json: unknown = undefined;
+  const trimmed = textIn.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      json = JSON.parse(trimmed);
+    } catch {
+      json = undefined;
+    }
+  }
+  if (json !== undefined) {
+    const NAME_KEYS = ['name', 'title', 'group_name', 'groupname', 'group'];
+    const walk = (v: unknown, path: string) => {
+      if (Array.isArray(v)) {
+        v.forEach((x) => {
+          walk(x, path);
+        });
+        return;
+      }
+      if (!v || typeof v !== 'object') return;
+      const o = v as Record<string, unknown>;
+      const strings = Object.entries(o).filter(
+        (e): e is [string, string] => typeof e[1] === 'string',
+      );
+      const nameEntry = strings.find(([k]) => NAME_KEYS.includes(k.toLowerCase()));
+      const urls = strings.flatMap(([, x]) => x.match(URL_RE) ?? []);
+      for (const u of urls) add(u, nameEntry?.[1] ?? null);
+      // A title is often a sentence ("You joined …"): only a name counts without an address.
+      const plainName = strings.find(([k]) =>
+        ['name', 'group_name', 'groupname'].includes(k.toLowerCase()),
+      );
+      if (!urls.length && plainName && /group/i.test(path)) named.add(plainName[1].trim());
+      for (const [k, x] of Object.entries(o))
+        if (x && typeof x === 'object') walk(x, `${path}/${k}`);
+    };
+    walk(json, '');
+  } else {
+    // HTML anchors keep the link text as the name.
+    for (const m of textIn.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi))
+      add(m[1] ?? '', (m[2] ?? '').replace(/<[^>]+>/g, ''));
+    const lines = textIn.split(/\r?\n/);
+    const header = (lines[0] ?? '')
+      .toLowerCase()
+      .split(/[,;\t]/)
+      .map((h) => h.trim().replace(/^"|"$/g, ''));
+    const nameCol = header.findIndex((h) => ['name', 'group name', 'group', 'title'].includes(h));
+    for (const line of lines) {
+      const urls = line.match(URL_RE) ?? [];
+      if (!urls.length) continue;
+      const cells = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, ''));
+      const name =
+        nameCol >= 0 ? (cells[nameCol] ?? null) : (cells.find((c) => c && !isUrl(c)) ?? null);
+      for (const u of urls) add(u, name);
+    }
+  }
+  const foundNames = new Set(
+    [...found.values()].flatMap((f) => (f.name ? [f.name.toLowerCase()] : [])),
+  );
+  return {
+    found: [...found.values()],
+    withoutAddress: [...named].filter((n) => n && !foundNames.has(n.toLowerCase())).slice(0, 2000),
+  };
+}
+
 export const groupInputSchema = z
   .object({
     kind: z.enum(GROUP_KINDS),
@@ -102,6 +277,8 @@ export const groupInputSchema = z
     activity: z.enum(GROUP_ACTIVITY).default('unknown'),
     memberCount: z.number().int().min(0).max(1_000_000_000).nullable().default(null),
     minDaysBetweenPosts: z.number().int().min(1).max(365).nullable().default(null),
+    /** Posting accounts that joined this group (ADR 0058). */
+    identityIds: z.array(z.uuid()).max(10).default([]),
   })
   .superRefine((g, ctx) => {
     const k = groupUrlKey(g.url);
@@ -122,7 +299,9 @@ export type GroupInput = z.output<typeof groupInputSchema>;
 
 /** Many group addresses at once: one per line, optionally "address, name". */
 export const groupBulkSchema = z.object({
-  text: z.string().max(100_000),
+  text: z.string().max(300_000),
+  /** The posting account these groups were joined with (ADR 0058). */
+  identityId: z.uuid().nullable().default(null),
   brand: text(80),
   categories: z.array(z.string().trim().min(1).max(60)).max(15).default([]),
   /** Let the AI fill in categories, countries, languages and audience afterwards. */
@@ -135,6 +314,8 @@ export const groupQuerySchema = z.object({
   status: z.enum(['active', 'disabled', 'blacklisted', 'all']).default('all'),
   brand: z.string().trim().max(80).optional(),
   category: z.string().trim().max(60).optional(),
+  /** A posting account's id, or 'none' for groups not linked to any account. */
+  identityId: z.union([z.uuid(), z.literal('none')]).optional(),
 });
 
 export const groupBulkActionSchema = z.object({
@@ -171,6 +352,7 @@ export interface GroupView {
   activity: GroupActivity;
   memberCount: number | null;
   minDaysBetweenPosts: number | null;
+  identityIds: string[];
   categorizedAt: string | null;
   /** Publishing in this group is paused (moderator rejection) until someone resumes it. */
   held: boolean;
@@ -181,6 +363,8 @@ export interface GroupView {
 
 export interface GroupBulkResult {
   added: number;
+  /** Already in the library, now also linked to the importing account (ADR 0058). */
+  linked: number;
   /** Already in the library (same group address). */
   duplicates: { line: number; url: string; existing: string }[];
   invalid: { line: number; text: string; reason: string }[];
@@ -199,7 +383,10 @@ export interface GroupBulkResult {
  */
 export const groupLimitsSchema = z
   .object({
+    /** Facebook group posts per rolling 24 hours, per posting account (ADR 0058). */
     maxPer24h: z.number().int().min(1).max(500),
+    /** LinkedIn group posts per rolling 24 hours, per posting account; null: same as Facebook. */
+    maxPer24hLinkedin: z.number().int().min(1).max(500).nullable().default(null),
     maxPerCampaign: z.number().int().min(1).max(2000),
     maxPerBatch: z.number().int().min(1).max(100),
     /** Between two group posts on the same platform. */
@@ -231,6 +418,14 @@ export const socialProtectionSettingsSchema = z.object({
   pauseAfterProblems: z.number().int().min(1).max(100).default(3),
   /** Client statuses that count a lead from a group post as qualified. */
   qualifiedStatusIds: z.array(z.uuid()).max(50).default([]),
+  /**
+   * "Enforce Daily Group Posting Limit" (ADR 0058, on by default). Off: the 24-hour maximums are
+   * not applied; pauses, group rules, each group's frequency, the gap between posts, batches,
+   * the campaign maximum and the duplicate window still are.
+   */
+  enforceDailyLimit: z.boolean().default(true),
+  /** The business's own group categories, used by the AI when sorting groups. */
+  categories: z.array(z.string().trim().min(1).max(60)).max(100).default([]),
 });
 export type SocialProtectionSettings = z.output<typeof socialProtectionSettingsSchema>;
 export const SOCIAL_PROTECTION_DEFAULTS: SocialProtectionSettings =
@@ -288,6 +483,10 @@ export interface GroupRecommendation {
   url: string;
   brand: string | null;
   categories: string[];
+  countries: string[];
+  /** The posting account that will post it (ADR 0058), null when none is linked. */
+  identityId: string | null;
+  identityName: string | null;
   score: number;
   breakdown: GroupScoreBreakdown;
   /** ai: category and audience judged by the AI; keywords: by matching words (AI not set up). */
@@ -314,7 +513,15 @@ export interface GroupRecommendResult {
 /** Where each group post of a run goes and when, after limits and rules. */
 export interface GroupRunPreview {
   configured: boolean;
-  planned: { destinationId: string; name: string; kind: GroupKind; dueAt: string; score: number }[];
+  planned: {
+    destinationId: string;
+    name: string;
+    kind: GroupKind;
+    dueAt: string;
+    score: number;
+    /** The posting account that posts it (ADR 0058). */
+    identityName: string | null;
+  }[];
   dropped: { destinationId: string; name: string; reason: string }[];
 }
 
@@ -409,6 +616,33 @@ export interface GroupDashboardView {
   }[];
   next: { taskId: string; at: string; group: string; title: string | null } | null;
   holds: HoldView[];
+  /** "Enforce Daily Group Posting Limit" (ADR 0058). */
+  enforceDailyLimit: boolean;
+  /** Posting accounts by source, with their own 24-hour counters (ADR 0058). */
+  sources: GroupSourceCapacity[];
+  /** Groups not linked to any posting account, per platform. */
+  unlinked: Record<GroupKind, number>;
+  sourceTotals: Record<GroupIdentityKind, { accounts: number; groups: number }>;
+  /** Active groups per category (a group with several categories counts in each). */
+  byCategory: { category: string; groups: number }[];
+  /** Active campaigns whose groups the AI chooses on each run. */
+  aiCampaigns: number;
+}
+
+export interface GroupSourceCapacity {
+  identityId: string;
+  kind: GroupIdentityKind;
+  name: string;
+  enabled: boolean;
+  groups: number;
+  /** null: no limit set, or the daily limit is not enforced. */
+  limit: number | null;
+  usedLast24h: number;
+  /** Pending or held, due in the next 24 hours. */
+  plannedNext24h: number;
+  remainingNext24h: number | null;
+  /** The earliest time a new group post fits this account's limits; null when none are set. */
+  nextAvailableAt: string | null;
 }
 
 export interface GroupPerformanceView {

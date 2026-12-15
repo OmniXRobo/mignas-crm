@@ -75,9 +75,30 @@ export interface GroupRow {
   permission: string;
   activity: string;
   minDaysBetweenPosts: number | null;
+  identityIds: string[];
   updatedAt: Date;
   deletedAt: Date | null;
 }
+
+export interface IdentityRow {
+  id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+}
+
+/** The business's posting accounts that are not deleted (ADR 0058). */
+export async function groupIdentities(db: Db, organizationId: string): Promise<IdentityRow[]> {
+  return db.socialGroupIdentity.findMany({
+    where: { organizationId, deletedAt: null },
+    select: { id: true, name: true, kind: true, enabled: true },
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
+/** Limits count per platform and posting account (ADR 0058). */
+export const paceScope = (kind: string, identityId: string | null): string =>
+  `${kind}:${identityId ?? '-'}`;
 
 export interface ContentRow extends ContentProfile {
   id: string;
@@ -397,7 +418,7 @@ export async function rankGroups(
   const groups = input.groups.filter((g) => isGroupKind(g.kind) && !g.deletedAt);
   const ids = groups.map((g) => g.id);
   const limits = settings.groupLimits;
-  const [stats, holds, previous, recent] = await Promise.all([
+  const [stats, holds, previous, recent, identities] = await Promise.all([
     groupStats(deps.prisma, org, ids),
     openHolds(deps.prisma, org),
     deps.prisma.socialManualTask.findMany({
@@ -414,7 +435,12 @@ export async function rankGroups(
       where: { organizationId: org, destinationId: { in: ids }, status: { in: LIVE_TASK } },
       _max: { dueAt: true },
     }),
+    groupIdentities(deps.prisma, org),
   ]);
+  const identityById = new Map(identities.map((i) => [i.id, i]));
+  /** The first switched-on account that joined the group posts it (one post per group). */
+  const postingIdentity = (g: GroupRow) =>
+    g.identityIds.map((id) => identityById.get(id)).find((i) => i?.enabled) ?? null;
   const lastTask = new Map(recent.map((r) => [r.destinationId, r._max.dueAt]));
   const hardExcluded = (g: GroupRow): string | null => {
     if (!kinds.has(g.kind))
@@ -433,6 +459,8 @@ export async function rankGroups(
     if (platformHold) return `Group publishing on this platform is paused: ${platformHold}`;
     const groupHold = holds.destinations.get(g.id);
     if (groupHold) return `Publishing in this group is paused: ${groupHold}`;
+    if (g.identityIds.some((id) => identityById.has(id)) && !postingIdentity(g))
+      return 'Every account that joined this group is switched off.';
     return null;
   };
   const scored = groups.filter((g) => !hardExcluded(g));
@@ -459,6 +487,8 @@ export async function rankGroups(
         exclusion = `The same content goes to this group within ${String(limits.duplicateWindowDays)} days (duplicate prevention).`;
     }
     const notes: string[] = [];
+    const who = postingIdentity(g);
+    if (!who) notes.push('No posting account is linked: anyone with access can post it.');
     if (g.permission === 'needs_approval')
       notes.push("Posts wait for the group moderators' approval.");
     if (g.permission === 'unknown') notes.push('Posting permission not confirmed in the library.');
@@ -485,10 +515,15 @@ export async function rankGroups(
       url: g.url,
       brand: g.brand,
       categories: g.categories,
+      countries: g.countries,
+      identityId: who?.id ?? null,
+      identityName: who?.name ?? null,
       score,
       breakdown,
       basis: semantic ? 'ai' : 'keywords',
-      reason: semantic?.reason ?? null,
+      reason:
+        semantic?.reason ??
+        `Matched by keywords: category ${String(breakdown.category)}, audience ${String(breakdown.audience)}, country ${String(breakdown.geography)}, language ${String(breakdown.language)}.`,
       eligible,
       exclusion,
       recommended: eligible && score >= minScore,
@@ -552,7 +587,7 @@ export function selectForRun(
   return { keep, dropped };
 }
 
-/** Publications planned or made on each platform, as times (ms), for the limits. */
+/** Publications planned or made per platform and posting account, as times (ms), for the limits. */
 export async function existingGroupTimes(
   db: Db,
   organizationId: string,
@@ -565,13 +600,14 @@ export async function existingGroupTimes(
       status: { in: LIVE_TASK },
       dueAt: { gte: new Date(from.getTime() - 86_400_000) },
     },
-    select: { kind: true, dueAt: true, doneAt: true, status: true },
+    select: { kind: true, identityId: true, dueAt: true, doneAt: true, status: true },
   });
   const out = new Map<string, number[]>();
   for (const r of rows) {
-    const list = out.get(r.kind) ?? [];
+    const scope = paceScope(r.kind, r.identityId);
+    const list = out.get(scope) ?? [];
     list.push((r.status === 'done' ? (r.doneAt ?? r.dueAt) : r.dueAt).getTime());
-    out.set(r.kind, list);
+    out.set(scope, list);
   }
   return out;
 }
@@ -592,6 +628,8 @@ export function paceGroups(
   limits: GroupLimits | null,
   options: GroupOptions,
   existing: Map<string, number[]>,
+  /** "Enforce Daily Group Posting Limit" (ADR 0058): off, no 24-hour maximum applies. */
+  enforceDailyLimit = true,
 ): GroupTaskPlan {
   if (!limits)
     return {
@@ -600,10 +638,18 @@ export function paceGroups(
     };
   const lim = effectiveLimits(limits, options);
   const byId = new Map(keep.map((g) => [g.destinationId, g]));
+  const NO_LIMIT = 1_000_000;
+  const per24h = (kind: string) => {
+    if (!enforceDailyLimit) return NO_LIMIT;
+    const platform =
+      kind === 'linkedin_group' ? (limits.maxPer24hLinkedin ?? limits.maxPer24h) : limits.maxPer24h;
+    return options.maxPer24h === null ? platform : Math.min(options.maxPer24h, platform);
+  };
   const r = distribute(
     keep.map((g) => ({
       id: g.destinationId,
-      scope: g.kind,
+      scope: paceScope(g.kind, g.identityId),
+      max24h: per24h(g.kind),
       ...(g.notBefore ? { notBefore: g.notBefore } : {}),
     })),
     slot.getTime(),
@@ -924,6 +970,9 @@ export async function aiCategorize(
     select: { categories: true },
   });
   const existing = [...new Set(known.flatMap((k) => k.categories))].slice(0, 200);
+  /** The business's own category list (ADR 0058): when set, only these names are used. */
+  const own = (await loadProtectionSettings(deps.prisma, organizationId)).categories;
+  const ownLower = new Map(own.map((c) => [c.toLowerCase(), c]));
   const fetcher = deps.fetch ?? fetch;
   let updated = 0;
   try {
@@ -932,9 +981,11 @@ export async function aiCategorize(
       const system =
         'You file online community groups by topic for a marketing team. Answer with JSON only.';
       const user = [
-        existing.length
-          ? `Categories already used (reuse these names where they fit): ${existing.join(', ')}`
-          : '',
+        own.length
+          ? `Use only these categories, exactly as written (a group can have several): ${own.join(', ')}`
+          : existing.length
+            ? `Categories already used (reuse these names where they fit): ${existing.join(', ')}`
+            : '',
         `Groups:\n${chunk
           .map(
             ({ ref, g }) =>
@@ -966,10 +1017,15 @@ export async function aiCategorize(
             ...(g.categories.length
               ? {}
               : {
-                  categories: a.categories
-                    .map((c) => c.trim())
-                    .filter(Boolean)
-                    .slice(0, 8),
+                  categories: [
+                    ...new Set(
+                      a.categories
+                        .map((c) => c.trim())
+                        .filter(Boolean)
+                        .map((c) => (own.length ? (ownLower.get(c.toLowerCase()) ?? '') : c))
+                        .filter(Boolean),
+                    ),
+                  ].slice(0, 8),
                 }),
             ...(g.countries.length ? {} : { countries: [...new Set(countries)] }),
             ...(g.languages.length ? {} : { languages: [...new Set(languages)] }),

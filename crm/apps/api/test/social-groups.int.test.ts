@@ -22,6 +22,7 @@ import {
   emptyFacts,
   type GroupBulkResult,
   type GroupDashboardView,
+  type GroupIdentityView,
   type GroupPerformanceView,
   type GroupRecommendResult,
   type GroupView,
@@ -650,6 +651,249 @@ describe('account protection', () => {
       .post(`/api/v1/social/group-library/holds/${h.id}/resolve`)
       .send({ note: 'Looked', confirmed: true })
       .expect(409);
+  });
+});
+
+describe('posting accounts, imports and per-account limits (ADR 0058)', () => {
+  const ids: Record<string, GroupIdentityView> = {};
+  /** "LPG investors a": joined by both the profile and the Page. */
+  let shared = '';
+  const oilGroup = (n: string) => ({
+    kind: 'facebook_group',
+    name: `LPG investors ${n}`,
+    url: `https://www.facebook.com/groups/lpginvestors${n}`,
+    categories: ['Oil and gas'],
+    countries: ['AE'],
+    languages: ['en'],
+    promotion: 'allowed',
+    membership: 'member',
+    permission: 'can_post',
+  });
+  type Preview = {
+    groups: {
+      planned: { destinationId: string; dueAt: string; identityName: string | null }[];
+    };
+  };
+
+  it('keeps Facebook Page, Facebook profile and LinkedIn profile accounts, managers only', async () => {
+    const make = async (body: Record<string, unknown>) =>
+      (await manager.post('/api/v1/social/group-library/identities').send(body).expect(201))
+        .body as GroupIdentityView;
+    await viewer
+      .post('/api/v1/social/group-library/identities')
+      .send({ kind: 'facebook_profile', name: 'Sales profile' })
+      .expect(403);
+    // Only a Facebook Page source links to a connected Page, and only one of this company's.
+    await manager
+      .post('/api/v1/social/group-library/identities')
+      .send({ kind: 'facebook_profile', name: 'X', accountId })
+      .expect(400);
+    await manager
+      .post('/api/v1/social/group-library/identities')
+      .send({ kind: 'facebook_page', name: 'X', accountId: '019b0000-0000-7000-8000-000000000000' })
+      .expect(400);
+    ids.profile = await make({ kind: 'facebook_profile', name: 'Sales profile' });
+    ids.page = await make({ kind: 'facebook_page', name: 'Company Page', accountId });
+    ids.linkedin = await make({
+      kind: 'linkedin_profile',
+      name: 'Founder on LinkedIn',
+      profileUrl: 'https://www.linkedin.com/in/someone',
+    });
+    expect(ids.page.accountName).toBe('Groups test page');
+    expect(ids.profile).toMatchObject({ groups: 0, lastSyncAt: null, postedLast24h: 0 });
+  });
+
+  it('imports an account’s groups from an export, linking groups another account already joined', async () => {
+    await addGroup(oilGroup('a'));
+    const r = (
+      await manager
+        .post('/api/v1/social/group-library/import')
+        .send({
+          identityId: ids.profile?.id,
+          text: [
+            'https://www.facebook.com/groups/lpginvestorsa, LPG investors a',
+            'https://www.facebook.com/groups/lpginvestorsb, LPG investors b',
+            'https://www.linkedin.com/groups/12345',
+          ].join('\n'),
+        })
+        .expect(200)
+    ).body as GroupBulkResult;
+    expect(r).toMatchObject({ added: 1, linked: 1 });
+    expect(r.invalid).toHaveLength(1);
+    // The Page joined group a too: it is linked, not added twice.
+    const again = (
+      await manager
+        .post('/api/v1/social/group-library/import')
+        .send({ identityId: ids.page?.id, text: 'https://www.facebook.com/groups/lpginvestorsa' })
+        .expect(200)
+    ).body as GroupBulkResult;
+    expect(again).toMatchObject({ added: 0, linked: 1 });
+    const mine = (
+      await manager
+        .get(`/api/v1/social/group-library?identityId=${ids.profile?.id ?? ''}`)
+        .expect(200)
+    ).body as GroupView[];
+    expect(mine.map((g) => g.name).sort()).toEqual(['LPG investors a', 'LPG investors b']);
+    const a = mine.find((g) => g.name === 'LPG investors a');
+    expect(a?.identityIds).toHaveLength(2);
+    shared = a?.id ?? '';
+    const list = (await manager.get('/api/v1/social/group-library/identities').expect(200))
+      .body as GroupIdentityView[];
+    expect(list.find((i) => i.id === ids.profile?.id)).toMatchObject({
+      groups: 2,
+      lastSyncCount: 2,
+    });
+    expect(list.find((i) => i.id === ids.profile?.id)?.lastSyncAt).not.toBeNull();
+    // A LinkedIn profile cannot be linked to a Facebook group.
+    await manager
+      .put(`/api/v1/social/group-library/${a?.id ?? ''}`)
+      .send({ ...oilGroup('a'), identityIds: [ids.linkedin?.id] })
+      .expect(400);
+  });
+
+  it('counts the 24-hour limit per posting account, and only while it is enforced', async () => {
+    const content = await lpgContent('LPG per-account limits');
+    const b = await addGroup({ ...oilGroup('c'), identityIds: [ids.profile?.id] });
+    const c = await addGroup({ ...oilGroup('d'), identityIds: [ids.profile?.id] });
+    const d = await addGroup({ ...oilGroup('e'), identityIds: [ids.page?.id] });
+    await manager
+      .put('/api/v1/social/group-library/settings')
+      .send({ groupLimits: { ...LIMITS, maxPer24h: 1, maxPerBatch: 1 }, minRelevance: 40 })
+      .expect(204);
+    const preview = async (destinationIds: string[]) =>
+      (
+        (
+          await manager
+            .post('/api/v1/social/library/schedules/preview')
+            .send({
+              contentId: content.id,
+              kind: 'now',
+              destinationIds,
+              groupOptions: { mode: 'eligible' },
+            })
+            .expect(200)
+        ).body as Preview
+      ).groups.planned;
+    // Two groups joined by the same profile: the second waits a day.
+    const same = await preview([b.id, c.id]);
+    expect(same).toHaveLength(2);
+    const [t0, t1] = same.map((p) => new Date(p.dueAt).getTime()).sort((x, y) => x - y);
+    expect((t1 ?? 0) - (t0 ?? 0)).toBeGreaterThanOrEqual(86_400_000);
+    expect(same[0]?.identityName).toBe('Sales profile');
+    // The Page has its own counter: its group goes out at once alongside the profile's.
+    const two = await preview([b.id, d.id]);
+    const times = two.map((p) => new Date(p.dueAt).getTime());
+    expect(Math.abs((times[0] ?? 0) - (times[1] ?? 0))).toBeLessThan(60_000);
+    expect(two.map((p) => p.identityName).sort()).toEqual(['Company Page', 'Sales profile']);
+    // "Enforce Daily Group Posting Limit" off: only the gap and batch pause still apply.
+    await manager
+      .put('/api/v1/social/group-library/settings')
+      .send({
+        groupLimits: { ...LIMITS, maxPer24h: 1, maxPerBatch: 1 },
+        minRelevance: 40,
+        enforceDailyLimit: false,
+      })
+      .expect(204);
+    const free = await preview([b.id, c.id]);
+    const [f0, f1] = free.map((p) => new Date(p.dueAt).getTime()).sort((x, y) => x - y);
+    expect((f1 ?? 0) - (f0 ?? 0)).toBe(120 * 60_000);
+    await manager
+      .put('/api/v1/social/group-library/settings')
+      .send({ groupLimits: { ...LIMITS, maxPer24h: 1, maxPerBatch: 1 }, minRelevance: 40 })
+      .expect(204);
+    // A group joined by two accounts gets one post, by one account.
+    const s = (
+      await manager
+        .post('/api/v1/social/library/schedules')
+        .send({
+          contentId: content.id,
+          kind: 'now',
+          destinationIds: [shared, b.id],
+          groupOptions: { mode: 'eligible' },
+        })
+        .expect(201)
+    ).body as SocialScheduleView;
+    expect(s.id).toBeTruthy();
+    await sweepSchedules(deps());
+    const tasks = (
+      (await manager.get('/api/v1/social/library/tasks?status=all').expect(200))
+        .body as ManualTaskView[]
+    ).filter((t) => t.contentId === content.id);
+    expect(tasks.filter((t) => t.destinationName === 'LPG investors a')).toHaveLength(1);
+    expect(tasks.every((t) => t.identityName === 'Sales profile')).toBe(true);
+    const dash = (await manager.get('/api/v1/social/group-library/dashboard').expect(200))
+      .body as GroupDashboardView;
+    expect(dash.enforceDailyLimit).toBe(true);
+    const profile = dash.sources.find((x) => x.identityId === ids.profile?.id);
+    expect(profile).toMatchObject({ limit: 1, groups: 4 });
+    expect((profile?.plannedNext24h ?? 0) + (profile?.usedLast24h ?? 0)).toBeGreaterThanOrEqual(1);
+    expect(new Date(profile?.nextAvailableAt ?? 0).getTime()).toBeGreaterThan(Date.now());
+    expect(dash.sourceTotals.facebook_profile).toMatchObject({ accounts: 1, groups: 4 });
+    expect(dash.byCategory.find((x) => x.category === 'Oil and gas')?.groups).toBeGreaterThan(0);
+  });
+
+  it('moves a waiting task to another time only within the account’s limits', async () => {
+    const tasks = (
+      (await manager.get('/api/v1/social/library/tasks?status=pending').expect(200))
+        .body as ManualTaskView[]
+    ).filter((t) => t.identityName === 'Sales profile');
+    expect(tasks.length).toBeGreaterThanOrEqual(2);
+    const [first, second] = [...tasks].sort((x, y) => x.dueAt.localeCompare(y.dueAt));
+    if (!first || !second) throw new Error('expected two tasks');
+    const url = (id: string) => `/api/v1/social/library/tasks/${id}/reschedule`;
+    await viewer
+      .post(url(first.id))
+      .send({ dueAt: new Date(Date.now() + 3_600_000).toISOString() })
+      .expect(403);
+    await manager
+      .post(url(first.id))
+      .send({ dueAt: new Date(Date.now() - 3_600_000).toISOString() })
+      .expect(400);
+    // Onto the other task's time: one post per 24 hours on this account, so it is refused.
+    const clash = await manager.post(url(second.id)).send({ dueAt: first.dueAt }).expect(409);
+    expect(JSON.stringify(clash.body)).toContain('next time that fits');
+    const later = new Date(new Date(second.dueAt).getTime() + 3 * 86_400_000).toISOString();
+    const ok = await manager.post(url(second.id)).send({ dueAt: later }).expect(200);
+    expect(ok.body).toEqual({ dueAt: later });
+    await manager
+      .patch(`/api/v1/social/library/tasks/${first.id}`)
+      .send({ status: 'skipped' })
+      .expect(204);
+    await manager.post(url(first.id)).send({ dueAt: later }).expect(409);
+  });
+
+  it('removes an account and leaves its groups in the library, unlinked', async () => {
+    await viewer
+      .delete(`/api/v1/social/group-library/identities/${ids.linkedin?.id ?? ''}`)
+      .expect(403);
+    await manager
+      .delete(`/api/v1/social/group-library/identities/${ids.page?.id ?? ''}`)
+      .expect(204);
+    const g = (await manager.get('/api/v1/social/group-library').expect(200)).body as GroupView[];
+    expect(g.find((x) => x.id === shared)?.identityIds).toEqual([ids.profile?.id]);
+    const none = (await manager.get('/api/v1/social/group-library?identityId=none').expect(200))
+      .body as GroupView[];
+    expect(none.some((x) => x.name === 'LPG investors e')).toBe(true);
+    const list = (await manager.get('/api/v1/social/group-library/identities').expect(200))
+      .body as GroupIdentityView[];
+    expect(list.some((i) => i.id === ids.page?.id)).toBe(false);
+    // Another company's account cannot be seen, changed or imported into.
+    const other = await db.organization.create({ data: { name: 'Other identities co' } });
+    const foreign = await db.socialGroupIdentity.create({
+      data: { organizationId: other.id, kind: 'facebook_profile', name: 'Theirs' },
+    });
+    await manager
+      .put(`/api/v1/social/group-library/identities/${foreign.id}`)
+      .send({ kind: 'facebook_profile', name: 'Mine now' })
+      .expect(404);
+    await manager
+      .post('/api/v1/social/group-library/import')
+      .send({ identityId: foreign.id, text: 'https://www.facebook.com/groups/lpginvestorsz' })
+      .expect(404);
+    await manager
+      .post('/api/v1/social/group-library')
+      .send({ ...oilGroup('z'), identityIds: [foreign.id] })
+      .expect(400);
   });
 });
 

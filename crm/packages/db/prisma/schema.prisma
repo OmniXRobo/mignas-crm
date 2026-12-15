@@ -1678,7 +1678,7 @@ model SocialAccount {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization       @relation(fields: [organizationId], references: [id])
+  organization Organization           @relation(fields: [organizationId], references: [id])
   threads      SocialThread[]
   targets      SocialPostTarget[]
   holds        SocialPublishingHold[]
@@ -2082,14 +2082,14 @@ model SocialMediaFile {
 /// A place posts are published to by hand, with a reminder and a prepared package (Facebook and
 /// LinkedIn groups, and platforms without an approved posting API).
 model SocialDestination {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  kind           String
-  name           String
-  url            String
-  brand          String?
-  notes          String?
-  enabled        Boolean   @default(true)
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  organizationId      String    @map("organization_id") @db.Uuid
+  kind                String
+  name                String
+  url                 String
+  brand               String?
+  notes               String?
+  enabled             Boolean   @default(true)
   // Group library (ADR 0054); used by Facebook and LinkedIn groups, empty for other kinds.
   /// The group's address reduced to platform and group id (fb:<id>, li:<id>): one entry per group.
   urlKey              String?   @map("url_key")
@@ -2114,10 +2114,13 @@ model SocialDestination {
   blacklisted         Boolean   @default(false)
   blacklistReason     String?   @map("blacklist_reason")
   categorizedAt       DateTime? @map("categorized_at") @db.Timestamptz(3)
-  createdBy      String?   @map("created_by") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// The posting accounts (social_group_identities) that are members of this group (ADR 0058).
+  /// One group joined through several accounts stays one row, so it is posted once.
+  identityIds         String[]  @default([]) @map("identity_ids") @db.Uuid
+  createdBy           String?   @map("created_by") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   @@index([organizationId])
   @@map("social_destinations")
@@ -2143,36 +2146,36 @@ model SocialPublishingGroup {
 /// When library content goes out: now, once, on a recurrence, or as manual reminders. The worker
 /// makes one post per run (unique per schedule and run), so restarts never post twice.
 model SocialSchedule {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  contentId      String    @map("content_id") @db.Uuid
-  name           String?
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  contentId          String    @map("content_id") @db.Uuid
+  name               String?
   /// now, once, recurring, manual or draft.
-  kind           String
+  kind               String
   /// draft, awaiting_approval, active, paused, completed or cancelled.
-  status         String
-  accountIds     String[]  @default([]) @map("account_ids") @db.Uuid
-  destinationIds String[]  @default([]) @map("destination_ids") @db.Uuid
-  groupIds       String[]  @default([]) @map("group_ids") @db.Uuid
-  timeZone       String    @default("Asia/Dubai") @map("time_zone")
-  startAt        DateTime? @map("start_at") @db.Timestamptz(3)
-  recurrence     Json?
+  status             String
+  accountIds         String[]  @default([]) @map("account_ids") @db.Uuid
+  destinationIds     String[]  @default([]) @map("destination_ids") @db.Uuid
+  groupIds           String[]  @default([]) @map("group_ids") @db.Uuid
+  timeZone           String    @default("Asia/Dubai") @map("time_zone")
+  startAt            DateTime? @map("start_at") @db.Timestamptz(3)
+  recurrence         Json?
   /// [{ accountId, caption }] overrides of the content's caption.
-  captions       Json      @default("[]")
+  captions           Json      @default("[]")
   /// How Facebook and LinkedIn groups were chosen and the campaign's limits (ADR 0054).
-  groupOptions   Json?     @map("group_options")
+  groupOptions       Json?     @map("group_options")
   /// Library auto-schedule (ADR 0056): more library posts, posted in turn, one per run after
   /// `content_id` (run n uses item n mod length of [content_id, ...rotation]).
-  rotationContentIds String[] @default([]) @map("rotation_content_ids") @db.Uuid
-  runCount       Int       @default(0) @map("run_count")
-  nextRunAt      DateTime? @map("next_run_at") @db.Timestamptz(3)
-  lastRunAt      DateTime? @map("last_run_at") @db.Timestamptz(3)
-  approvedBy     String?   @map("approved_by") @db.Uuid
-  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
-  createdBy      String?   @map("created_by") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  version        Int       @default(1)
+  rotationContentIds String[]  @default([]) @map("rotation_content_ids") @db.Uuid
+  runCount           Int       @default(0) @map("run_count")
+  nextRunAt          DateTime? @map("next_run_at") @db.Timestamptz(3)
+  lastRunAt          DateTime? @map("last_run_at") @db.Timestamptz(3)
+  approvedBy         String?   @map("approved_by") @db.Uuid
+  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(3)
+  createdBy          String?   @map("created_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version            Int       @default(1)
 
   organization Organization  @relation(fields: [organizationId], references: [id])
   content      SocialContent @relation(fields: [contentId], references: [id])
@@ -2203,6 +2206,8 @@ model SocialManualTask {
   score           Int?
   refCode         String?   @unique @map("ref_code")
   problem         String?
+  /// The posting account to use for a group task (ADR 0058).
+  identityId      String?   @map("identity_id") @db.Uuid
   notifiedAt      DateTime? @map("notified_at") @db.Timestamptz(3)
   doneBy          String?   @map("done_by") @db.Uuid
   doneAt          DateTime? @map("done_at") @db.Timestamptz(3)
@@ -2218,6 +2223,31 @@ model SocialManualTask {
   @@index([notifiedAt, dueAt])
   @@index([destinationId, dueAt])
   @@map("social_manual_tasks")
+}
+
+/// A Facebook Page, Facebook personal profile or LinkedIn personal profile that has joined groups
+/// (ADR 0058). No passwords or session cookies are ever stored: neither platform offers an API
+/// for groups, so this only names who posts and counts limits per account.
+model SocialGroupIdentity {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  /// facebook_page, facebook_profile or linkedin_profile.
+  kind           String
+  name           String
+  /// The connected Facebook Page (social_accounts) when kind is facebook_page.
+  accountId      String?   @map("account_id") @db.Uuid
+  profileUrl     String?   @map("profile_url")
+  enabled        Boolean   @default(true)
+  /// The last import of this account's groups (export file, CSV or address list).
+  lastSyncAt     DateTime? @map("last_sync_at") @db.Timestamptz(3)
+  lastSyncCount  Int?      @map("last_sync_count")
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@map("social_group_identities")
 }
 
 /// AI relevance of one group for one content version (ADR 0054), reused until either changes.

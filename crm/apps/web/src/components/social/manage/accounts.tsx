@@ -10,12 +10,12 @@ import {
   type SocialPublishingSettings,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Download, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarClock, Copy, Download, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import { useDates } from '@/lib/format';
+import { isoToZonedInput, useDates, zonedInputToIso } from '@/lib/format';
 import { useToast } from '../../toast';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
@@ -111,7 +111,20 @@ function TaskItem({ task }: { task: ManualTaskView }) {
   const toast = useToast();
   const [postedUrl, setPostedUrl] = useState(task.postedUrl ?? '');
   const [problem, setProblem] = useState<'' | 'warning' | 'restriction'>('');
+  const [moving, setMoving] = useState(false);
+  const [newTime, setNewTime] = useState(() => isoToZonedInput(task.dueAt, d.timeZone));
   const group = isGroupKind(task.kind);
+  const reschedule = useMutation({
+    mutationFn: () =>
+      api<{ dueAt: string }>(`/social/library/tasks/${task.id}/reschedule`, {
+        body: { dueAt: zonedInputToIso(newTime, d.timeZone) },
+      }),
+    onSuccess: (r) => {
+      toast(t('rescheduled', { at: d.dateTime(r.dueAt) }));
+      setMoving(false);
+      void qc.invalidateQueries({ queryKey: ['social'] });
+    },
+  });
   const update = useMutation({
     mutationFn: (status: 'done' | 'skipped' | 'pending' | 'rejected') =>
       api(`/social/library/tasks/${task.id}`, {
@@ -158,6 +171,11 @@ function TaskItem({ task }: { task: ManualTaskView }) {
         {t('due', { at: d.dateTime(task.dueAt) })} · {task.reason}
         {task.refCode ? ` · ${t('taskRef', { ref: task.refCode })}` : ''}
       </p>
+      {group ? (
+        <p className="text-xs">
+          {task.identityName ? t('postAs', { name: task.identityName }) : t('postAsAnyone')}
+        </p>
+      ) : null}
       {task.status === 'held' ? <p className="text-xs text-danger">{t('taskHeld')}</p> : null}
       {task.problem ? (
         <p className="text-xs text-danger">{t(`taskProblem.${task.problem}`)}</p>
@@ -192,6 +210,57 @@ function TaskItem({ task }: { task: ManualTaskView }) {
           </a>
         ) : null}
       </div>
+      {task.status === 'pending' || task.status === 'held' ? (
+        moving ? (
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label={t('newTime')} error={fieldError(reschedule.error, 'dueAt')}>
+              {(p) => (
+                <Input
+                  {...p}
+                  type="datetime-local"
+                  value={newTime}
+                  onChange={(e) => {
+                    setNewTime(e.target.value);
+                  }}
+                />
+              )}
+            </Field>
+            <Button
+              size="sm"
+              busy={reschedule.isPending}
+              disabled={!newTime}
+              onClick={() => {
+                reschedule.mutate();
+              }}
+            >
+              {t('reschedule')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setMoving(false);
+                reschedule.reset();
+              }}
+            >
+              {t('cancel')}
+            </Button>
+          </div>
+        ) : (
+          <div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setMoving(true);
+              }}
+            >
+              <CalendarClock className="size-4" aria-hidden />
+              {t('reschedule')}
+            </Button>
+          </div>
+        )
+      ) : null}
       {task.status === 'pending' ? (
         <div className="flex flex-wrap items-end gap-2">
           <Field label={t('postedUrl')} error={fieldError(update.error, 'postedUrl')}>
@@ -270,7 +339,7 @@ function TaskItem({ task }: { task: ManualTaskView }) {
           ) : null}
         </p>
       )}
-      <ProblemNote error={update.error} />
+      <ProblemNote error={update.error ?? reschedule.error} />
     </li>
   );
 }

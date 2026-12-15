@@ -16,6 +16,8 @@ import {
   type GroupBulkResult,
   groupBulkSchema,
   type GroupDashboardView,
+  groupIdentityInputSchema,
+  type GroupIdentityView,
   groupInputSchema,
   type GroupPerformanceView,
   groupQuerySchema,
@@ -141,6 +143,40 @@ export class SocialGroupsController {
     @ZodBody(holdResolveSchema) body: z.output<typeof holdResolveSchema>,
   ): Promise<void> {
     await this.groups.resolveHold(actor, id, body);
+  }
+
+  /** Posting accounts: the Facebook Page, Facebook profile or LinkedIn profile that joined groups. */
+  @Get('identities')
+  identities(@Staff() actor: StaffActor): Promise<GroupIdentityView[]> {
+    return this.groups.identities(actor);
+  }
+
+  @Post('identities')
+  @ApiZodBody(groupIdentityInputSchema)
+  createIdentity(
+    @Staff() actor: StaffActor,
+    @ZodBody(groupIdentityInputSchema) body: z.output<typeof groupIdentityInputSchema>,
+  ): Promise<GroupIdentityView> {
+    return this.groups.createIdentity(actor, body);
+  }
+
+  @Put('identities/:id')
+  @ApiZodBody(groupIdentityInputSchema)
+  updateIdentity(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(groupIdentityInputSchema) body: z.output<typeof groupIdentityInputSchema>,
+  ): Promise<GroupIdentityView> {
+    return this.groups.updateIdentity(actor, id, body);
+  }
+
+  @Delete('identities/:id')
+  @HttpCode(204)
+  async removeIdentity(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    await this.groups.removeIdentity(actor, id);
   }
 
   @Put(':id')

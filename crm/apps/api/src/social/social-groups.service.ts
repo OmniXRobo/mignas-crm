@@ -2,12 +2,15 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@flydesk/db';
 import {
   aiCategorize,
+  distribute,
+  existingGroupTimes,
   groupStats,
   holdText,
   libraryGroups,
   loadProtectionSettings,
   openHold,
   openHolds,
+  paceScope,
   rankGroups,
   recommendResult,
 } from '@flydesk/social';
@@ -17,6 +20,11 @@ import {
   type GroupBulkResult,
   type groupBulkSchema,
   type GroupDashboardView,
+  GROUP_IDENTITY_KINDS,
+  type groupIdentityInputSchema,
+  type GroupIdentityKind,
+  type GroupIdentityView,
+  identityGroupKind,
   type GroupInput,
   type GroupKind,
   type GroupPerformanceView,
@@ -121,6 +129,7 @@ export class SocialGroupsService {
       activity: d.activity as GroupView['activity'],
       memberCount: d.memberCount,
       minDaysBetweenPosts: d.minDaysBetweenPosts,
+      identityIds: d.identityIds,
       categorizedAt: d.categorizedAt?.toISOString() ?? null,
       held: held.has(d.id) || held.has(d.kind),
       stats: {
@@ -168,6 +177,11 @@ export class SocialGroupsService {
         ...(q.status === 'blacklisted' ? { blacklisted: true } : {}),
         ...(q.brand ? { brand: q.brand } : {}),
         ...(q.category ? { categories: { has: q.category } } : {}),
+        ...(q.identityId === 'none'
+          ? { identityIds: { isEmpty: true } }
+          : q.identityId
+            ? { identityIds: { has: q.identityId } }
+            : {}),
       },
       orderBy: { name: 'asc' },
       take: 2000,
@@ -203,6 +217,31 @@ export class SocialGroupsService {
     });
   }
 
+  /** The posting accounts exist in the business and post on the group's platform. */
+  private async checkIdentities(actor: StaffActor, kind: GroupKind, ids: string[]) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return unique;
+    const rows = await this.prisma.db.socialGroupIdentity.findMany({
+      where: { id: { in: unique }, organizationId: actor.organizationId, deletedAt: null },
+      select: { kind: true },
+    });
+    if (rows.length !== unique.length)
+      throw Problem.validation([
+        { path: 'identityIds', message: 'One of the chosen posting accounts is gone.' },
+      ]);
+    if (rows.some((r) => identityGroupKind(r.kind as GroupIdentityKind) !== kind))
+      throw Problem.validation([
+        {
+          path: 'identityIds',
+          message:
+            kind === 'linkedin_group'
+              ? 'A LinkedIn group can only be linked to a LinkedIn profile.'
+              : 'A Facebook group can only be linked to a Facebook Page or profile.',
+        },
+      ]);
+    return unique;
+  }
+
   private data(body: GroupInput) {
     const k = groupUrlKey(body.url);
     if (!k) throw Problem.validation([{ path: 'url', message: 'Not a group address.' }]);
@@ -233,15 +272,22 @@ export class SocialGroupsService {
   async create(actor: StaffActor, body: GroupInput): Promise<GroupView> {
     this.manager(actor);
     const data = this.data(body);
+    const identityIds = await this.checkIdentities(actor, data.kind, body.identityIds);
     const dup = await this.duplicateOf(actor, data.urlKey);
     if (dup) throw Problem.conflict(`This group is already in the library as "${dup.name}".`);
     const row = await this.prisma.db.$transaction(async (tx) => {
       const d = await tx.socialDestination.create({
-        data: { ...data, organizationId: actor.organizationId, createdBy: actor.userId },
+        data: {
+          ...data,
+          identityIds,
+          organizationId: actor.organizationId,
+          createdBy: actor.userId,
+        },
       });
       await this.audited(tx, actor, 'social_group_library.created', 'social_destination', d.id, {
         kind: d.kind,
         name: d.name,
+        identityIds,
       });
       return d;
     });
@@ -254,10 +300,14 @@ export class SocialGroupsService {
     this.manager(actor);
     const before = await this.one(actor, id);
     const data = this.data(body);
+    const identityIds = await this.checkIdentities(actor, data.kind, body.identityIds);
     const dup = await this.duplicateOf(actor, data.urlKey, id);
     if (dup) throw Problem.conflict(`This group is already in the library as "${dup.name}".`);
     const row = await this.prisma.db.$transaction(async (tx) => {
-      const d = await tx.socialDestination.update({ where: { id }, data });
+      const d = await tx.socialDestination.update({
+        where: { id },
+        data: { ...data, identityIds },
+      });
       await this.audited(tx, actor, 'social_group_library.updated', 'social_destination', id, {
         before: {
           name: before.name,
@@ -267,6 +317,7 @@ export class SocialGroupsService {
           promotion: before.promotion,
           permission: before.permission,
           membership: before.membership,
+          identityIds: before.identityIds,
         },
         after: {
           name: d.name,
@@ -276,6 +327,7 @@ export class SocialGroupsService {
           promotion: d.promotion,
           permission: d.permission,
           membership: d.membership,
+          identityIds: d.identityIds,
         },
       });
       return d;
@@ -306,8 +358,16 @@ export class SocialGroupsService {
     body: z.output<typeof groupBulkSchema>,
   ): Promise<GroupBulkResult> {
     this.manager(actor);
+    const identity = body.identityId
+      ? await this.prisma.db.socialGroupIdentity.findFirst({
+          where: { id: body.identityId, organizationId: actor.organizationId, deletedAt: null },
+        })
+      : null;
+    if (body.identityId && !identity) throw Problem.notFound();
+    const identityKind = identity ? identityGroupKind(identity.kind as GroupIdentityKind) : null;
     const result: GroupBulkResult = {
       added: 0,
+      linked: 0,
       duplicates: [],
       invalid: [],
       categorized: 0,
@@ -326,6 +386,17 @@ export class SocialGroupsService {
           line: i + 1,
           text: line.slice(0, 200),
           reason: 'Not a Facebook or LinkedIn group address.',
+        });
+        return;
+      }
+      if (identityKind && k.kind !== identityKind) {
+        result.invalid.push({
+          line: i + 1,
+          text: line.slice(0, 200),
+          reason:
+            identityKind === 'linkedin_group'
+              ? 'Not a LinkedIn group: this account is a LinkedIn profile.'
+              : 'Not a Facebook group: this account is on Facebook.',
         });
         return;
       }
@@ -348,16 +419,28 @@ export class SocialGroupsService {
         deletedAt: null,
         urlKey: { in: toAdd.map((t) => t.key) },
       },
-      select: { urlKey: true, name: true },
+      select: { id: true, urlKey: true, name: true, identityIds: true },
     });
-    const inLibrary = new Map(existing.map((e) => [e.urlKey, e.name]));
+    const inLibrary = new Map(existing.map((e) => [e.urlKey, e]));
+    // A group already in the library that this account also joined is linked to it, not added
+    // again: one group, several accounts, still one post per run (ADR 0058).
+    const toLink: string[] = [];
     const fresh = toAdd.filter((t) => {
-      const name = inLibrary.get(t.key);
-      if (name) result.duplicates.push({ line: 0, url: t.url, existing: name });
-      return !name;
+      const e = inLibrary.get(t.key);
+      if (!e) return true;
+      if (identity && !e.identityIds.includes(identity.id)) toLink.push(e.id);
+      else result.duplicates.push({ line: 0, url: t.url, existing: e.name });
+      return false;
     });
     const created = await this.prisma.db.$transaction(async (tx) => {
       const ids: string[] = [];
+      if (identity && toLink.length) {
+        await tx.socialDestination.updateMany({
+          where: { id: { in: toLink }, organizationId: actor.organizationId },
+          data: { identityIds: { push: identity.id } },
+        });
+        result.linked = toLink.length;
+      }
       for (const t of fresh) {
         const d = await tx.socialDestination.create({
           data: {
@@ -368,18 +451,30 @@ export class SocialGroupsService {
             urlKey: t.key,
             brand: body.brand,
             categories: [...new Set(body.categories)],
+            identityIds: identity ? [identity.id] : [],
             createdBy: actor.userId,
           },
         });
         ids.push(d.id);
       }
+      if (identity)
+        await tx.socialGroupIdentity.update({
+          where: { id: identity.id },
+          data: { lastSyncAt: new Date(), lastSyncCount: toAdd.length },
+        });
       await this.audited(
         tx,
         actor,
         'social_group_library.imported',
         'organization',
         actor.organizationId,
-        { added: ids.length, duplicates: result.duplicates.length, invalid: result.invalid.length },
+        {
+          added: ids.length,
+          linked: result.linked,
+          duplicates: result.duplicates.length,
+          invalid: result.invalid.length,
+          identityId: identity?.id ?? null,
+        },
       );
       return ids;
     });
@@ -443,6 +538,169 @@ export class SocialGroupsService {
       return u.count;
     });
     return { changed: r, aiNote: null };
+  }
+
+  // ───────────── Posting accounts (ADR 0058) ─────────────
+
+  async identities(actor: StaffActor): Promise<GroupIdentityView[]> {
+    this.reader(actor);
+    const org = actor.organizationId;
+    const now = Date.now();
+    const rows = await this.prisma.db.socialGroupIdentity.findMany({
+      where: { organizationId: org, deletedAt: null },
+      orderBy: [{ kind: 'asc' }, { name: 'asc' }],
+    });
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id);
+    const accountIds = rows.flatMap((r) => (r.accountId ? [r.accountId] : []));
+    const [groups, tasks, accounts] = await Promise.all([
+      this.prisma.db.socialDestination.findMany({
+        where: { organizationId: org, deletedAt: null, identityIds: { hasSome: ids } },
+        select: { identityIds: true },
+      }),
+      this.prisma.db.socialManualTask.findMany({
+        where: {
+          organizationId: org,
+          identityId: { in: ids },
+          OR: [
+            { status: 'done', doneAt: { gt: new Date(now - 86_400_000) } },
+            { status: { in: ['pending', 'held'] } },
+          ],
+        },
+        select: { identityId: true, status: true },
+      }),
+      this.prisma.db.socialAccount.findMany({
+        where: { id: { in: accountIds }, organizationId: org },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const accountName = new Map(accounts.map((a) => [a.id, a.name]));
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind as GroupIdentityKind,
+      name: r.name,
+      accountId: r.accountId,
+      accountName: r.accountId ? (accountName.get(r.accountId) ?? null) : null,
+      profileUrl: r.profileUrl,
+      enabled: r.enabled,
+      groups: groups.filter((g) => g.identityIds.includes(r.id)).length,
+      lastSyncAt: r.lastSyncAt?.toISOString() ?? null,
+      lastSyncCount: r.lastSyncCount,
+      postedLast24h: tasks.filter((t) => t.identityId === r.id && t.status === 'done').length,
+      planned: tasks.filter((t) => t.identityId === r.id && t.status !== 'done').length,
+    }));
+  }
+
+  private async identityData(actor: StaffActor, body: z.output<typeof groupIdentityInputSchema>) {
+    if (body.accountId) {
+      const a = await this.prisma.db.socialAccount.count({
+        where: { id: body.accountId, organizationId: actor.organizationId, platform: 'facebook' },
+      });
+      if (!a)
+        throw Problem.validation([
+          { path: 'accountId', message: 'Choose a Facebook Page connected in Social media.' },
+        ]);
+    }
+    return {
+      kind: body.kind,
+      name: body.name,
+      accountId: body.kind === 'facebook_page' ? body.accountId : null,
+      profileUrl: body.profileUrl,
+      enabled: body.enabled,
+    };
+  }
+
+  private async identityOne(actor: StaffActor, id: string) {
+    const r = await this.prisma.db.socialGroupIdentity.findFirst({
+      where: { id, organizationId: actor.organizationId, deletedAt: null },
+    });
+    if (!r) throw Problem.notFound();
+    return r;
+  }
+
+  private async identityView(actor: StaffActor, id: string): Promise<GroupIdentityView> {
+    const v = (await this.identities(actor)).find((i) => i.id === id);
+    if (!v) throw Problem.notFound();
+    return v;
+  }
+
+  async createIdentity(
+    actor: StaffActor,
+    body: z.output<typeof groupIdentityInputSchema>,
+  ): Promise<GroupIdentityView> {
+    this.manager(actor);
+    const data = await this.identityData(actor, body);
+    const id = await this.prisma.db.$transaction(async (tx) => {
+      const r = await tx.socialGroupIdentity.create({
+        data: { ...data, organizationId: actor.organizationId, createdBy: actor.userId },
+      });
+      await this.audited(
+        tx,
+        actor,
+        'social_group_identity.created',
+        'social_group_identity',
+        r.id,
+        {
+          kind: r.kind,
+          name: r.name,
+        },
+      );
+      return r.id;
+    });
+    return this.identityView(actor, id);
+  }
+
+  async updateIdentity(
+    actor: StaffActor,
+    id: string,
+    body: z.output<typeof groupIdentityInputSchema>,
+  ): Promise<GroupIdentityView> {
+    this.manager(actor);
+    const before = await this.identityOne(actor, id);
+    if (
+      before.kind !== body.kind &&
+      identityGroupKind(before.kind as GroupIdentityKind) !== identityGroupKind(body.kind)
+    ) {
+      const linked = await this.prisma.db.socialDestination.count({
+        where: { organizationId: actor.organizationId, deletedAt: null, identityIds: { has: id } },
+      });
+      if (linked)
+        throw Problem.conflict(
+          'This account is linked to groups on its platform: it cannot move to the other platform.',
+        );
+    }
+    const data = await this.identityData(actor, body);
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialGroupIdentity.update({ where: { id }, data });
+      await this.audited(tx, actor, 'social_group_identity.updated', 'social_group_identity', id, {
+        before: { kind: before.kind, name: before.name, enabled: before.enabled },
+        after: { kind: data.kind, name: data.name, enabled: data.enabled },
+      });
+    });
+    return this.identityView(actor, id);
+  }
+
+  /** Removes a posting account; its groups stay in the library, no longer linked to it. */
+  async removeIdentity(actor: StaffActor, id: string): Promise<void> {
+    this.manager(actor);
+    const r = await this.identityOne(actor, id);
+    await this.prisma.db.$transaction(async (tx) => {
+      const linked = await tx.socialDestination.findMany({
+        where: { organizationId: actor.organizationId, identityIds: { has: id } },
+        select: { id: true, identityIds: true },
+      });
+      for (const d of linked)
+        await tx.socialDestination.update({
+          where: { id: d.id },
+          data: { identityIds: d.identityIds.filter((x) => x !== id) },
+        });
+      await tx.socialGroupIdentity.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.audited(tx, actor, 'social_group_identity.deleted', 'social_group_identity', id, {
+        kind: r.kind,
+        name: r.name,
+        unlinkedGroups: linked.length,
+      });
+    });
   }
 
   // ───────────── Recommendations ─────────────
@@ -803,6 +1061,8 @@ export class SocialGroupsService {
       next,
       holdRows,
       windowRows,
+      identityRows,
+      existing,
     ] = await Promise.all([
       loadProtectionSettings(db, org),
       db.socialDestination.groupBy({
@@ -854,8 +1114,13 @@ export class SocialGroupsService {
             lt: new Date(now.getTime() + 86_400_000),
           },
         },
-        select: { kind: true, status: true, dueAt: true, doneAt: true },
+        select: { kind: true, identityId: true, status: true, dueAt: true, doneAt: true },
       }),
+      db.socialGroupIdentity.findMany({
+        where: { organizationId: org, deletedAt: null },
+        orderBy: [{ kind: 'asc' }, { name: 'asc' }],
+      }),
+      existingGroupTimes(db, org, now),
     ]);
     const groups = Object.fromEntries(
       kinds.map((k) => [k, { total: 0, active: 0, disabled: 0, blacklisted: 0 }]),
@@ -867,14 +1132,19 @@ export class SocialGroupsService {
       else if (g.enabled) row.active += g._count._all;
       else row.disabled += g._count._all;
     }
-    const groupIds = new Set(
-      (
-        await db.socialDestination.findMany({
-          where: { organizationId: org, kind: { in: kinds }, deletedAt: null },
-          select: { id: true },
-        })
-      ).map((d) => d.id),
-    );
+    const libraryRows = await db.socialDestination.findMany({
+      where: { organizationId: org, kind: { in: kinds }, deletedAt: null },
+      select: {
+        id: true,
+        kind: true,
+        enabled: true,
+        blacklisted: true,
+        identityIds: true,
+        categories: true,
+      },
+    });
+    const groupIds = new Set(libraryRows.map((d) => d.id));
+    const activeRows = libraryRows.filter((d) => d.enabled && !d.blacklisted);
     const campaigns = schedules
       .map((s) => ({
         scheduleId: s.id,
@@ -886,8 +1156,87 @@ export class SocialGroupsService {
       .filter((c) => c.groups > 0)
       .slice(0, 20);
     const count = (st: string) => finished.find((f) => f.status === st)?._count._all ?? 0;
-    const limit = settings.groupLimits?.maxPer24h ?? null;
+    const limits = settings.groupLimits;
+    const enforce = settings.enforceDailyLimit;
+    const limitFor = (kind: GroupKind) =>
+      !limits || !enforce
+        ? null
+        : kind === 'linkedin_group'
+          ? (limits.maxPer24hLinkedin ?? limits.maxPer24h)
+          : limits.maxPer24h;
+    const dayAgo = now.getTime() - 86_400_000;
+    const dayAhead = now.getTime() + 86_400_000;
+    const sources = identityRows.map((i) => {
+      const kind = identityGroupKind(i.kind as GroupIdentityKind);
+      const mine = windowRows.filter((r) => r.identityId === i.id);
+      const used = mine.filter(
+        (r) => r.status === 'done' && (r.doneAt ?? r.dueAt).getTime() > dayAgo,
+      ).length;
+      const planned = mine.filter(
+        (r) =>
+          r.status !== 'done' && r.dueAt.getTime() >= now.getTime() && r.dueAt.getTime() < dayAhead,
+      ).length;
+      const limit = limitFor(kind);
+      // The earliest time one more post fits this account's gap, batch and 24-hour limits.
+      const next = limits
+        ? distribute(
+            [
+              {
+                id: 'next',
+                scope: paceScope(kind, i.id),
+                max24h: limit ?? 1_000_000,
+              },
+            ],
+            now.getTime(),
+            { ...limits, maxPerCampaign: 1 },
+            existing,
+          ).planned[0]
+        : undefined;
+      return {
+        identityId: i.id,
+        kind: i.kind as GroupIdentityKind,
+        name: i.name,
+        enabled: i.enabled,
+        groups: libraryRows.filter((d) => d.identityIds.includes(i.id)).length,
+        limit,
+        usedLast24h: used,
+        plannedNext24h: planned,
+        remainingNext24h: limit === null ? null : Math.max(0, limit - used - planned),
+        nextAvailableAt: next ? new Date(next.at).toISOString() : null,
+      };
+    });
+    const unlinked = Object.fromEntries(
+      kinds.map((k) => [
+        k,
+        libraryRows.filter(
+          (d) => d.kind === k && !d.identityIds.some((x) => identityRows.some((i) => i.id === x)),
+        ).length,
+      ]),
+    ) as GroupDashboardView['unlinked'];
+    const sourceTotals = Object.fromEntries(
+      GROUP_IDENTITY_KINDS.map((k) => {
+        const ids = new Set(identityRows.filter((i) => i.kind === k).map((i) => i.id));
+        return [
+          k,
+          {
+            accounts: ids.size,
+            groups: libraryRows.filter((d) => d.identityIds.some((x) => ids.has(x))).length,
+          },
+        ];
+      }),
+    ) as GroupDashboardView['sourceTotals'];
+    const categoryCount = new Map<string, number>();
+    for (const d of activeRows)
+      for (const c of d.categories) categoryCount.set(c, (categoryCount.get(c) ?? 0) + 1);
+    const byCategory = [...categoryCount]
+      .map(([category, n]) => ({ category, groups: n }))
+      .sort((a, b) => b.groups - a.groups || a.category.localeCompare(b.category))
+      .slice(0, 30);
+    const aiCampaigns = schedules.filter(
+      (s) => s.status === 'active' && (s.groupOptions as { mode?: string } | null)?.mode === 'ai',
+    ).length;
     const capacity = kinds.map((kind) => {
+      const limit = limitFor(kind);
       const used = windowRows.filter(
         (r) =>
           r.kind === kind &&
@@ -928,6 +1277,12 @@ export class SocialGroupsService {
           }
         : null,
       holds: await this.holdViews(actor, holdRows),
+      enforceDailyLimit: enforce,
+      sources,
+      unlinked,
+      sourceTotals,
+      byCategory,
+      aiCampaigns,
     };
   }
 

@@ -227,6 +227,8 @@ export interface PreparedGroups {
   dropped: { group: RankedGroup; reason: string }[];
   options: ReturnType<typeof parseGroupOptions>;
   limits: Awaited<ReturnType<typeof loadProtectionSettings>>['groupLimits'];
+  /** "Enforce Daily Group Posting Limit" (ADR 0058). */
+  enforceDailyLimit: boolean;
   aiNote: string | null;
 }
 
@@ -255,7 +257,14 @@ export async function prepareGroups(
     allowAiCalls: opts.allowAiCalls,
   });
   const { keep, dropped } = selectForRun(ranked.groups, options, ranked.minScore);
-  return { keep, dropped, options, limits: settings.groupLimits, aiNote: ranked.aiNote };
+  return {
+    keep,
+    dropped,
+    options,
+    limits: settings.groupLimits,
+    enforceDailyLimit: settings.enforceDailyLimit,
+    aiNote: ranked.aiNote,
+  };
 }
 
 interface ScheduleLike {
@@ -565,7 +574,7 @@ async function groupTaskRows(
   const existing = g.limits
     ? await existingGroupTimes(tx, input.organizationId, input.slot)
     : new Map<string, number[]>();
-  const paced = paceGroups(g.keep, input.slot, g.limits, g.options, existing);
+  const paced = paceGroups(g.keep, input.slot, g.limits, g.options, existing, g.enforceDailyLimit);
   const parts = input.content ?? { caption: '', hashtags: '', linkUrl: null, whatsappUrl: null };
   const row = (r: RankedGroup, status: string, dueAt: Date, note: string | null) => {
     const ref = status === 'pending' ? uniqueRef() : null;
@@ -581,6 +590,7 @@ async function groupTaskRows(
       status,
       score: r.score,
       refCode: ref,
+      identityId: r.identityId,
       note,
       ...(status === 'skipped' ? { notifiedAt: new Date() } : {}),
     };

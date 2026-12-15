@@ -336,7 +336,7 @@ describe('social accounts', () => {
     expect(connected.check.steps.find((st) => st.id === 'subscribe')?.result).toBe('passed');
     expect(JSON.stringify(connected)).not.toContain(PAGE_TOKEN);
     expect(subscribed).toEqual(['messages,message_echoes,feed']);
-    const fb = connected.accounts.find((a) => a.platform === 'facebook');
+    const fb = connected.accounts.find((a) => a.platform === 'facebook' && a.externalId === PAGE);
     const saved = (
       await manager.post(`/api/v1/social/setup/accounts/${fb?.id ?? ''}/check`).expect(200)
     ).body as MetaCheckView;
@@ -351,7 +351,8 @@ describe('social accounts', () => {
 
   it('checks and reconnects Instagram with its Page token, and clears an old expired-token error only after it passes (ADR 0057)', async () => {
     const setup0 = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
-    const fb = setup0.accounts.find((a) => a.platform === 'facebook');
+    // This file's own Page: other test files may leave Facebook accounts in the same company.
+    const fb = setup0.accounts.find((a) => a.platform === 'facebook' && a.externalId === PAGE);
     const ig = setup0.accounts.find((a) => a.platform === 'instagram');
     if (!fb || !ig) throw new Error('Page and Instagram should be connected');
     // Connecting the Page checked the Instagram account with the Page token.
@@ -494,7 +495,7 @@ describe('social accounts', () => {
     expect(ok.check.tokenType).toBe('PAGE');
     expect(exchanges.length).toBeGreaterThanOrEqual(2);
     // The stored token is the Page's own long-lived token: the saved-token check passes.
-    const fb = ok.accounts.find((a) => a.platform === 'facebook');
+    const fb = ok.accounts.find((a) => a.platform === 'facebook' && a.externalId === PAGE);
     const saved = (
       await manager.post(`/api/v1/social/setup/accounts/${fb?.id ?? ''}/check`).expect(200)
     ).body as MetaCheckView;

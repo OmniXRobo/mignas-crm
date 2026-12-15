@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- Group sources and posting accounts (ADR 0058, migration 0039): Social → Manage → Group library has a Sources tab with Facebook Page, Facebook profile and LinkedIn profile accounts, each with its groups, last import and totals. Because neither platform lets an app list an account's groups, each card says so and imports from the account owner's own data export (JSON or HTML), a CSV or text file, pasted addresses or one at a time; only addresses in the file are used. A group joined by several accounts is kept once and gets one post per run. The group list shows the account, last publication, account and category filters, sorting and pages. "Enforce Daily Group Posting Limit" (on by default) with separate Facebook and LinkedIn numbers counted per posting account; pauses and group rules apply even when it is off. The scheduling panel loads the groups at once, with search, category, country and account filters, Select all eligible, Deselect all, the account per group and "AI Select Relevant Groups". Group tasks show the posting account and can be rescheduled within the limits. The group dashboard shows each account's posts in 24 hours, remaining capacity and next free time, groups by category, and the main Social dashboard has a groups summary. The AI can file groups under the business's own category list. English and Arabic.
+
 ### Fixed
 
 - Instagram kept showing "401, code 190, subcode 463, access token expired" and "Receiving" after the Facebook Page was reconnected with a non-expiring token (ADR 0057, migration 0038). Instagram has Check connection and Reconnect of its own; both use the Page's saved token, rediscover the linked Instagram account and test publishing, messages and comments. An old error is cleared only after the check passes, a pause for an expired sign-in is lifted then, and an account whose sign-in Meta refused no longer shows Receiving. Library schedules now publish to Instagram (they turned it into a by-hand task before) and a paused Instagram account can be resumed.
