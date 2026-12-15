@@ -2159,6 +2159,9 @@ model SocialSchedule {
   captions       Json      @default("[]")
   /// How Facebook and LinkedIn groups were chosen and the campaign's limits (ADR 0054).
   groupOptions   Json?     @map("group_options")
+  /// Library auto-schedule (ADR 0056): more library posts, posted in turn, one per run after
+  /// `content_id` (run n uses item n mod length of [content_id, ...rotation]).
+  rotationContentIds String[] @default([]) @map("rotation_content_ids") @db.Uuid
   runCount       Int       @default(0) @map("run_count")
   nextRunAt      DateTime? @map("next_run_at") @db.Timestamptz(3)
   lastRunAt      DateTime? @map("last_run_at") @db.Timestamptz(3)

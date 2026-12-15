@@ -27,6 +27,8 @@ import {
   type PublishingGroupView,
   type SocialCalendarEvent,
   socialCalendarQuerySchema,
+  socialAiWriteSchema,
+  type SocialAiWriteView,
   socialContentInputSchema,
   socialContentPatchSchema,
   socialContentQuerySchema,
@@ -120,6 +122,17 @@ export class SocialLibraryController {
     @ZodBody(socialContentPatchSchema) body: z.output<typeof socialContentPatchSchema>,
   ): Promise<SocialContentView> {
     return this.library.updateContent(actor, id, body);
+  }
+
+  /** The AI writes or improves a post's title, caption and hashtags; nothing is saved. */
+  @Post('ai-write')
+  @HttpCode(200)
+  @ApiZodBody(socialAiWriteSchema)
+  aiWrite(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialAiWriteSchema) body: z.output<typeof socialAiWriteSchema>,
+  ): Promise<SocialAiWriteView> {
+    return this.library.aiWrite(actor, body);
   }
 
   @Post('contents/:id/duplicate')

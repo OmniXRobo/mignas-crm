@@ -10,6 +10,10 @@ import {
   planRun,
   prepareGroups,
   readOwnPhoto,
+  aiView,
+  AiQuotaError,
+  loadAiSettings,
+  writeLibraryPost,
   resolveDestinations,
   SocialApiError,
 } from '@flydesk/social';
@@ -43,6 +47,8 @@ import {
   type socialContentQuerySchema,
   type SocialContentStatus,
   type SocialContentView,
+  type socialAiWriteSchema,
+  type SocialAiWriteView,
   type SocialDashboardView,
   type SocialHistoryRow,
   type socialHistoryQuerySchema,
@@ -134,6 +140,46 @@ export class SocialLibraryService {
   }
   private manager(a: StaffActor) {
     if (!this.canManage(a)) throw Problem.forbidden();
+  }
+
+  /**
+   * The business's text AI writes (or improves) a library post: title, caption and hashtags
+   * (ADR 0056). Nothing is saved: the editor fills its fields and the person saves.
+   */
+  async aiWrite(
+    actor: StaffActor,
+    body: z.output<typeof socialAiWriteSchema>,
+  ): Promise<SocialAiWriteView> {
+    this.writer(actor);
+    const deps = this.social.deps;
+    const settings = await loadAiSettings(deps.prisma, actor.organizationId);
+    if (!aiView(settings).ready.text)
+      throw Problem.notConfigured(
+        'No text AI is set up. An admin chooses one in Settings → Social media → AI.',
+      );
+    let out: SocialAiWriteView;
+    try {
+      out = await writeLibraryPost(
+        fetch,
+        deps.keyring,
+        settings,
+        body.brief,
+        body.caption ? { caption: body.caption, hashtags: body.hashtags } : null,
+      );
+    } catch (e) {
+      if (e instanceof AiQuotaError || e instanceof SocialApiError)
+        throw Problem.validation([{ path: 'brief', message: e.message }]);
+      throw e;
+    }
+    await this.audit.record({
+      organizationId: actor.organizationId,
+      actorId: actor.userId,
+      action: 'social_content.ai_written',
+      entityType: 'social_content',
+      entityId: null,
+      metadata: { provider: settings.textProvider, improved: Boolean(body.caption) },
+    });
+    return out;
   }
 
   private async names(actor: StaffActor, ids: (string | null)[]): Promise<Map<string, string>> {
@@ -864,6 +910,17 @@ export class SocialLibraryService {
       actor,
       rows.flatMap((r) => [r.createdBy, r.approvedBy]),
     );
+    const rotationIds = [...new Set(rows.flatMap((r) => r.rotationContentIds))];
+    const titles = new Map(
+      rotationIds.length
+        ? (
+            await this.prisma.db.socialContent.findMany({
+              where: { organizationId: actor.organizationId, id: { in: rotationIds } },
+              select: { id: true, title: true },
+            })
+          ).map((c) => [c.id, c.title])
+        : [],
+    );
     const now = new Date();
     return rows.map((s) => {
       const rule = s.recurrence ? recurrenceSchema.safeParse(s.recurrence) : null;
@@ -891,6 +948,10 @@ export class SocialLibraryService {
         destinationIds: s.destinationIds,
         groupIds: s.groupIds,
         groupOptions: (s.groupOptions as GroupOptions | null) ?? null,
+        rotation: s.rotationContentIds.map((cid) => ({
+          id: cid,
+          title: titles.get(cid) ?? '',
+        })),
         timeZone: s.timeZone,
         startAt: s.startAt?.toISOString() ?? null,
         recurrence: rule?.success ? rule.data : null,
@@ -983,6 +1044,7 @@ export class SocialLibraryService {
       throw Problem.validation([{ path: 'startAt', message: 'Choose a time in the future.' }]);
     await this.checkRule(actor, body.kind === 'recurring' ? body.recurrence : null, body.timeZone);
     await this.checkGroupOptions(actor, body.groupOptions);
+    await this.checkRotation(actor, body.rotationContentIds);
     const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
     const approved = this.canApprove(actor) || !settings.requireApproval;
     const status: ScheduleStatus =
@@ -1011,6 +1073,7 @@ export class SocialLibraryService {
           recurrence: body.recurrence ?? undefined,
           captions: body.captions,
           groupOptions: body.groupOptions ?? undefined,
+          rotationContentIds: body.rotationContentIds,
           nextRunAt: next,
           approvedBy: approved && status === 'active' ? actor.userId : null,
           approvedAt: approved && status === 'active' ? now : null,
@@ -1024,10 +1087,35 @@ export class SocialLibraryService {
         kind: body.kind,
         status,
         nextRunAt: next?.toISOString() ?? null,
+        rotation: body.rotationContentIds.length,
       });
       return s.id;
     });
     return this.getSchedule(actor, id);
+  }
+
+  /** Library posts for an auto-schedule (ADR 0056): this business's, live and not archived. */
+  private async checkRotation(actor: StaffActor, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    if (new Set(ids).size !== ids.length)
+      throw Problem.validation([
+        { path: 'rotationContentIds', message: 'A post is in the list twice.' },
+      ]);
+    const found = await this.prisma.db.socialContent.count({
+      where: {
+        organizationId: actor.organizationId,
+        id: { in: ids },
+        deletedAt: null,
+        status: { not: 'archived' },
+      },
+    });
+    if (found !== ids.length)
+      throw Problem.validation([
+        {
+          path: 'rotationContentIds',
+          message: 'Some of these posts were deleted or archived. Choose them again.',
+        },
+      ]);
   }
 
   async updateSchedule(
@@ -1058,6 +1146,20 @@ export class SocialLibraryService {
     if (fields.recurrence !== undefined || fields.timeZone)
       await this.checkRule(actor, s.kind === 'recurring' ? recurrence : null, timeZone);
     if (fields.groupOptions) await this.checkGroupOptions(actor, fields.groupOptions);
+    if (fields.rotationContentIds?.length) {
+      if (s.kind !== 'recurring')
+        throw Problem.validation([
+          {
+            path: 'rotationContentIds',
+            message: 'Posting several library posts in turn needs a repeating schedule.',
+          },
+        ]);
+      if (fields.rotationContentIds.includes(s.contentId))
+        throw Problem.validation([
+          { path: 'rotationContentIds', message: 'The first post is already in the list.' },
+        ]);
+      await this.checkRotation(actor, fields.rotationContentIds);
+    }
     const startAt =
       fields.startAt !== undefined ? (fields.startAt ? new Date(fields.startAt) : null) : s.startAt;
     let status = s.status as ScheduleStatus;
@@ -1104,6 +1206,7 @@ export class SocialLibraryService {
           ...(fields.groupOptions !== undefined
             ? { groupOptions: fields.groupOptions ?? Prisma.DbNull }
             : {}),
+          ...(fields.rotationContentIds ? { rotationContentIds: fields.rotationContentIds } : {}),
           ...(fields.timeZone ? { timeZone: fields.timeZone } : {}),
           ...(fields.startAt !== undefined ? { startAt } : {}),
           ...(fields.recurrence !== undefined
@@ -1236,8 +1339,8 @@ export class SocialLibraryService {
       if (s.kind === 'recurring' && s.recurrence) {
         const rule = recurrenceSchema.safeParse(s.recurrence);
         if (rule.success) {
-          const start = new Date(Math.max(from.getTime(), (s.nextRunAt ?? now).getTime()));
-          runs = occurrencesBetween(rule.data, s.timeZone, start, to, s.runCount, 400);
+          // From the next run, so run n of an auto-schedule shows the post it will use.
+          runs = occurrencesBetween(rule.data, s.timeZone, s.nextRunAt ?? now, to, s.runCount, 400);
         }
       } else if (
         s.status === 'awaiting_approval' &&
@@ -1246,22 +1349,38 @@ export class SocialLibraryService {
         s.startAt < to
       )
         runs = [s.startAt];
-      for (const at of runs)
+      const turn = [s.contentId, ...s.rotationContentIds];
+      const rotated = s.rotationContentIds.length
+        ? new Map(
+            (
+              await this.prisma.db.socialContent.findMany({
+                where: { organizationId: org, id: { in: s.rotationContentIds } },
+                select: { id: true, title: true },
+              })
+            ).map((c) => [c.id, c.title]),
+          )
+        : null;
+      for (const [i, at] of runs.entries()) {
+        if (at < from) continue;
+        const cid = turn[(s.runCount + i) % turn.length] ?? s.contentId;
+        const title =
+          rotated && cid !== s.contentId ? (rotated.get(cid) ?? s.content.title) : s.content.title;
         events.push({
           key: `run:${s.id}:${at.toISOString()}`,
           kind: s.status === 'awaiting_approval' ? 'awaiting_approval' : 'recurring',
           at: at.toISOString(),
-          title: s.name ?? s.content.title,
+          title: rotated ? `${s.name ? `${s.name} · ` : ''}${title}` : (s.name ?? s.content.title),
           platforms,
           postId: null,
           scheduleId: s.id,
           taskId: null,
-          contentId: s.contentId,
+          contentId: cid,
           brand: s.content.brand,
           campaign: s.content.campaign,
           movable: false,
           version: null,
         });
+      }
     }
     return events.sort((a, b) => a.at.localeCompare(b.at));
   }

@@ -415,3 +415,78 @@ export async function readOwnPhoto(src: Uint8Array): Promise<Uint8Array> {
     throw new SocialApiError('Choose a JPEG, PNG or WebP photo.');
   return new Uint8Array(await sharp(src).rotate().toBuffer());
 }
+
+/** A library post written by the AI (ADR 0056): one caption for every platform, plus hashtags. */
+export interface LibraryDraft {
+  title: string;
+  caption: string;
+  hashtags: string;
+}
+
+const libraryDraftSchema = z.object({
+  title: z.string().min(1),
+  caption: z.string().min(1),
+  hashtags: z.union([z.string(), z.array(z.string())]).default(''),
+});
+
+export function libraryPrompt(
+  s: StoredAiSettings,
+  brief: string,
+  current: { caption: string; hashtags: string } | null,
+): { system: string; user: string } {
+  const system = [
+    'You write social media posts for a business. Answer with JSON only, no other text.',
+    s.brandVoice ? `About the business and its voice:\n${s.brandVoice}` : '',
+    'Never invent prices, figures, awards, client names or guarantees that are not in the brief.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  const user = [
+    `Brief for the post:\n${brief}`,
+    current?.caption
+      ? `Improve this draft, keeping its facts:\n${current.caption}${current.hashtags ? `\n${current.hashtags}` : ''}`
+      : '',
+    `Write in ${LANGUAGE[s.language]}.`,
+    'Write one caption that works on Facebook, Instagram and LinkedIn: at most 1,800 characters, a clear first line, short paragraphs and a call to action. Put no hashtags inside the caption.',
+    `Then 5 to 12 relevant hashtags${s.hashtags ? `, using some of these where they fit: ${s.hashtags}` : ''}.`,
+    'And a short internal title for the content library (at most 80 characters).',
+    'Answer exactly as: {"title": "...", "caption": "...", "hashtags": "#one #two"}',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return { system, user };
+}
+
+export function parseLibraryDraft(text: string): LibraryDraft {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new SocialApiError('The AI did not answer with a post.');
+  let json: unknown;
+  try {
+    json = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new SocialApiError('The AI answer could not be read.');
+  }
+  const d = libraryDraftSchema.safeParse(json);
+  if (!d.success) throw new SocialApiError('The AI answer is missing the caption.');
+  const tags = (Array.isArray(d.data.hashtags) ? d.data.hashtags : d.data.hashtags.split(/[\s,]+/))
+    .map((h) => h.trim().replace(/^#*/, ''))
+    .filter(Boolean)
+    .map((h) => `#${h.replace(/\s+/g, '')}`);
+  return {
+    title: d.data.title.trim().slice(0, 200),
+    caption: d.data.caption.trim().slice(0, 5000),
+    hashtags: [...new Set(tags)].join(' ').slice(0, 1000),
+  };
+}
+
+export async function writeLibraryPost(
+  fetcher: Fetch,
+  keyring: Keyring,
+  s: StoredAiSettings,
+  brief: string,
+  current: { caption: string; hashtags: string } | null = null,
+): Promise<LibraryDraft> {
+  const { system, user } = libraryPrompt(s, brief, current);
+  return parseLibraryDraft(await askText(fetcher, keyring, s, system, user));
+}

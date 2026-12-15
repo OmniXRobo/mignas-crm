@@ -121,7 +121,14 @@ function ScheduleCard({
         <Badge tone="neutral">{t(`kindOf.${s.kind}`)}</Badge>
         <Badge tone={SCHEDULE_TONE[s.status]}>{t(`scheduleStatus.${s.status}`)}</Badge>
       </div>
-      {s.name ? <p className="text-sm text-muted">{s.contentTitle}</p> : null}
+      {s.name && !s.rotation.length ? <p className="text-sm text-muted">{s.contentTitle}</p> : null}
+      {s.rotation.length ? (
+        <p className="text-sm text-muted">
+          {t('rotationLine', {
+            list: [s.contentTitle, ...s.rotation.map((r) => r.title || '…')].join(' → '),
+          })}
+        </p>
+      ) : null}
       <p className="text-sm">{names.join(', ') || t('noTargets')}</p>
       <p className="text-sm text-muted">
         {s.recurrence

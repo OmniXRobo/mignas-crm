@@ -24,6 +24,8 @@ import {
   type SocialAiSettingsView,
   socialAssignSchema,
   socialMetaConnectSchema,
+  socialMetaPagesSchema,
+  type SocialMetaPagesView,
   type SocialMetaConnectView,
   socialOAuthAppSchema,
   socialPlanInputSchema,
@@ -79,6 +81,18 @@ export class SocialSetupController {
     @ZodBody(socialMetaConnectSchema) body: z.output<typeof socialMetaConnectSchema>,
   ): Promise<SocialMetaConnectView> {
     return this.setup.connectMeta(actor, body);
+  }
+
+  /** The Pages a pasted token can connect (ADR 0056); never returns a token. */
+  @Can('social_account.manage')
+  @Post('meta/pages')
+  @HttpCode(200)
+  @ApiZodBody(socialMetaPagesSchema)
+  metaPages(
+    @Staff() actor: StaffActor,
+    @ZodBody(socialMetaPagesSchema) body: z.output<typeof socialMetaPagesSchema>,
+  ): Promise<SocialMetaPagesView> {
+    return this.setup.metaPages(actor, body);
   }
 
   /** Tests a Page token call by call without saving anything. */

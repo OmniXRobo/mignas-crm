@@ -16,6 +16,7 @@ import {
   type OAuthPlatform,
   OAUTH,
   metaCheckReason,
+  metaTokenPages,
   pkcePair,
   SocialApiError,
   type StoredAiSettings,
@@ -29,6 +30,8 @@ import {
   type SocialAiSettingsView,
   type socialMetaConnectSchema,
   type SocialMetaConnectView,
+  type socialMetaPagesSchema,
+  type SocialMetaPagesView,
   type socialOAuthAppSchema,
   type SocialSetupView,
 } from '@flydesk/shared';
@@ -41,6 +44,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SocialDepsService } from './social-deps.service.js';
 
 const STATE_CONTEXT = 'social.oauth_state';
+/** Same context as WhatsAppService (ADR 0016). */
+const META_APP_SECRET_CONTEXT = 'meta_app.app_secret';
 const STATE_TTL_MS = 15 * 60_000;
 
 interface OAuthState {
@@ -133,8 +138,66 @@ export class SocialSetupService {
     input: z.output<typeof socialMetaConnectSchema>,
   ): Promise<MetaCheckView> {
     this.manager(actor);
-    const { report } = await checkMetaPageToken(fetch, this.graph, input.pageId, input.accessToken);
+    const token = await this.pageTokenFor(actor, input.pageId, input.accessToken);
+    const { report } = await checkMetaPageToken(fetch, this.graph, input.pageId, token);
     return report;
+  }
+
+  /** The business's Meta app (ADR 0016), used to make a pasted User token long-lived. */
+  private async metaApp(actor: StaffActor): Promise<{ appId: string; appSecret: string } | null> {
+    const a = await this.prisma.db.metaApp.findUnique({
+      where: { organizationId: actor.organizationId },
+    });
+    return a
+      ? { appId: a.appId, appSecret: this.crypto.decrypt(a.appSecretEnc, META_APP_SECRET_CONTEXT) }
+      : null;
+  }
+
+  /** The Pages a pasted token can connect, without returning any token (ADR 0056). */
+  async metaPages(
+    actor: StaffActor,
+    input: z.output<typeof socialMetaPagesSchema>,
+  ): Promise<SocialMetaPagesView> {
+    this.manager(actor);
+    const app = await this.metaApp(actor);
+    try {
+      const r = await metaTokenPages(fetch, this.graph, input.accessToken, app);
+      return {
+        kind: r.kind,
+        exchanged: r.exchanged,
+        appSaved: Boolean(app),
+        pages: r.pages.map((p) => ({ id: p.id, name: p.name })),
+      };
+    } catch (e) {
+      throw Problem.validation([{ path: 'accessToken', message: this.reason(e) }]);
+    }
+  }
+
+  /**
+   * The Page access token to check and save for `pageId`: the pasted token when it is that Page's
+   * token, otherwise the Page's own token from `GET /me/accounts` (made long-lived first when the
+   * Meta app is saved). When Meta cannot say, the pasted token goes to the call-by-call check,
+   * which names the failing call.
+   */
+  private async pageTokenFor(actor: StaffActor, pageId: string, pasted: string): Promise<string> {
+    let r;
+    try {
+      r = await metaTokenPages(fetch, this.graph, pasted, await this.metaApp(actor));
+    } catch {
+      return pasted.trim();
+    }
+    const page = r.pages.find((p) => p.id === pageId);
+    if (page) return page.token;
+    if (r.kind === 'page' || !r.pages.length) return pasted.trim();
+    throw Problem.validation([
+      {
+        path: 'pageId',
+        message:
+          `This token cannot manage Page ${pageId}. It can manage: ` +
+          r.pages.map((p) => `${p.name} (${p.id})`).join(', ') +
+          '.',
+      },
+    ]);
   }
 
   /** The same check with the saved token of a connected Facebook Page. */
@@ -183,9 +246,10 @@ export class SocialSetupService {
         where: { organizationId: actor.organizationId, pageId: input.pageId, enabled: true },
       }),
     );
+    const pageToken = await this.pageTokenFor(actor, input.pageId, input.accessToken);
     let check;
     try {
-      check = await checkMetaPageToken(fetch, this.graph, input.pageId, input.accessToken, {
+      check = await checkMetaPageToken(fetch, this.graph, input.pageId, pageToken, {
         subscribe: { withLeads },
       });
     } catch (e) {
@@ -200,9 +264,9 @@ export class SocialSetupService {
         },
       ]);
     const org = actor.organizationId;
-    const credentialsEnc = encryptCredentials(this.crypto.keyring, {
-      accessToken: input.accessToken,
-    });
+    const credentialsEnc = encryptCredentials(this.crypto.keyring, { accessToken: pageToken });
+    const expires = check.report.expiresAt;
+    const tokenExpiresAt = expires && expires !== 'never' ? new Date(expires) : null;
     const now = new Date();
     const rows = await this.prisma.db.$transaction(async (tx) => {
       const fb = await tx.socialAccount.upsert({
@@ -221,6 +285,7 @@ export class SocialSetupService {
           handle: page.handle,
           pictureUrl: page.pictureUrl,
           credentialsEnc,
+          tokenExpiresAt,
           subscribedAt: now,
           connectedBy: actor.userId,
         },
@@ -229,6 +294,7 @@ export class SocialSetupService {
           handle: page.handle,
           pictureUrl: page.pictureUrl,
           credentialsEnc,
+          tokenExpiresAt,
           enabled: true,
           subscribedAt: now,
           lastError: null,
@@ -278,6 +344,8 @@ export class SocialSetupService {
           pageId: page.externalId,
           instagram: page.instagram?.externalId ?? null,
           tokenType: check.report.tokenType,
+          fromUserToken: pageToken !== input.accessToken.trim(),
+          tokenExpiresAt: expires ?? null,
           warnings: check.report.steps.filter((st) => st.result === 'warning').map((st) => st.id),
         },
       });

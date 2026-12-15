@@ -31,10 +31,19 @@ content publishing.
   that uses the Page token. Then `POST /{page-id}/subscribed_apps` with
   `subscribed_fields=messages,message_echoes,feed` (plus `leadgen` when the Page is a lead-forms Page,
   ADR 0041, so that subscription is not lost).
+- **Connecting with any token (ADR 0056, checked 2026-12-15 against Meta's "Long-Lived Access
+  Tokens"):** `POST /social/setup/meta/pages` lists the Pages a pasted token can connect. A Page
+  token is used as it is. For a User or System User token the CRM calls
+  `GET /me/accounts?fields=id,name,access_token` and keeps only the chosen Page's own token. When
+  the Meta app (WhatsApp settings) is saved, a User token is first exchanged with
+  `GET /oauth/access_token?grant_type=fb_exchange_token&client_id=…&client_secret=…&fb_exchange_token=…`
+  (server side only). Page tokens from a long-lived User token have no expiry date. User, System
+  User and App tokens are never stored or used for Page calls.
 - **Checking the Page token (#210):** before saving, and from "Check connection" on a saved Page,
   `packages/social/src/meta-check.ts` makes these calls one at a time with the token exactly as
   pasted (trimmed; a token with a space or line break inside is refused), only in the
-  `Authorization: Bearer` header. The CRM never swaps it for a System User, User or App token.
+  `Authorization: Bearer` header. It checks the Page token found as above; it never uses a System
+  User, User or App token for Page calls.
   1. `GET /me?fields=id,name`: a Page token answers with the Page. Any other id means a User or
      System User token (or another Page's) and connecting stops. The most likely cause of #210: the
      connect help asked for "a Page access token from a System User", people pasted the System
