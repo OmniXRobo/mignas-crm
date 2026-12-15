@@ -238,7 +238,7 @@ function Conversation({ id, onBack }: { id: string; onBack: () => void }) {
 
   if (detail.isPending) return <Spinner label={t('loading')} />;
   if (detail.error) return <ProblemNote error={detail.error} />;
-  const { thread, messages, replyBlocked, can } = detail.data;
+  const { thread, messages, replyBlocked, replyNote, can } = detail.data;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -374,34 +374,41 @@ function Conversation({ id, onBack }: { id: string; onBack: () => void }) {
         replyBlocked ? (
           <p className="border-t border-line p-3 text-sm text-muted">{replyBlocked}</p>
         ) : (
-          <form
-            className="flex items-end gap-2 border-t border-line p-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text.trim()) reply.mutate();
-            }}
-          >
-            <textarea
-              aria-label={t('replyLabel')}
-              placeholder={thread.kind === 'dm' ? t('replyDm') : t('replyComment')}
-              value={text}
-              rows={2}
-              maxLength={4000}
-              dir="auto"
-              onChange={(e) => {
-                setText(e.target.value);
+          <div className="border-t border-line">
+            {replyNote ? (
+              <p className="px-3 pt-3 text-xs text-muted" role="note">
+                {t(`replyNote_${replyNote}`)}
+              </p>
+            ) : null}
+            <form
+              className="flex items-end gap-2 p-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (text.trim()) reply.mutate();
               }}
-              className="min-h-10 flex-1 resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none"
-            />
-            <Button
-              type="submit"
-              busy={reply.isPending}
-              disabled={!text.trim()}
-              aria-label={t('send')}
             >
-              <Send className="size-4 rtl:rotate-180" aria-hidden />
-            </Button>
-          </form>
+              <textarea
+                aria-label={t('replyLabel')}
+                placeholder={thread.kind === 'dm' ? t('replyDm') : t('replyComment')}
+                value={text}
+                rows={2}
+                maxLength={4000}
+                dir="auto"
+                onChange={(e) => {
+                  setText(e.target.value);
+                }}
+                className="min-h-10 flex-1 resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none"
+              />
+              <Button
+                type="submit"
+                busy={reply.isPending}
+                disabled={!text.trim()}
+                aria-label={t('send')}
+              >
+                <Send className="size-4 rtl:rotate-180" aria-hidden />
+              </Button>
+            </form>
+          </div>
         )
       ) : null}
       {reply.error ? (

@@ -642,7 +642,7 @@ describe('social inbox', () => {
     expect(audit?.diff).toMatchObject({ after: [consultantId, colleagueId] });
   });
 
-  it('refuses a Messenger reply after the 24-hour window', async () => {
+  it('after the 24-hour window, sends a Messenger reply as a human agent reply and lets Meta decide', async () => {
     const dm = (await threads(manager, '?kind=dm'))[0];
     await db.socialThread.update({
       where: { id: dm?.id ?? '' },
@@ -650,11 +650,21 @@ describe('social inbox', () => {
     });
     const d = (await manager.get(`/api/v1/social/threads/${dm?.id ?? ''}`).expect(200))
       .body as SocialThreadDetail;
-    expect(d.replyBlocked).toMatch(/24 hours/);
-    await manager
-      .post(`/api/v1/social/threads/${dm?.id ?? ''}/reply`)
-      .send({ text: 'Hello again' })
-      .expect(400);
+    expect(d.replyBlocked).toBeNull();
+    expect(d.replyNote).toBe('human_agent');
+    const r = (
+      await manager
+        .post(`/api/v1/social/threads/${dm?.id ?? ''}/reply`)
+        .send({ text: 'Hello again' })
+        .expect(201)
+    ).body as SocialThreadDetail;
+    expect(r.messages.at(-1)).toMatchObject({ direction: 'outbound', status: 'sent' });
+    expect(sent.at(-1)).toEqual({
+      recipient: { id: 'PSID1' },
+      messaging_type: 'MESSAGE_TAG',
+      tag: 'HUMAN_AGENT',
+      message: { text: 'Hello again' },
+    });
   });
 });
 

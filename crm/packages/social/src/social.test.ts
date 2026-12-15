@@ -168,7 +168,7 @@ describe('metaEvents', () => {
 });
 
 describe('Meta adapters', () => {
-  it('blocks Messenger replies after 24 hours', () => {
+  it('never blocks Messenger replies itself; after 24 hours it says they go as human agent replies', () => {
     const thread = {
       id: 't',
       kind: 'dm',
@@ -177,8 +177,41 @@ describe('Meta adapters', () => {
       participantId: 'PSID',
       lastInboundAt: new Date('2026-12-01T00:00:00Z'),
     };
-    expect(facebook.dmBlocked?.(thread, new Date('2026-12-01T23:00:00Z'))).toBeNull();
-    expect(facebook.dmBlocked?.(thread, new Date('2026-12-02T01:00:00Z'))).toMatch(/24 hours/);
+    expect('dmBlocked' in facebook).toBe(false);
+    expect(facebook.dmNote?.(thread, new Date('2026-12-01T23:00:00Z'))).toBeNull();
+    expect(facebook.dmNote?.(thread, new Date('2026-12-02T01:00:00Z'))).toBe('human_agent');
+    expect(facebook.dmNote?.(thread, new Date('2026-12-08T01:00:00Z'))).toBe('human_agent_expired');
+    expect(instagram.dmNote?.({ ...thread, lastInboundAt: null }, new Date())).toBe('not_written');
+  });
+
+  it('sends a reply after 24 hours with the HUMAN_AGENT tag and explains a refusal', async () => {
+    const thread = {
+      id: 't',
+      kind: 'dm',
+      externalId: 'PSID',
+      postExternalId: null,
+      participantId: 'PSID',
+      lastInboundAt: new Date(Date.now() - 30 * 3_600_000),
+    };
+    const seen: Seen[] = [];
+    const ok = ctx('facebook', fakeFetch([() => ({ message_id: 'mid.2' })], seen));
+    await facebook.replyDm?.(ok, thread, 'Following up');
+    expect(JSON.parse(seen[0]?.init?.body as string)).toEqual({
+      recipient: { id: 'PSID' },
+      messaging_type: 'MESSAGE_TAG',
+      tag: 'HUMAN_AGENT',
+      message: { text: 'Following up' },
+    });
+    const refused = ctx(
+      'instagram',
+      fakeFetch(
+        [() => new SocialApiError('(#10) This message is sent outside of allowed window.')],
+        [],
+      ),
+    );
+    await expect(instagram.replyDm?.(refused, thread, 'Hi')).rejects.toThrow(
+      /Meta refused this reply: .*outside of allowed window.*Human Agent permission/,
+    );
   });
 
   it('sends a Messenger reply with the Send API', async () => {
@@ -192,7 +225,7 @@ describe('Meta adapters', () => {
         externalId: 'PSID',
         postExternalId: null,
         participantId: null,
-        lastInboundAt: null,
+        lastInboundAt: new Date(),
       },
       'Hello',
     );

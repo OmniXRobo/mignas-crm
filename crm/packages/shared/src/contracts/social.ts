@@ -413,11 +413,23 @@ export interface SocialMessageView {
   sentAt: string;
 }
 
+/**
+ * What happens to a Messenger or Instagram reply now (ADR 0060): `human_agent` more than 24 hours
+ * after their last message (sent with Meta's HUMAN_AGENT tag, allowed for 7 days),
+ * `human_agent_expired` after 7 days, `not_written` when they never wrote.
+ */
+export type SocialReplyNote = 'human_agent' | 'human_agent_expired' | 'not_written';
+
 export interface SocialThreadDetail {
   thread: SocialThreadView;
   messages: SocialMessageView[];
-  /** Why a reply cannot be sent now (e.g. Messenger's 24-hour window), or null. */
+  /** Why a reply cannot be sent at all (the platform has no API for it), or null. */
   replyBlocked: string | null;
+  /**
+   * What will happen to a reply now, or null: after Messenger's and Instagram's 24 hours it goes
+   * with Meta's HUMAN_AGENT tag and Meta decides (ADR 0060).
+   */
+  replyNote: SocialReplyNote | null;
   can: { reply: boolean; assign: boolean };
 }
 
