@@ -2,6 +2,9 @@
 
 import {
   composeCaption,
+  LIBRARY_IMAGE_MAX_BYTES,
+  LIBRARY_MAX_FILES,
+  LIBRARY_VIDEO_MAX_BYTES,
   type SocialAiWriteView,
   type SocialContentView,
   type SocialLibraryOptions,
@@ -18,13 +21,15 @@ import {
   ImageUp,
   Pencil,
   Plus,
+  Replace,
+  RotateCcw,
   Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
-import { api, upload } from '@/lib/api';
+import { ApiError, api, upload } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { useToast } from '../../toast';
 import { Badge } from '../../ui/badge';
@@ -38,6 +43,24 @@ import { Check } from '../../ui/tabs';
 import { CONTENT_TONE, fieldError, formatBytes, mediaUrl } from './common';
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4';
+const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+/** An upload that failed, kept so it can be tried again without choosing the file again. */
+interface FailedUpload {
+  key: string;
+  file: File;
+  replace: string | null;
+  error: unknown;
+}
+
+/** The server's reason for a failed upload: the file field's message when there is one. */
+function uploadReason(e: unknown): unknown {
+  if (e instanceof ApiError) {
+    const field = e.fieldErrors().file;
+    if (field) return new ApiError(e.status, { ...e.problem, title: field, detail: field });
+  }
+  return e;
+}
 
 interface Filters {
   q: string;
@@ -344,6 +367,9 @@ function ContentCard({
         <h3 className="min-w-0 flex-1 truncate font-semibold">{content.title}</h3>
         <Badge tone={CONTENT_TONE[content.status]}>{t(`contentStatus.${content.status}`)}</Badge>
         {content.isTemplate ? <Badge tone="primary">{t('template')}</Badge> : null}
+        {content.status === 'ready' && content.media.length === 0 ? (
+          <Badge tone="warning">{t('noInstagramMedia')}</Badge>
+        ) : null}
       </div>
       <p className="line-clamp-3 text-sm whitespace-pre-line text-muted">
         {content.caption || t('noCaption')}
@@ -540,31 +566,72 @@ function ContentEditor({
       refresh();
     },
   });
-  const add = useMutation({
-    mutationFn: async (file: File) => {
-      // A new item is saved first so its files have somewhere to go.
-      let target = content;
-      if (!target) {
-        target = await api<SocialContentView>('/social/library/contents', { body: body() });
-        setContent(target);
-      }
-      const form = new FormData();
-      form.set('file', file);
+  const [failed, setFailed] = useState<FailedUpload[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
+  const [current, setCurrent] = useState<{ name: string; left: number } | null>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replacing = useRef<string | null>(null);
+  /** Checks type and size in the browser first, so a wrong file is not sent at all. */
+  const precheck = (f: File): string | null => {
+    if (f.type === 'video/mp4' || /\.mp4$/i.test(f.name))
+      return f.size > LIBRARY_VIDEO_MAX_BYTES ? t('tooBigVideo', { name: f.name }) : null;
+    if (PHOTO_TYPES.has(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name))
+      return f.size > LIBRARY_IMAGE_MAX_BYTES ? t('tooBigPhoto', { name: f.name }) : null;
+    return t('wrongType', { name: f.name });
+  };
+  /**
+   * Uploads one file after another with a progress bar. A file that fails stays listed with its
+   * reason and a Retry button; the others still go up.
+   */
+  const uploadAll = async (files: File[], replace: string | null) => {
+    const problems: string[] = [];
+    const ok: File[] = [];
+    for (const f of files) {
+      const p = precheck(f);
+      if (p) problems.push(p);
+      else ok.push(f);
+    }
+    const room = replace ? 1 : LIBRARY_MAX_FILES - (content?.media.length ?? 0);
+    if (ok.length > room) {
+      problems.push(t('tooMany', { count: ok.length - Math.max(room, 0) }));
+      ok.splice(Math.max(room, 0));
+    }
+    setRefused(problems);
+    if (!ok.length) return;
+    let target = content;
+    for (const [i, f] of ok.entries()) {
+      setCurrent({ name: f.name, left: ok.length - i });
       setProgress(0);
-      return upload<SocialContentView>(
-        `/social/library/contents/${target.id}/media`,
-        form,
-        setProgress,
-      );
-    },
-    onSuccess: (saved) => {
-      setContent(saved);
-      refresh();
-    },
-    onSettled: () => {
-      setProgress(null);
-    },
-  });
+      try {
+        // A new item is saved first so its files have somewhere to go.
+        if (!target) {
+          target = await api<SocialContentView>('/social/library/contents', { body: body() });
+          setContent(target);
+        }
+        const form = new FormData();
+        form.set('file', f);
+        const saved: SocialContentView = await upload<SocialContentView>(
+          `/social/library/contents/${target.id}/media${replace ? `?replace=${replace}` : ''}`,
+          form,
+          setProgress,
+        );
+        target = saved;
+        setContent(saved);
+      } catch (e) {
+        setFailed((prev) => [
+          ...prev,
+          { key: `${f.name}-${String(Date.now())}-${String(i)}`, file: f, replace, error: e },
+        ]);
+      }
+    }
+    setCurrent(null);
+    setProgress(null);
+    refresh();
+  };
+  const retry = (item: FailedUpload) => {
+    setFailed((prev) => prev.filter((x) => x.key !== item.key));
+    void uploadAll([item.file], item.replace);
+  };
   const removeFile = useMutation({
     mutationFn: (fileId: string) =>
       api<SocialContentView>(`/social/library/contents/${content?.id ?? ''}/media/${fileId}`, {
@@ -861,7 +928,8 @@ function ContentEditor({
             <Button
               size="sm"
               variant="secondary"
-              busy={add.isPending}
+              busy={current !== null}
+              disabled={(content?.media.length ?? 0) >= LIBRARY_MAX_FILES}
               onClick={() => fileInput.current?.click()}
             >
               <ImageUp className="size-4" aria-hidden />
@@ -871,19 +939,79 @@ function ContentEditor({
               ref={fileInput}
               type="file"
               accept={MEDIA_ACCEPT}
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = '';
+                if (files.length) void uploadAll(files, null);
+              }}
+            />
+            <input
+              ref={replaceInput}
+              type="file"
+              accept={MEDIA_ACCEPT}
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';
-                if (f) add.mutate(f);
+                const id = replacing.current;
+                replacing.current = null;
+                if (f && id) void uploadAll([f], id);
               }}
             />
           </div>
           <p className="text-xs text-muted">{t('mediaHint')}</p>
-          {progress !== null ? (
-            <progress className="w-full" value={progress} max={1} aria-label={t('uploading')} />
+          {current ? (
+            <div className="flex flex-col gap-1" role="status">
+              <p className="truncate text-xs text-muted" dir="auto">
+                {t('uploadingFile', { name: current.name })}
+                {current.left > 1 ? ` · ${t('queued')} ${String(current.left - 1)}` : ''}
+              </p>
+              <progress
+                className="w-full"
+                value={progress ?? 0}
+                max={1}
+                aria-label={t('uploading')}
+              />
+            </div>
           ) : null}
-          <ProblemNote error={add.error ?? removeFile.error ?? reorder.error} />
+          {refused.map((r) => (
+            <p key={r} className="text-xs text-danger" role="alert" dir="auto">
+              {r}
+            </p>
+          ))}
+          {failed.map((f) => (
+            <div key={f.key} className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 truncate text-xs font-medium" dir="auto">
+                  {t('uploadFailed', { name: f.file.name })}
+                </p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={current !== null}
+                  onClick={() => {
+                    retry(f);
+                  }}
+                >
+                  <RotateCcw className="size-4" aria-hidden />
+                  {t('retry')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setFailed((prev) => prev.filter((x) => x.key !== f.key));
+                  }}
+                >
+                  {t('dismiss')}
+                </Button>
+              </div>
+              <ProblemNote error={uploadReason(f.error)} />
+            </div>
+          ))}
+          <ProblemNote error={removeFile.error ?? reorder.error} />
           {content && content.media.length > 0 ? (
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {content.media.map((m, i) => (
@@ -907,6 +1035,19 @@ function ContentEditor({
                       }}
                     >
                       <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded p-1 hover:bg-surface2 disabled:opacity-40"
+                      disabled={current !== null}
+                      aria-label={t('replaceMedia')}
+                      title={t('replaceMedia')}
+                      onClick={() => {
+                        replacing.current = m.id;
+                        replaceInput.current?.click();
+                      }}
+                    >
+                      <Replace className="size-4" aria-hidden />
                     </button>
                     <button
                       type="button"

@@ -19,6 +19,7 @@ import { ApiConsumes, ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import {
   type MetaCheckView,
+  type SocialReconnectView,
   socialAccountPatchSchema,
   socialAiSettingsSchema,
   type SocialAiSettingsView,
@@ -107,7 +108,10 @@ export class SocialSetupController {
     return this.setup.checkMeta(actor, body);
   }
 
-  /** Tests the saved token of a connected Facebook Page (nothing changes at Meta). */
+  /**
+   * Checks a connected Facebook Page or Instagram account with the token it really uses (nothing
+   * changes at Meta). A pass clears the account's old error (ADR 0057).
+   */
   @Can('social_account.manage')
   @Post('accounts/:id/check')
   @HttpCode(200)
@@ -116,6 +120,20 @@ export class SocialSetupController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<MetaCheckView> {
     return this.setup.checkAccount(actor, id);
+  }
+
+  /**
+   * Reconnects a Facebook Page or its Instagram account with the Page's saved token: re-checks it,
+   * subscribes the Page's webhooks again and rediscovers the Instagram account (ADR 0057).
+   */
+  @Can('social_account.manage')
+  @Post('accounts/:id/reconnect')
+  @HttpCode(200)
+  reconnectAccount(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<SocialReconnectView> {
+    return this.setup.reconnectAccount(actor, id);
   }
 
   @Can('social_account.manage')

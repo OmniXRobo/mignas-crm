@@ -68,6 +68,15 @@
 	import compression
 	import access_log
 
+	# Content library photos and videos (ADR 0057): MP4 videos up to 200 MB plus multipart framing.
+	# Everything else under /api keeps the 25 MB limit. A more specific path, so Caddy tries it first.
+	handle /api/v1/social/library/contents/*/media {
+		request_body {
+			max_size 210MB
+		}
+		reverse_proxy api:4000
+	}
+
 	handle /api/* {
 		request_body {
 			max_size 25MB

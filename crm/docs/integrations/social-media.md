@@ -39,6 +39,18 @@ content publishing.
   `GET /oauth/access_token?grant_type=fb_exchange_token&client_id=…&client_secret=…&fb_exchange_token=…`
   (server side only). Page tokens from a long-lived User token have no expiry date. User, System
   User and App tokens are never stored or used for Page calls.
+- **Instagram through the Page (ADR 0057):** an Instagram professional account linked to the Page
+  uses the Page's saved token for every call (Instagram Graph API with Facebook Login); the CRM
+  stores no Instagram token. "Check connection" and "Reconnect" on the Instagram row
+  (`packages/social/src/instagram-check.ts`) make these calls with that token, one at a time:
+  `GET /{page-id}?fields=instagram_business_account{id,username,name,profile_picture_url}`
+  (which account is linked now), `GET /{ig-user-id}?fields=id,username,name,profile_picture_url`
+  (instagram_basic), `GET /{ig-user-id}/content_publishing_limit` (instagram_content_publish),
+  `GET /{page-id}/conversations?platform=instagram&fields=id&limit=1` (instagram_manage_messages),
+  `GET /{ig-user-id}/media?fields=id&limit=1` then `GET /{ig-media-id}/comments?fields=id&limit=1`
+  (instagram_manage_comments). Reconnect also re-checks the Page token and calls
+  `POST /{page-id}/subscribed_apps` again. An old error is cleared only when the checks pass.
+  Instagram publishing accepts JPEG photos only, so library photos are stored as JPEG.
 - **Checking the Page token (#210):** before saving, and from "Check connection" on a saved Page,
   `packages/social/src/meta-check.ts` makes these calls one at a time with the token exactly as
   pasted (trimmed; a token with a space or line break inside is refused), only in the

@@ -120,6 +120,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M28 | TikTok, Pinterest, YouTube, LinkedIn profile auto-post   | ⏸      | Need the platforms' app approval; by-hand tasks until then             |
 | M29 | Facebook and LinkedIn group library, relevance, pacing   | ✅     | ADR 0054; Group library tab; groups always posted by a person          |
 | M30 | Any-token Page connect, AI writing, library rotation     | ✅     | ADR 0056; Reconnect button; Write with AI; posts in turn               |
+| M31 | Instagram check/reconnect, library uploads in production | ✅     | ADR 0057; migration 0038; Instagram uses the Page token; upload fixes  |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a

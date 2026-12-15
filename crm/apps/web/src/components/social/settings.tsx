@@ -5,6 +5,7 @@ import {
   GEMINI_FREE_TIER_MODELS,
   isGeminiFreeTierModel,
   type MetaCheckView,
+  type SocialReconnectView,
   SOCIAL_AI_DEFAULTS,
   SOCIAL_PLATFORM_INFO,
   SOCIAL_PLATFORMS,
@@ -143,11 +144,7 @@ function PlatformCard({ platform, setup }: { platform: SocialPlatform; setup: So
       {accounts.length ? (
         <ul className="flex flex-col divide-y divide-line">
           {accounts.map((a) => (
-            <AccountRow
-              key={a.id}
-              account={a}
-              canManage={setup.can.manage && platform !== 'instagram'}
-            />
+            <AccountRow key={a.id} account={a} canManage={setup.can.manage} />
           ))}
         </ul>
       ) : info.connect !== 'unavailable' ? (
@@ -227,9 +224,10 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
   const qc = useQueryClient();
   const [leaving, setLeaving] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const meta = account.platform === 'facebook' || account.platform === 'instagram';
   const tokenTrouble =
     account.platform === 'facebook' &&
-    (Boolean(account.lastError && /\b(190|401|expired)\b/i.test(account.lastError)) ||
+    (account.authFailed ||
       (account.tokenExpiresAt !== null &&
         new Date(account.tokenExpiresAt).getTime() < Date.now() + 7 * 24 * 60 * 60_000));
   const toggle = useMutation({
@@ -239,9 +237,22 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
       void qc.invalidateQueries({ queryKey: KEY });
     },
   });
+  // Both refresh the list: a pass clears the account's old error, a refusal shows it.
   const check = useMutation({
     mutationFn: () =>
       api<MetaCheckView>(`/social/setup/accounts/${account.id}/check`, { method: 'POST' }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
+  });
+  const reconnectSaved = useMutation({
+    mutationFn: () =>
+      api<SocialReconnectView>(`/social/setup/accounts/${account.id}/reconnect`, {
+        method: 'POST',
+      }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
   });
   const disconnect = useMutation({
     mutationFn: () => api(`/social/setup/accounts/${account.id}`, { method: 'DELETE' }),
@@ -257,8 +268,14 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
           {account.name}
           {account.handle ? <span className="ms-1 text-muted">{account.handle}</span> : null}
         </span>
-        <Badge tone={account.receiving ? 'success' : 'warning'}>
-          {account.receiving ? t('receiving') : account.enabled ? t('notReceiving') : t('paused')}
+        <Badge tone={account.receiving ? 'success' : account.authFailed ? 'danger' : 'warning'}>
+          {account.receiving
+            ? t('receiving')
+            : !account.enabled
+              ? t('paused')
+              : account.authFailed
+                ? t('signInFailed')
+                : t('notReceiving')}
         </Badge>
         {canManage ? (
           <>
@@ -270,7 +287,7 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
               }}
               label={t('enabled')}
             />
-            {account.platform === 'facebook' && account.enabled ? (
+            {meta && account.enabled ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -283,6 +300,21 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
                 {t('check.run')}
               </Button>
             ) : null}
+            {meta ? (
+              <Button
+                variant={
+                  account.platform === 'instagram' && account.authFailed ? 'primary' : 'ghost'
+                }
+                size="sm"
+                busy={reconnectSaved.isPending}
+                onClick={() => {
+                  reconnectSaved.mutate();
+                }}
+              >
+                <RefreshCw className="size-4" aria-hidden />
+                {account.platform === 'instagram' ? t('reconnect') : t('reconnectSaved')}
+              </Button>
+            ) : null}
             {account.platform === 'facebook' ? (
               <Button
                 variant={tokenTrouble ? 'primary' : 'ghost'}
@@ -291,20 +323,22 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
                   setReconnecting(true);
                 }}
               >
-                <RefreshCw className="size-4" aria-hidden />
-                {t('reconnect')}
+                <KeyRound className="size-4" aria-hidden />
+                {t('reconnectTitle')}
               </Button>
             ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setLeaving(true);
-              }}
-            >
-              <Link2Off className="size-4" aria-hidden />
-              {t('disconnect')}
-            </Button>
+            {account.platform !== 'instagram' ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setLeaving(true);
+                }}
+              >
+                <Link2Off className="size-4" aria-hidden />
+                {t('disconnect')}
+              </Button>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -313,7 +347,36 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
           {t('tokenUntil', { when: d.dateTime(account.tokenExpiresAt) })}
         </p>
       ) : null}
-      {account.lastError ? <p className="text-xs text-danger">{account.lastError}</p> : null}
+      {account.verifiedAt && !account.lastError ? (
+        <p className="text-xs text-muted">
+          {t('verifiedAt', { when: d.dateTime(account.verifiedAt) })}
+        </p>
+      ) : null}
+      {account.lastError ? (
+        <p className="text-xs text-danger" dir="auto">
+          {account.lastError}
+        </p>
+      ) : null}
+      {account.platform === 'instagram' && account.authFailed && canManage ? (
+        <p className="text-xs text-warning">{t('igAuthHint')}</p>
+      ) : null}
+      {reconnectSaved.data ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-success" role="status">
+            {t('reconnected')}{' '}
+            {reconnectSaved.data.holdsResolved
+              ? t('holdsLifted', { count: reconnectSaved.data.holdsResolved })
+              : ''}
+          </p>
+          {account.platform === 'facebook' ? (
+            <MetaCheckReport report={reconnectSaved.data.check} />
+          ) : null}
+          {reconnectSaved.data.instagram ? (
+            <MetaCheckReport report={reconnectSaved.data.instagram} />
+          ) : null}
+        </div>
+      ) : null}
+      {reconnectSaved.error ? <ProblemNote error={reconnectSaved.error} /> : null}
       {tokenTrouble && canManage ? (
         <p className="text-xs text-warning">{t('reconnectHint')}</p>
       ) : null}

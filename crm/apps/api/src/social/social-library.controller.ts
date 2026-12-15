@@ -152,7 +152,10 @@ export class SocialLibraryController {
     await this.library.deleteContent(actor, id);
   }
 
-  /** Multipart `file`: a JPEG, PNG or WebP photo (15 MB) or an MP4 video (200 MB). */
+  /**
+   * Multipart `file`: a JPEG, PNG or WebP photo (15 MB) or an MP4 video (200 MB). With
+   * `?replace=<fileId>` the new file takes that file's place (ADR 0057).
+   */
   @Post('contents/:id/media')
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
@@ -162,9 +165,10 @@ export class SocialLibraryController {
     @Staff() actor: StaffActor,
     @Param('id', new ParseUUIDPipe()) id: string,
     @UploadedFile() file: UploadedLibraryFile | undefined,
+    @Query('replace', new ParseUUIDPipe({ optional: true })) replace: string | undefined,
   ): Promise<SocialContentView> {
     if (!file?.size) throw Problem.validation([{ path: 'file', message: 'Choose a file.' }]);
-    return this.library.uploadMedia(actor, id, file);
+    return this.library.uploadMedia(actor, id, file, replace ?? null);
   }
 
   @Delete('contents/:id/media/:fileId')

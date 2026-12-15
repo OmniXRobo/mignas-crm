@@ -416,6 +416,38 @@ export async function readOwnPhoto(src: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await sharp(src).rotate().toBuffer());
 }
 
+/**
+ * A photo uploaded to the content library (ADR 0057): a JPEG, PNG or WebP, turned upright and
+ * saved as a JPEG, the one photo format every publishing platform takes (Instagram's content
+ * publishing API accepts JPEG only). Transparent parts become white. Throws SocialApiError with a
+ * message for the person when the file is not such a photo.
+ */
+export async function libraryPhoto(
+  src: Uint8Array,
+): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(src).metadata()).format;
+  } catch {
+    throw new SocialApiError('This file is not a picture. Choose a JPEG, PNG or WebP photo.');
+  }
+  if (!format || !OWN_PHOTO_FORMATS.has(format))
+    throw new SocialApiError('Choose a JPEG, PNG or WebP photo.');
+  let out;
+  try {
+    out = await sharp(src)
+      .rotate()
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+  } catch {
+    throw new SocialApiError(
+      'This photo could not be read. It may be damaged: save it again and retry.',
+    );
+  }
+  return { bytes: new Uint8Array(out.data), width: out.info.width, height: out.info.height };
+}
+
 /** A library post written by the AI (ADR 0056): one caption for every platform, plus hashtags. */
 export interface LibraryDraft {
   title: string;

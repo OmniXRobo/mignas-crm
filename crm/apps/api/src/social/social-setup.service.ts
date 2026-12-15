@@ -5,11 +5,14 @@ import {
   aiView,
   appSecretContext,
   authorizeUrl,
+  checkInstagramAccount,
   checkMetaPageToken,
   decryptCredentials,
   encryptCredentials,
   exchangeCode,
   findOAuthAccounts,
+  type InstagramCheckOutcome,
+  isAuthError,
   isOAuthPlatform,
   loadAiSettings,
   loadOAuthApp,
@@ -33,8 +36,10 @@ import {
   type socialMetaPagesSchema,
   type SocialMetaPagesView,
   type socialOAuthAppSchema,
+  type SocialReconnectView,
   type SocialSetupView,
 } from '@flydesk/shared';
+import type { Prisma } from '@flydesk/db';
 import type { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
@@ -58,8 +63,19 @@ interface OAuthState {
 
 type AccountRow = Awaited<ReturnType<PrismaService['db']['socialAccount']['findFirstOrThrow']>>;
 
-function accountView(a: AccountRow): SocialAccountView {
+/**
+ * How an account looks in Settings. An Instagram account has no token of its own: it uses its
+ * Facebook Page's, so it is only receiving while that Page is connected and switched on. An
+ * account whose last error is the platform refusing the sign-in is never shown as receiving
+ * (ADR 0057).
+ */
+export function accountView(a: AccountRow, parent: AccountRow | null = null): SocialAccountView {
   const polled = ['youtube', 'x', 'linkedin'].includes(a.platform);
+  const hasToken = a.parentId
+    ? Boolean(parent?.enabled && parent.credentialsEnc)
+    : Boolean(a.credentialsEnc);
+  const authFailed =
+    isAuthError(a.lastError) || Boolean(a.parentId && isAuthError(parent?.lastError));
   return {
     id: a.id,
     platform: a.platform,
@@ -68,7 +84,10 @@ function accountView(a: AccountRow): SocialAccountView {
     handle: a.handle,
     pictureUrl: a.pictureUrl,
     enabled: a.enabled,
-    receiving: a.enabled && (polled ? Boolean(a.credentialsEnc) : Boolean(a.subscribedAt)),
+    receiving: a.enabled && hasToken && !authFailed && (polled || Boolean(a.subscribedAt)),
+    authFailed,
+    parentId: a.parentId,
+    verifiedAt: a.verifiedAt?.toISOString() ?? null,
     tokenExpiresAt: a.tokenExpiresAt?.toISOString() ?? null,
     lastError: a.lastError,
     lastErrorAt: a.lastErrorAt?.toISOString() ?? null,
@@ -108,8 +127,11 @@ export class SocialSetupService {
       this.prisma.db.socialOAuthApp.findMany({ where: { organizationId: org } }),
       loadAiSettings(this.prisma.db, org),
     ]);
+    const byId = new Map(accounts.map((a) => [a.id, a]));
     return {
-      accounts: accounts.map(accountView),
+      accounts: accounts.map((a) =>
+        accountView(a, a.parentId ? (byId.get(a.parentId) ?? null) : null),
+      ),
       apps: apps.map((a) => ({
         platform: a.platform,
         clientId: a.clientId,
@@ -200,34 +222,354 @@ export class SocialSetupService {
     ]);
   }
 
-  /** The same check with the saved token of a connected Facebook Page. */
+  /**
+   * Check connection for a saved Facebook Page or Instagram account, with the token it really uses
+   * (an Instagram account uses its Page's token). Nothing changes at Meta. A pass clears the
+   * account's old error and lifts pauses for an expired sign-in; a refused sign-in is recorded on
+   * the account, so it no longer shows as receiving (ADR 0057).
+   */
   async checkAccount(actor: StaffActor, id: string): Promise<MetaCheckView> {
     this.manager(actor);
     const row = await this.own(actor, id);
-    if (row.platform !== 'facebook' || !row.credentialsEnc)
+    if (row.platform !== 'facebook' && row.platform !== 'instagram')
       throw Problem.validation([
-        { path: 'id', message: 'Only a connected Facebook Page can be checked here.' },
+        { path: 'id', message: 'Only Facebook Pages and Instagram accounts can be checked here.' },
       ]);
-    const creds = decryptCredentials(this.crypto.keyring, row.credentialsEnc);
-    const { report } = await checkMetaPageToken(
-      fetch,
-      this.graph,
-      row.externalId,
-      creds.accessToken,
+    const fb = await this.pageOf(actor, row);
+    const token = this.pageToken(fb);
+    if (row.platform === 'instagram') {
+      const outcome = await checkInstagramAccount(fetch, this.graph, fb.externalId, token);
+      await this.applyInstagram(actor, fb, outcome, 'social_account.checked');
+      return outcome.report;
+    }
+    const { report } = await checkMetaPageToken(fetch, this.graph, fb.externalId, token);
+    const authFailed = report.steps.some(
+      (st) => st.result === 'failed' && (st.code === 190 || st.status === 401),
     );
-    await this.audit.record({
-      organizationId: actor.organizationId,
-      actorId: actor.userId,
-      action: 'social_account.checked',
-      entityType: 'social_account',
-      entityId: row.id,
-      metadata: {
-        ok: report.ok,
-        tokenType: report.tokenType,
-        failed: report.steps.filter((st) => st.result !== 'passed').map((st) => st.id),
-      },
+    const now = new Date();
+    await this.prisma.db.$transaction(async (tx) => {
+      if (report.ok) {
+        await tx.socialAccount.update({
+          where: { id: fb.id },
+          data: { lastError: null, lastErrorAt: null, verifiedAt: now },
+        });
+        await this.liftAuthHolds(tx, actor, [fb.id]);
+      } else if (authFailed) {
+        await tx.socialAccount.update({
+          where: { id: fb.id },
+          data: { lastError: metaCheckReason(report).slice(0, 1000), lastErrorAt: now },
+        });
+      }
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        action: 'social_account.checked',
+        entityType: 'social_account',
+        entityId: fb.id,
+        metadata: {
+          ok: report.ok,
+          tokenType: report.tokenType,
+          failed: report.steps.filter((st) => st.result !== 'passed').map((st) => st.id),
+        },
+      });
     });
     return report;
+  }
+
+  /**
+   * Reconnect a saved Facebook Page or its Instagram account without pasting a token: the Page's
+   * saved token is checked again, the app is subscribed to the Page's webhooks again, and the
+   * linked Instagram account is rediscovered, checked and synced to that token (ADR 0057). When
+   * Meta refuses the saved token itself, the person is asked for a new one.
+   */
+  async reconnectAccount(actor: StaffActor, id: string): Promise<SocialReconnectView> {
+    this.manager(actor);
+    const row = await this.own(actor, id);
+    if (row.platform !== 'facebook' && row.platform !== 'instagram')
+      throw Problem.validation([
+        { path: 'id', message: 'Only Facebook Pages and Instagram accounts reconnect here.' },
+      ]);
+    const fb = await this.pageOf(actor, row);
+    const token = this.pageToken(fb);
+    const withLeads = Boolean(
+      await this.prisma.db.leadPage.findFirst({
+        where: { organizationId: actor.organizationId, pageId: fb.externalId, enabled: true },
+      }),
+    );
+    let check;
+    try {
+      check = await checkMetaPageToken(fetch, this.graph, fb.externalId, token, {
+        subscribe: { withLeads },
+      });
+    } catch (e) {
+      throw Problem.validation([{ path: 'id', message: this.reason(e) }]);
+    }
+    const now = new Date();
+    if (!check.report.ok || !check.page) {
+      const reason = metaCheckReason(check.report) || 'The Page token check failed.';
+      const refused = check.report.steps.some(
+        (st) => st.result === 'failed' && (st.code === 190 || st.status === 401),
+      );
+      if (refused)
+        await this.prisma.db.socialAccount.update({
+          where: { id: fb.id },
+          data: { lastError: reason.slice(0, 1000), lastErrorAt: now },
+        });
+      throw Problem.validation([
+        {
+          path: 'id',
+          message: refused
+            ? `${reason} The saved Page token no longer works: connect the Page again with a new Page access token.`
+            : reason,
+        },
+      ]);
+    }
+    const page = check.page;
+    const expires = check.report.expiresAt;
+    let holdsResolved = 0;
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.socialAccount.update({
+        where: { id: fb.id },
+        data: {
+          name: page.name,
+          handle: page.handle,
+          pictureUrl: page.pictureUrl,
+          enabled: true,
+          subscribedAt: now,
+          tokenExpiresAt: expires && expires !== 'never' ? new Date(expires) : null,
+          lastError: null,
+          lastErrorAt: null,
+          verifiedAt: now,
+        },
+      });
+      holdsResolved += await this.liftAuthHolds(tx, actor, [fb.id]);
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        action: 'social_account.reconnected',
+        entityType: 'social_account',
+        entityId: fb.id,
+        metadata: {
+          platform: 'facebook',
+          pageId: fb.externalId,
+          tokenType: check.report.tokenType,
+        },
+      });
+    });
+    let instagram: MetaCheckView | null = null;
+    if (page.instagram || (await this.childrenOf(fb.id)).length) {
+      const outcome = await checkInstagramAccount(fetch, this.graph, fb.externalId, token);
+      holdsResolved += await this.applyInstagram(actor, fb, outcome, 'social_account.reconnected');
+      instagram = outcome.report;
+    }
+    const rows = await this.prisma.db.socialAccount.findMany({
+      where: { organizationId: actor.organizationId, OR: [{ id: fb.id }, { parentId: fb.id }] },
+      orderBy: { platform: 'asc' },
+    });
+    const parent = rows.find((r) => r.id === fb.id) ?? null;
+    return {
+      accounts: rows.map((r) => accountView(r, r.parentId ? parent : null)),
+      check: check.report,
+      instagram,
+      holdsResolved,
+    };
+  }
+
+  /** The Facebook Page account whose token `row` uses (itself, or an Instagram account's Page). */
+  private async pageOf(actor: StaffActor, row: AccountRow): Promise<AccountRow> {
+    if (row.platform === 'facebook') return row;
+    if (!row.parentId)
+      throw Problem.validation([
+        {
+          path: 'id',
+          message:
+            'This Instagram account is not linked to a Facebook Page here. Connect the Page.',
+        },
+      ]);
+    return this.own(actor, row.parentId);
+  }
+
+  private pageToken(fb: AccountRow): string {
+    if (!fb.credentialsEnc || !fb.enabled)
+      throw Problem.validation([
+        {
+          path: 'id',
+          message: 'The Facebook Page is disconnected or switched off. Connect it again first.',
+        },
+      ]);
+    return decryptCredentials(this.crypto.keyring, fb.credentialsEnc).accessToken;
+  }
+
+  private childrenOf(fbId: string) {
+    return this.prisma.db.socialAccount.findMany({
+      where: { parentId: fbId, platform: 'instagram' },
+    });
+  }
+
+  /**
+   * Saves what an Instagram check found. A pass: the account the Page is linked to now is saved
+   * under the Page (created if the Page was linked to a new account), its old error is cleared and
+   * its pauses for an expired sign-in are lifted. An account the Page is no longer linked to is
+   * switched off with a note, never deleted, so its conversations and history stay. A failure is
+   * written on the account. Returns how many pauses were lifted.
+   */
+  private async applyInstagram(
+    actor: StaffActor,
+    fb: AccountRow,
+    outcome: InstagramCheckOutcome,
+    action: string,
+  ): Promise<number> {
+    const org = actor.organizationId;
+    const now = new Date();
+    const linked = outcome.instagram;
+    const children = await this.childrenOf(fb.id);
+    const reason = metaCheckReason(outcome.report).slice(0, 1000);
+    let lifted = 0;
+    await this.prisma.db.$transaction(async (tx) => {
+      let igId: string | null = null;
+      if (linked) {
+        const ok = outcome.report.ok;
+        const ig = await tx.socialAccount.upsert({
+          where: {
+            organizationId_platform_externalId: {
+              organizationId: org,
+              platform: 'instagram',
+              externalId: linked.externalId,
+            },
+          },
+          create: {
+            organizationId: org,
+            platform: 'instagram',
+            externalId: linked.externalId,
+            name: linked.name,
+            handle: linked.handle,
+            pictureUrl: linked.pictureUrl,
+            parentId: fb.id,
+            subscribedAt: fb.subscribedAt ?? now,
+            connectedBy: actor.userId,
+            ...(ok ? { verifiedAt: now } : { lastError: reason, lastErrorAt: now }),
+          },
+          update: {
+            name: linked.name,
+            handle: linked.handle,
+            pictureUrl: linked.pictureUrl,
+            parentId: fb.id,
+            subscribedAt: fb.subscribedAt ?? now,
+            // Reconnecting is an explicit request to use the account again; a check is not.
+            ...(action === 'social_account.reconnected' && ok ? { enabled: true } : {}),
+            ...(ok
+              ? { lastError: null, lastErrorAt: null, verifiedAt: now }
+              : { lastError: reason, lastErrorAt: now }),
+          },
+        });
+        igId = ig.id;
+        if (ok) lifted += await this.liftAuthHolds(tx, actor, [ig.id]);
+      } else if (!outcome.report.ok) {
+        // Meta did not say which account is linked (the Page token was refused, or the link is
+        // gone): the reason goes on the accounts reached through this Page.
+        for (const c of children)
+          await tx.socialAccount.update({
+            where: { id: c.id },
+            data: { lastError: reason, lastErrorAt: now },
+          });
+      }
+      if (linked)
+        for (const c of children.filter((x) => x.id !== igId))
+          await tx.socialAccount.update({
+            where: { id: c.id },
+            data: {
+              enabled: false,
+              subscribedAt: null,
+              lastError: `The Facebook Page is now linked to Instagram ${linked.handle ?? linked.externalId}, not to this account. Its history is kept.`,
+              lastErrorAt: now,
+            },
+          });
+      await this.audit.recordIn(tx, {
+        organizationId: org,
+        actorId: actor.userId,
+        action,
+        entityType: 'social_account',
+        entityId: igId ?? children[0]?.id ?? fb.id,
+        metadata: {
+          platform: 'instagram',
+          pageId: fb.externalId,
+          instagram: linked?.externalId ?? null,
+          ok: outcome.report.ok,
+          authFailed: outcome.authFailed,
+          failed: outcome.report.steps.filter((st) => st.result !== 'passed').map((st) => st.id),
+          relinkedFrom: children.filter((x) => x.id !== igId).map((x) => x.externalId),
+          holdsLifted: lifted,
+        },
+      });
+    });
+    return lifted;
+  }
+
+  /**
+   * Lifts the publishing pauses that an expired or refused sign-in opened on these accounts, now
+   * that the token was checked and works (ADR 0054, 0057). Pauses for other reasons (spam, rate
+   * limits, repeated failures) still wait for a person. As when a person resumes, publications
+   * whose time passed more than the catch-up window ago are skipped, not sent late in a burst.
+   */
+  private async liftAuthHolds(
+    tx: Prisma.TransactionClient,
+    actor: StaffActor,
+    accountIds: string[],
+  ): Promise<number> {
+    const holds = await tx.socialPublishingHold.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        scope: 'account',
+        accountId: { in: accountIds },
+        kind: 'token_expired',
+        resolvedAt: null,
+      },
+    });
+    if (!holds.length) return 0;
+    const setting = await tx.appSetting.findUnique({
+      where: {
+        organizationId_key: { organizationId: actor.organizationId, key: 'social.publishing' },
+      },
+    });
+    const catchUp =
+      ((setting?.value as { catchUpMinutes?: number } | null)?.catchUpMinutes ?? 60) * 60_000;
+    const now = new Date();
+    const stale = new Date(now.getTime() - catchUp);
+    for (const h of holds) {
+      const done = await tx.socialPublishingHold.updateMany({
+        where: { id: h.id, resolvedAt: null },
+        data: {
+          resolvedAt: now,
+          resolvedBy: actor.userId,
+          resolveNote: 'Lifted automatically: Check connection passed with the current token.',
+        },
+      });
+      if (!done.count) continue;
+      const skipped = h.accountId
+        ? (
+            await tx.socialPostTarget.updateMany({
+              where: {
+                accountId: h.accountId,
+                status: 'pending',
+                post: { scheduledFor: { lt: stale } },
+              },
+              data: {
+                status: 'skipped',
+                error: 'Not sent: publishing on the account was paused at the time.',
+              },
+            })
+          ).count
+        : 0;
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        actorId: actor.userId,
+        action: 'social_hold.resolved',
+        entityType: 'social_publishing_hold',
+        entityId: h.id,
+        metadata: { scope: h.scope, kind: h.kind, automatic: true, skipped },
+      });
+    }
+    return holds.length;
   }
 
   /**
@@ -287,6 +629,7 @@ export class SocialSetupService {
           credentialsEnc,
           tokenExpiresAt,
           subscribedAt: now,
+          verifiedAt: now,
           connectedBy: actor.userId,
         },
         update: {
@@ -299,6 +642,7 @@ export class SocialSetupService {
           subscribedAt: now,
           lastError: null,
           lastErrorAt: null,
+          verifiedAt: now,
         },
       });
       const out = [fb];
@@ -351,7 +695,23 @@ export class SocialSetupService {
       });
       return out;
     });
-    return { accounts: rows.map(accountView), check: check.report };
+    // The Instagram account now uses this Page's token: check it with that token, and only then
+    // clear its old error and lift its pauses (ADR 0057).
+    const fbRow = rows[0];
+    if (fbRow && rows.length > 1) {
+      const outcome = await checkInstagramAccount(fetch, this.graph, page.externalId, pageToken);
+      await this.applyInstagram(actor, fbRow, outcome, 'social_account.checked');
+    }
+    if (fbRow) await this.prisma.db.$transaction((tx) => this.liftAuthHolds(tx, actor, [fbRow.id]));
+    const saved = await this.prisma.db.socialAccount.findMany({
+      where: { id: { in: rows.map((r) => r.id) } },
+      orderBy: { platform: 'asc' },
+    });
+    const parent = saved.find((r) => r.platform === 'facebook') ?? null;
+    return {
+      accounts: saved.map((r) => accountView(r, r.parentId ? parent : null)),
+      check: check.report,
+    };
   }
 
   async saveApp(actor: StaffActor, input: z.output<typeof socialOAuthAppSchema>): Promise<void> {

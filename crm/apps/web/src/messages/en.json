@@ -1891,7 +1891,12 @@
         "subscribe": "Webhook subscription",
         "conversations": "Page conversations",
         "posts": "Page posts",
-        "comments": "Post comments"
+        "comments": "Post comments",
+        "ig_link": "Instagram linked to the Page",
+        "ig_profile": "Instagram account",
+        "ig_publish": "Instagram publishing",
+        "ig_messages": "Instagram messages",
+        "ig_comments": "Instagram comments"
       },
       "httpCode": "HTTP {status}, code {code}, subcode {subcode}:",
       "trace": "(Meta trace id {id})",
@@ -1924,7 +1929,14 @@
     "pageIdHint": "Digits only. Filled in when you choose a Page above.",
     "reconnect": "Reconnect",
     "reconnectTitle": "Reconnect the Facebook Page",
-    "reconnectHint": "The Page token has expired or expires soon. Press Reconnect and paste a new token."
+    "reconnectHint": "The Page token has expired or expires soon. Press Reconnect and paste a new token.",
+    "signInFailed": "Sign-in refused",
+    "verifiedAt": "Last checked OK {when}",
+    "reconnectSaved": "Reconnect (saved token)",
+    "reconnected": "Reconnected. Page and Instagram checked with the saved Page token.",
+    "holdsLifted": "{count, plural, one {# publishing pause lifted.} other {# publishing pauses lifted.}}",
+    "igAuthHint": "Meta refused the token used for this Instagram account. Press Check connection to test the Facebook Page's current token; it uses no separate Instagram token.",
+    "instagramCheck": "Instagram"
   },
   "attendance": {
     "title": "Attendance",
@@ -2347,7 +2359,7 @@
       "skipped": "Skipped"
     },
     "open": "Open",
-    "retry": "Try again",
+    "retry": "Retry",
     "retryQueued": "It will be tried again shortly.",
     "loadMore": "Load more",
     "connectedAccounts": "Connected accounts",
@@ -2463,7 +2475,17 @@
     "rotationHelp": "Tick other library posts and each repeat posts the next one: the first run uses the post chosen above, the second the first ticked post, and so on. The repeat's start date, end date or number of posts still apply.",
     "rotationNone": "There are no other posts in the library yet.",
     "rotationRepeat": "After the last one it starts again from the first.",
-    "rotationLine": "In turn: {list}"
+    "rotationLine": "In turn: {list}",
+    "uploadFailed": "{name} was not uploaded",
+    "dismiss": "Dismiss",
+    "replaceMedia": "Replace file",
+    "queued": "Waiting",
+    "uploadingFile": "Uploading {name}",
+    "tooBigPhoto": "{name} is over 15 MB. Photos can be up to 15 MB.",
+    "tooBigVideo": "{name} is over 200 MB. Videos can be up to 200 MB.",
+    "wrongType": "{name} is not a JPEG, PNG or WebP photo or an MP4 video.",
+    "tooMany": "A post can have up to 10 files. {count} not added.",
+    "noInstagramMedia": "Needs a photo or video for Instagram"
   },
   "leadAuto": {
     "title": "Lead automation",
