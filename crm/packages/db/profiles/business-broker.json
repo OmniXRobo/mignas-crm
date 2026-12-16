@@ -1,26 +1,84 @@
 {
-  "$comment": "Business profile for a broker of businesses and factories (ADR 0043). Applied by the seed only to things it creates: flags, and client statuses and client details when the organisation has none yet.",
+  "$comment": "Business profile for a broker of businesses and factories (ADR 0043). Applied by the seed only to things it creates: flags, and client statuses and client details when the organisation has none yet. Statuses carry a brokerage stage (open, signed, won, lost; ADR 0063) and match BROKERAGE_STATUSES in @flydesk/shared.",
   "flags": {
     "module.ea_store": false,
     "auth.authenticator": false
   },
   "clientStatuses": [
-    { "name": "New", "color": "gray" },
-    { "name": "Interested", "color": "blue" },
-    { "name": "Meeting scheduled", "color": "purple" },
-    { "name": "Proposal sent", "color": "amber" },
-    { "name": "Negotiation", "color": "orange" },
-    { "name": "Contract", "color": "teal" },
-    { "name": "Closed", "color": "green", "closed": true },
-    { "name": "Lost", "color": "red", "closed": true }
+    {
+      "name": "New enquiry",
+      "color": "gray",
+      "stage": "open"
+    },
+    {
+      "name": "Contacted",
+      "color": "blue",
+      "stage": "open"
+    },
+    {
+      "name": "Qualified",
+      "color": "teal",
+      "stage": "open"
+    },
+    {
+      "name": "Meeting held",
+      "color": "purple",
+      "stage": "open"
+    },
+    {
+      "name": "Agreement signed",
+      "color": "amber",
+      "stage": "signed"
+    },
+    {
+      "name": "Matching buyer and seller",
+      "color": "orange",
+      "stage": "signed"
+    },
+    {
+      "name": "Offer and negotiation",
+      "color": "orange",
+      "stage": "signed"
+    },
+    {
+      "name": "Due diligence",
+      "color": "purple",
+      "stage": "signed"
+    },
+    {
+      "name": "Sale contract",
+      "color": "teal",
+      "stage": "signed"
+    },
+    {
+      "name": "Deal closed",
+      "color": "green",
+      "stage": "won"
+    },
+    {
+      "name": "Lost",
+      "color": "red",
+      "stage": "lost"
+    },
+    {
+      "name": "Not interested",
+      "color": "gray",
+      "stage": "lost"
+    }
   ],
   "clientFields": [
-    { "label": "Business interested in", "kind": "text" },
+    {
+      "label": "Business interested in",
+      "kind": "text"
+    },
     {
       "label": "New or existing business",
       "kind": "choice",
       "options": ["New business", "Existing business"]
     },
-    { "label": "Business name", "kind": "text" }
+    {
+      "label": "Business name",
+      "kind": "text"
+    }
   ]
 }

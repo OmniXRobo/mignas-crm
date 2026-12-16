@@ -556,7 +556,7 @@ export async function applyDecision(
   if (input.contactId) {
     const contact = await tx.contact.findUnique({
       where: { id: input.contactId },
-      select: { ownerId: true },
+      select: { ownerId: true, statusId: true },
     });
     await tx.contact.update({
       where: { id: input.contactId },
@@ -567,6 +567,25 @@ export async function applyDecision(
         ...(act?.statusId ? { statusId: act.statusId, statusChangedAt: now } : {}),
       },
     });
+    // The status history behind the consultant report (ADR 0063).
+    if (act?.statusId && contact && contact.statusId !== act.statusId) {
+      const st = await tx.clientStatus.findUnique({
+        where: { id: act.statusId },
+        select: { stage: true },
+      });
+      await tx.clientStatusChange.create({
+        data: {
+          organizationId: input.organizationId,
+          contactId: input.contactId,
+          fromStatusId: contact.statusId,
+          toStatusId: act.statusId,
+          toStage: st?.stage ?? null,
+          consultantId: decision.userId ?? null,
+          changedBy: null,
+          changedAt: now,
+        },
+      });
+    }
   }
   if (input.conversationId) {
     const conv = await tx.conversation.findUnique({

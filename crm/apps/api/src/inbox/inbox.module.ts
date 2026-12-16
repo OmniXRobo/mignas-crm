@@ -10,6 +10,7 @@ import { ChatExportImportService } from './export-import.service.js';
 import { ClientFieldsService } from './client-fields.service.js';
 import { ClientStatusesService } from './client-statuses.service.js';
 import { DashboardService } from './dashboard.service.js';
+import { ConsultantReportService } from './consultant-report.service.js';
 import { InboxService } from './inbox.service.js';
 import { LabelsService } from './labels.service.js';
 import { QuickRepliesService } from './quick-replies.service.js';
@@ -30,6 +31,7 @@ import { TypingController } from './typing.controller.js';
     ClientStatusesService,
     ClientFieldsService,
     DashboardService,
+    ConsultantReportService,
     ChatExportService,
     ChatExportImportService,
     InboxService,

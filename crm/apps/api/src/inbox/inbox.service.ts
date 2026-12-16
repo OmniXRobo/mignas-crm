@@ -12,6 +12,7 @@ import {
   type StaffOption,
   type ChatFileView,
   type ConversationDetail,
+  type DealSide,
   type ConversationListQuery,
   type ConversationSummary,
   type AutoAssignInput,
@@ -135,6 +136,15 @@ export class InboxService {
     });
     if (!row) throw Problem.notFound();
     return row;
+  }
+
+  /** The business's base currency, for deals that have none yet. */
+  async baseCurrency(actor: StaffActor): Promise<string> {
+    const org = await this.prisma.db.organization.findUnique({
+      where: { id: actor.organizationId },
+      select: { baseCurrency: true },
+    });
+    return org?.baseCurrency ?? 'AED';
   }
 
   /** Display names, leaving out anyone the actor may not see (the hidden Founder). */
@@ -324,6 +334,14 @@ export class InboxService {
         profileName: wa?.profileName ?? null,
         preferredLanguage: row.contact.preferredLanguage,
         fields: fieldValues(row.contact.fields),
+        deal: {
+          side: (row.contact.dealSide as DealSide | null) ?? null,
+          valueMinor:
+            row.contact.dealValueMinor === null ? null : Number(row.contact.dealValueMinor),
+          currency: row.contact.dealCurrency ?? (await this.baseCurrency(actor)),
+          commissionMinor:
+            row.contact.commissionMinor === null ? null : Number(row.contact.commissionMinor),
+        },
       },
       department: dept,
       can: {
@@ -1015,11 +1033,14 @@ export class InboxService {
       diff.type = { from: c.type, to: input.type };
     if (input.preferredLanguage !== undefined && input.preferredLanguage !== c.preferredLanguage)
       diff.preferredLanguage = { from: c.preferredLanguage, to: input.preferredLanguage };
+    let toStageValue: string | null = null;
     if (input.statusId !== undefined && input.statusId !== c.statusId) {
       if (input.statusId !== null) {
-        const known = await this.prisma.db.clientStatus.count({
+        const known = await this.prisma.db.clientStatus.findFirst({
           where: { id: input.statusId, organizationId: actor.organizationId, deletedAt: null },
+          select: { stage: true },
         });
+        toStageValue = known?.stage ?? null;
         if (!known)
           throw Problem.validation([
             { path: 'statusId', message: 'Choose a status from the list.' },
@@ -1030,6 +1051,7 @@ export class InboxService {
     const fields = input.fields
       ? await this.mergeFields(actor, c.fields, input.fields, diff)
       : null;
+    const deal = input.deal ? this.dealChanges(c, input.deal, diff) : {};
     if (!Object.keys(diff).length) return;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.contact.update({
@@ -1040,9 +1062,23 @@ export class InboxService {
           ...(diff.preferredLanguage ? { preferredLanguage: input.preferredLanguage } : {}),
           ...(diff.statusId ? { statusId: input.statusId, statusChangedAt: new Date() } : {}),
           ...(fields ? { fields } : {}),
+          ...deal,
           version: { increment: 1 },
         },
       });
+      if (diff.statusId)
+        await tx.clientStatusChange.create({
+          data: {
+            organizationId: actor.organizationId,
+            contactId: c.id,
+            fromStatusId: c.statusId,
+            toStatusId: input.statusId ?? null,
+            toStage: toStageValue,
+            // The deal is credited to whoever holds the chat (ADR 0063).
+            consultantId: row.assigneeId,
+            changedBy: actor.userId,
+          },
+        });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
         action: 'contact.updated',
@@ -1054,6 +1090,41 @@ export class InboxService {
         metadata: { conversationId: row.id },
       });
     });
+  }
+
+  /**
+   * The parts of the client's deal that change (ADR 0063), with `deal.*` entries added to the
+   * diff. A currency is kept once set; amounts without one use the business's base currency.
+   */
+  private dealChanges(
+    c: {
+      dealSide: string | null;
+      dealValueMinor: bigint | null;
+      dealCurrency: string | null;
+      commissionMinor: bigint | null;
+    },
+    d: NonNullable<z.output<typeof updateChatContactSchema>['deal']>,
+    diff: Record<string, { from: string | null; to: string | null }>,
+  ): Prisma.ContactUncheckedUpdateInput {
+    const out: Prisma.ContactUncheckedUpdateInput = {};
+    const str = (v: bigint | number | null) => (v === null ? null : String(v));
+    if (d.side !== undefined && d.side !== c.dealSide) {
+      diff['deal.side'] = { from: c.dealSide, to: d.side };
+      out.dealSide = d.side;
+    }
+    if (d.valueMinor !== undefined && str(d.valueMinor) !== str(c.dealValueMinor)) {
+      diff['deal.value'] = { from: str(c.dealValueMinor), to: str(d.valueMinor) };
+      out.dealValueMinor = d.valueMinor === null ? null : BigInt(d.valueMinor);
+    }
+    if (d.commissionMinor !== undefined && str(d.commissionMinor) !== str(c.commissionMinor)) {
+      diff['deal.commission'] = { from: str(c.commissionMinor), to: str(d.commissionMinor) };
+      out.commissionMinor = d.commissionMinor === null ? null : BigInt(d.commissionMinor);
+    }
+    if (d.currency !== undefined && d.currency !== c.dealCurrency) {
+      diff['deal.currency'] = { from: c.dealCurrency, to: d.currency };
+      out.dealCurrency = d.currency;
+    }
+    return out;
   }
 
   /**

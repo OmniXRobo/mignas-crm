@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import {
+  BROKERAGE_STATUSES,
   type ClientStatusView,
   type clientStatusInputSchema,
   type LabelColor,
   scopeFilter,
+  toStage,
 } from '@flydesk/shared';
 import type { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
@@ -52,6 +54,7 @@ export class ClientStatusesService {
       color: r.color as LabelColor,
       position: r.position,
       closed: r.closed,
+      stage: toStage(r.stage),
       clients: clients.get(r.id) ?? 0,
     }));
   }
@@ -92,6 +95,7 @@ export class ClientStatusesService {
           name: input.name,
           color: input.color,
           closed: input.closed,
+          stage: input.stage,
           position: (last?.position ?? -1) + 1,
           createdBy: actor.userId,
         },
@@ -103,7 +107,7 @@ export class ClientStatusesService {
         impersonatorId: actor.impersonatorId,
         entityType: 'client_status',
         entityId: row.id,
-        metadata: { name: input.name, color: input.color, closed: input.closed },
+        metadata: { name: input.name, color: input.color, stage: input.stage },
       });
       return { id: row.id };
     });
@@ -116,7 +120,7 @@ export class ClientStatusesService {
     await this.prisma.db.$transaction(async (tx) => {
       await tx.clientStatus.update({
         where: { id },
-        data: { name: input.name, color: input.color, closed: input.closed },
+        data: { name: input.name, color: input.color, closed: input.closed, stage: input.stage },
       });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
@@ -129,6 +133,7 @@ export class ClientStatusesService {
           name: { from: row.name, to: input.name },
           color: { from: row.color, to: input.color },
           closed: { from: row.closed, to: input.closed },
+          stage: { from: row.stage, to: input.stage },
         },
       });
     });
@@ -161,15 +166,79 @@ export class ClientStatusesService {
     });
   }
 
+  /**
+   * Adds the brokerage statuses (ADR 0063) that the list does not have yet, by name, after the
+   * existing ones. Nothing is renamed or removed.
+   */
+  async addBrokerage(actor: StaffActor): Promise<{ added: number }> {
+    this.manage(actor);
+    const where = { organizationId: actor.organizationId, deletedAt: null };
+    const rows = await this.prisma.db.clientStatus.findMany({
+      where,
+      select: { name: true, position: true },
+    });
+    const have = new Set(rows.map((r) => r.name.toLowerCase()));
+    const missing = BROKERAGE_STATUSES.filter((b) => !have.has(b.name.toLowerCase()));
+    if (rows.length + missing.length > MAX)
+      throw Problem.validation([{ path: 'name', message: `Keep the list to ${String(MAX)}.` }]);
+    if (!missing.length) return { added: 0 };
+    const start = Math.max(-1, ...rows.map((r) => r.position)) + 1;
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.clientStatus.createMany({
+        data: missing.map((b, i) => ({
+          organizationId: actor.organizationId,
+          name: b.name,
+          color: b.color,
+          stage: b.stage,
+          closed: b.stage === 'won' || b.stage === 'lost',
+          position: start + i,
+          createdBy: actor.userId,
+        })),
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: 'client_status.preset_added',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'client_status',
+        metadata: { preset: 'brokerage', names: missing.map((b) => b.name) },
+      });
+    });
+    return { added: missing.length };
+  }
+
   /** Clients in this status are left without one; the row stays for the audit trail. */
   async remove(actor: StaffActor, id: string): Promise<void> {
     this.manage(actor);
     const row = await this.find(actor, id);
     await this.prisma.db.$transaction(async (tx) => {
+      const holders = await tx.contact.findMany({
+        where: { statusId: id },
+        select: {
+          id: true,
+          conversations: {
+            select: { assigneeId: true },
+            orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } },
+            take: 1,
+          },
+        },
+      });
       const cleared = await tx.contact.updateMany({
         where: { statusId: id },
         data: { statusId: null, statusChangedAt: new Date() },
       });
+      if (holders.length)
+        await tx.clientStatusChange.createMany({
+          data: holders.map((h) => ({
+            organizationId: actor.organizationId,
+            contactId: h.id,
+            fromStatusId: id,
+            toStatusId: null,
+            toStage: null,
+            consultantId: h.conversations[0]?.assigneeId ?? null,
+            changedBy: actor.userId,
+          })),
+        });
       await tx.clientStatus.update({ where: { id }, data: { deletedAt: new Date() } });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,

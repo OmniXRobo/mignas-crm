@@ -29,7 +29,7 @@ const STATUS_COLORS = LABEL_COLORS;
 
 interface BusinessProfile {
   flags: Record<string, boolean>;
-  clientStatuses: { name: string; color: string; closed: boolean }[];
+  clientStatuses: { name: string; color: string; closed: boolean; stage: string }[];
   clientFields: { label: string; kind: 'text' | 'choice'; options: string[]; onCard: boolean }[];
 }
 
@@ -42,7 +42,7 @@ function loadProfile(ref: string | undefined): BusinessProfile {
       : resolve(here, '../profiles', `${ref}.json`);
   const raw = JSON.parse(readFileSync(file, 'utf8')) as {
     flags?: Record<string, unknown>;
-    clientStatuses?: { name?: unknown; color?: unknown; closed?: unknown }[];
+    clientStatuses?: { name?: unknown; color?: unknown; closed?: unknown; stage?: unknown }[];
     clientFields?: { label?: unknown; kind?: unknown; options?: unknown; onCard?: unknown }[];
   };
   const flags: Record<string, boolean> = {};
@@ -56,7 +56,11 @@ function loadProfile(ref: string | undefined): BusinessProfile {
     if (!name || name.length > 40) throw new Error(`Profile status ${i + 1} needs a name (≤ 40)`);
     if (!(STATUS_COLORS as readonly string[]).includes(color))
       throw new Error(`Profile status ${name}: colour must be one of ${STATUS_COLORS.join(', ')}`);
-    return { name, color, closed: st.closed === true };
+    // The brokerage stage (ADR 0063); profiles without one keep the old closed tick (won).
+    const stage = typeof st.stage === 'string' ? st.stage : st.closed === true ? 'won' : 'open';
+    if (!['open', 'signed', 'won', 'lost'].includes(stage))
+      throw new Error(`Profile status ${name}: stage must be open, signed, won or lost`);
+    return { name, color, closed: stage === 'won' || stage === 'lost', stage };
   });
   const clientFields = (raw.clientFields ?? []).map((f, i) => {
     const label = typeof f.label === 'string' ? f.label.trim() : '';
@@ -195,6 +199,7 @@ async function main(): Promise<void> {
             name: st.name,
             color: st.color,
             closed: st.closed,
+            stage: st.stage,
             position,
           })),
         });
