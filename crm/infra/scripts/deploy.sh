@@ -86,8 +86,16 @@ PG_DB="$(env_value POSTGRES_DB)"; PG_DB="${PG_DB:-flydesk}"
 if [[ "${SKIP_PULL:-0}" == "1" ]]; then
   log "SKIP_PULL=1: using images already on this host"
 else
+  # A dropped connection to the registry (e.g. "connection reset by peer") is retried: layers
+  # already downloaded are kept, so each try only fetches what is missing. Nothing has changed on
+  # the server yet if all tries fail; the previous release keeps running.
   log "pulling images"
-  compose --profile migrate pull --quiet --ignore-buildable
+  for try in 1 2 3 4 5; do
+    if compose --profile migrate pull --quiet --ignore-buildable; then break; fi
+    [[ $try -lt 5 ]] || die "could not pull the images after 5 tries. The previous release is still running."
+    log "pull failed (try $try of 5); retrying in $((try * 15)) s"
+    sleep $((try * 15))
+  done
 fi
 
 # ── Data services ───────────────────────────────────────────────────────────
