@@ -18,6 +18,7 @@ const CARD_TEXT = {
   attendance: 'attendanceCard',
   files: 'filesCard',
   templates: 'templatesCard',
+  catalogue: 'catalogueCard',
   leads: 'leadsCard',
   social: 'socialCard',
   socialPosts: 'socialPostsCard',

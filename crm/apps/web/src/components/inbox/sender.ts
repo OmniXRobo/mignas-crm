@@ -144,6 +144,22 @@ export function useSender(c: ConversationDetail, sink: PendingSink) {
     [c.id, finish, sink],
   );
 
+  const sendContact = useCallback(
+    async (card: { name: string; phones: string[] }) => {
+      const clientId = crypto.randomUUID();
+      sink.add({ m: draft({ kind: 'contacts', contacts: [card] }, null, clientId) });
+      try {
+        const m = await api<MessageView>(`/inbox/conversations/${c.id}/contacts`, {
+          body: { contacts: [card], clientId },
+        });
+        await finish(clientId, m, null);
+      } catch (e) {
+        await finish(clientId, null, e);
+      }
+    },
+    [c.id, finish, sink],
+  );
+
   const sendTemplate = useCallback(
     async (s: TemplateSend): Promise<void> => {
       const clientId = crypto.randomUUID();
@@ -207,5 +223,5 @@ export function useSender(c: ConversationDetail, sink: PendingSink) {
     [c.id, finish, sink],
   );
 
-  return { sendText, sendFile, sendLocation, sendTemplate, sendProducts };
+  return { sendText, sendFile, sendLocation, sendContact, sendTemplate, sendProducts };
 }

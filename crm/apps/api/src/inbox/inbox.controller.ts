@@ -56,6 +56,7 @@ import {
   MAX_MEDIA_BYTES,
   quickReplyInputSchema,
   type QuickReplyView,
+  sendContactsSchema,
   sendLocationSchema,
   sendMediaFieldsSchema,
   type MessagePage,
@@ -533,6 +534,17 @@ export class InboxController {
     @ZodBody(sendLocationSchema) body: z.output<typeof sendLocationSchema>,
   ): Promise<MessageView> {
     return this.inbox.sendLocation(actor, id, body);
+  }
+
+  @Can('conversation.reply')
+  @Post('conversations/:id/contacts')
+  @ApiZodBody(sendContactsSchema)
+  sendContacts(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(sendContactsSchema) body: z.output<typeof sendContactsSchema>,
+  ): Promise<MessageView> {
+    return this.inbox.sendContacts(actor, id, body);
   }
 
   @Can('conversation.reply')

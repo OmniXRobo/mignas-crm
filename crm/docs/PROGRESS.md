@@ -126,7 +126,9 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M34 | Consultants connect their own WhatsApp from My WhatsApp  | ✅     | ADR 0062; migration 0041; status, Check, Reconnect, team view          |
 | M35 | Every post format per platform, sizes, custom AI sizes   | ✅     | ADR 0062; Reels, Stories, carousels, several photos; others by hand    |
 | M36 | Simple consultant menu, Assign to Colleague, tasks, bell | ✅     | ADR 0062; My Leads, Follow-ups, Tasks; admin screens API-protected     |
+| M37 | Catalogue products added, changed, removed in the CRM    | ✅     | ADR 0063; /catalogue; migration 0042; new catalogue for a number       |
+| M38 | Share contact cards in chats                             | ✅     | ADR 0063; attach menu → Contact                                        |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
-Not possible with Meta's API: posting WhatsApp Status, receiving live location, sending from a
+Not possible with Meta's API: posting WhatsApp Status or Channel updates, receiving live location, sending from a
 consultant's phone app through the CRM (the external share button opens the phone's share menu).

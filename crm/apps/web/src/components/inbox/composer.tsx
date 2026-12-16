@@ -2,6 +2,7 @@
 
 import type { ConversationDetail, MessageView } from '@flydesk/shared';
 import {
+  Contact,
   FileText,
   Headphones,
   LayoutTemplate,
@@ -32,6 +33,7 @@ import { cn } from '../ui/cn';
 import { Dialog } from '../ui/dialog';
 import { useContentText } from './bubble';
 import { ACCEPT, checkFile, formatSize, mimeOf, prepareImage } from './files';
+import { ContactCardDialog } from './contact-card-dialog';
 import { LocationDialog } from './location-dialog';
 import { ProductsDialog } from './products';
 import {
@@ -66,11 +68,16 @@ export function Composer({
 }) {
   const t = useTranslations('inbox');
   const text = useContentText();
-  const { sendText, sendFile, sendLocation, sendTemplate, sendProducts } = useSender(c, sink);
+  const { sendText, sendFile, sendLocation, sendContact, sendTemplate, sendProducts } = useSender(
+    c,
+    sink,
+  );
   const ping = useTypingPing(c.id);
   const [body, setBody] = useState('');
   const [staged, setStaged] = useState<File[]>([]);
-  const [dialog, setDialog] = useState<'location' | 'quick' | 'template' | 'products' | null>(null);
+  const [dialog, setDialog] = useState<
+    'location' | 'contact' | 'quick' | 'template' | 'products' | null
+  >(null);
   const [recording, setRecording] = useState(false);
   const [qrIndex, setQrIndex] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -276,6 +283,15 @@ export function Composer({
                 <DropdownMenu.Item
                   className={item}
                   onSelect={() => {
+                    setDialog('contact');
+                  }}
+                >
+                  <Contact className="size-4 text-link" aria-hidden />
+                  {t('attachContact')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  className={item}
+                  onSelect={() => {
                     setDialog('products');
                   }}
                 >
@@ -402,6 +418,14 @@ export function Composer({
         <ProductsDialog
           c={c}
           onSend={(p) => void sendProducts(p)}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog === 'contact' ? (
+        <ContactCardDialog
+          onSend={(card) => void sendContact(card)}
           onClose={() => {
             setDialog(null);
           }}

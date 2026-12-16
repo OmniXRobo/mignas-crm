@@ -196,3 +196,38 @@ Not confirmed in the pages read (test with the first real catalogue):
 - Section title length for multi-product messages; the CRM uses the list title cut to 24
   characters.
 - Whether `item_price` can have decimals (the reference types it as a number, example `7.99`).
+
+## Managing catalogue products, and contact cards
+
+Checked 2026-12-16 against Meta's Marketing API reference pages Product Catalog Products
+(`/{product-catalog-id}/products`), Product Item, WhatsApp Business Account Product Catalogs
+(`/{waba-id}/product_catalogs`), the WhatsApp changelog, and the Cloud API contacts messages
+page. Used by ADR 0063.
+
+Verified:
+
+- Create: `POST /{catalog-id}/products` with `retailer_id`, `name`, `price` (int64 in minor units:
+  "599" is 5.99), `currency` (ISO 4217) and `image_url` required; `description` (≤ 5000), `url`,
+  `availability` (in stock, out of stock, preorder, available for order, discontinued, …),
+  `condition` (default new) and `brand` optional. Returns `{ id }` (read-after-write).
+- Read: the same edge with `fields=…` returns `data`, `paging`, `summary`; `price` reads back as a
+  formatted string.
+- Update: `POST /{product-item-id}` takes the same fields.
+- Connect a catalogue to the WhatsApp account: `POST /{waba-id}/product_catalogs` with
+  `catalog_id`, returns `{ success }`. `GET` on that edge lists the connected catalogue and needs
+  `whatsapp_business_management`, `whatsapp_business_messaging` and `catalog_management`.
+- Contacts message: `type: "contacts"`, `contacts: [{ name: { formatted_name }, phones: [{ phone,
+wa_id }] }]`; only `name.formatted_name` is required. Without `wa_id` the customer sees "Invite
+  to WhatsApp" instead of Message and Save.
+- Status and Channels: nothing in the Cloud API or its changelog posts WhatsApp Status updates or
+  Channel posts (the only Status mention is ads shown in Status). They stay in the phone app.
+
+Not confirmed in the pages read (test with the first real use):
+
+- `DELETE /{product-item-id}`: the Product Item page we could read did not show its Deleting
+  section; this is the standard Graph API delete and should answer `{ success: true }`.
+- `GET /{waba-id}?fields=owner_business_info` and `POST /{business-id}/owned_product_catalogs`
+  (`name`) for making a catalogue; the System User token needs `catalog_management` and
+  `business_management`. If Meta refuses, make the catalogue in Commerce Manager and link it by ID.
+- How often Meta fetches `image_url` again. The CRM keeps uploaded photos while the product uses
+  them, so a re-fetch works.
