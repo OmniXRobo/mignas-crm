@@ -635,6 +635,11 @@ model ChannelAccount {
   /// Set when Meta says the phone app was disconnected (e.g. not opened for about 14 days).
   disconnectedAt     DateTime?          @map("disconnected_at") @db.Timestamptz(3)
   disconnectReason   String?            @map("disconnect_reason")
+  /// The latest "Check connection" with Meta (ADR 0062): when, whether every step passed, and
+  /// the first problem Meta reported.
+  lastCheckAt        DateTime?          @map("last_check_at") @db.Timestamptz(3)
+  lastCheckOk        Boolean?           @map("last_check_ok")
+  lastCheckError     String?            @map("last_check_error")
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   createdBy          String?            @map("created_by") @db.Uuid
@@ -1810,6 +1815,11 @@ model SocialPostTarget {
   status         String         @default("pending")
   /// A library video to publish instead of a photo (Facebook and Instagram, ADR 0051).
   videoKey       String?        @map("video_key")
+  /// The format published on this account (ADR 0062): text, photo, multi_photo, video, reel,
+  /// story, carousel or short.
+  postType       String?        @map("post_type")
+  /// The second and later photos of a multi-photo post or carousel, cut to the platform's size.
+  extraImageKeys String[]       @default([]) @map("extra_image_keys")
   externalId     String?        @map("external_id")
   url            String?
   error          String?
@@ -2036,6 +2046,12 @@ model SocialContent {
   keywords        String?
   /// draft, ready or archived.
   status          String    @default("draft")
+  /// The publication format (ADR 0062): auto (by the files, as before), text, photo, multi_photo,
+  /// video, reel, story, carousel, short, document or pin. Platforms that do not offer it get a
+  /// task for a person or are left out.
+  postType        String    @default("auto") @map("post_type")
+  /// AI picture size asked for by hand (ADR 0062), e.g. 1080x1920; null: the platform default.
+  aiImageSize     String?   @map("ai_image_size")
   publishCount    Int       @default(0) @map("publish_count")
   lastPublishedAt DateTime? @map("last_published_at") @db.Timestamptz(3)
   createdBy       String?   @map("created_by") @db.Uuid
@@ -2538,4 +2554,65 @@ model SocialAiUsage {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("social_ai_usage")
+}
+
+// ───────────── Consultant workspace (ADR 0062) ─────────────
+
+/// A follow-up (call back a client on a day) or a task, for one person. Consultants see their
+/// own; managers their department's; Admins and above everyone's.
+model StaffTask {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  /// follow_up or task.
+  kind           String
+  title          String
+  notes          String?
+  dueAt          DateTime? @map("due_at") @db.Timestamptz(3)
+  /// open, done or cancelled.
+  status         String    @default("open")
+  /// low, normal or high.
+  priority       String    @default("normal")
+  assigneeId     String    @map("assignee_id") @db.Uuid
+  /// The department of the person it is for, when made (for managers' scope).
+  departmentId   String?   @map("department_id") @db.Uuid
+  contactId      String?   @map("contact_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid
+  leadIntakeId   String?   @map("lead_intake_id") @db.Uuid
+  /// The person was told it is due (phone notification and bell), once.
+  remindedAt     DateTime? @map("reminded_at") @db.Timestamptz(3)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+  completedBy    String?   @map("completed_by") @db.Uuid
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+
+  @@index([organizationId, assigneeId, status, dueAt])
+  @@index([status, remindedAt, dueAt])
+  @@index([contactId])
+  @@map("staff_tasks")
+}
+
+/// Something one person should know (a chat or lead handed to them, a follow-up due), shown under
+/// the bell in the CRM and sent to their phone once.
+model StaffNotice {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// chat_transferred, lead_transferred or task_due.
+  kind           String
+  title          String
+  body           String    @default("")
+  /// Where the CRM opens when it is tapped (a path inside the staff app).
+  url            String
+  fromUserId     String?   @map("from_user_id") @db.Uuid
+  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  pushedAt       DateTime? @map("pushed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([pushedAt])
+  @@map("staff_notices")
 }

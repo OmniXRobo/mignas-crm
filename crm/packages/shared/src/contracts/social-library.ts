@@ -1,4 +1,10 @@
+import {
+  aiImageSizeSchema,
+  type ContentPostType,
+  contentPostTypeSchema,
+} from './social-formats.js';
 import { z } from 'zod';
+import { patchShape } from './patch.js';
 import { isTimeZone } from './appointments.js';
 import { recurrenceSchema, type RecurrenceRule } from './recurrence.js';
 import {
@@ -132,14 +138,20 @@ export const socialContentInputSchema = z.object({
   products: optionalText(500),
   objective: optionalText(300),
   keywords: optionalText(500),
+  /** The publication format (ADR 0062); `auto`: decided by the files, as before. */
+  postType: contentPostTypeSchema.default('auto'),
+  /** AI picture size asked for by hand, e.g. 1080x1920 (ADR 0062). */
+  aiImageSize: aiImageSizeSchema.nullable().default(null),
 });
 
-export const socialContentPatchSchema = socialContentInputSchema.partial().extend({
-  version: z.number().int().positive(),
-  status: z.enum(SOCIAL_CONTENT_STATUSES).optional(),
-  /** New order of the content's files (ids); files left out are kept at the end. */
-  mediaOrder: z.array(z.uuid()).max(20).optional(),
-});
+export const socialContentPatchSchema = z
+  .object(patchShape(socialContentInputSchema.shape))
+  .extend({
+    version: z.number().int().positive(),
+    status: z.enum(SOCIAL_CONTENT_STATUSES).optional(),
+    /** New order of the content's files (ids); files left out are kept at the end. */
+    mediaOrder: z.array(z.uuid()).max(20).optional(),
+  });
 
 export const socialContentQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
@@ -194,6 +206,8 @@ export interface SocialContentView {
   products: string | null;
   objective: string | null;
   keywords: string | null;
+  postType: ContentPostType;
+  aiImageSize: string | null;
   media: SocialMediaFileView[];
   /** How many times it was published (each target that went out). */
   publishCount: number;
@@ -567,6 +581,8 @@ export interface SocialResultRow {
   platform: string;
   destination: string;
   destinationUrl: string | null;
+  /** The format published (ADR 0062): photo, reel, story…; null when not recorded (older posts). */
+  postType: string | null;
   scheduledAt: string;
   publishedAt: string | null;
   status: ResultStatus;
@@ -588,6 +604,10 @@ export const socialAiPostSchema = z.object({
   /** What to make again: everything, only the text, or only the picture. */
   part: z.enum(['all', 'text', 'image']).default('all'),
   brand: z.string().trim().max(80).nullable().default(null),
+  /** The format the post is for; the picture is drawn in its shape (ADR 0062). */
+  postType: contentPostTypeSchema.default('auto'),
+  /** A picture size asked for by hand, e.g. 1080x1920; otherwise the format's size. */
+  imageSize: aiImageSizeSchema.nullable().default(null),
 });
 
 export interface SocialAiPostView {

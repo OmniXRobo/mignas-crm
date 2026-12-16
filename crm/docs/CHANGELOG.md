@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+
+- My WhatsApp (ADR 0062, migration 0041): a consultant connects their own WhatsApp Business app number themselves (Connect WhatsApp, sign in with Meta, scan the QR code in the app, allow contacts and history) with nothing to type; the administrator sets the Meta app up once. Connected, Synchronizing, Disconnected and Connection error states with Check Connection, Reconnect and copying contacts and history again; the number and its state show above the chat list. Admins and managers see every consultant's number with chats waiting, unread, sent and received.
+- Assign to Colleague (ADR 0062): consultants hand a chat they hold or a lead given to them to a colleague with an optional note; the colleague is told on the new bell and on the phone, and the hand-over shows in the chat's and lead's history and the audit log.
+- Consultant workspace (ADR 0062): a simpler menu for consultants (Dashboard, My Leads, My Customers, My WhatsApp, Follow-ups, Tasks, My Profile and the everyday modules they use); My Leads with answered and not answered, history and follow-ups; Follow-ups and Tasks with due dates, priorities, reminders 15 minutes before, and team views for managers. Admin screens stay with Admins and managers and the API refuses them to consultants.
+- Post types (ADR 0062): Create Post offers Automatic or a format the connected accounts support (photo, several photos, carousel, video, Reel, Story, and by hand LinkedIn video and documents, X video, YouTube, TikTok, Pinterest, Snapchat), with the recommended size per platform and format, previews at that size, a custom AI picture size and the type in Publishing History. Facebook now publishes several photos in one post, Reels and Stories; Instagram carousels and Stories; LinkedIn and X several photos.
+
+### Changed
+
+- Photos are fitted to a format without cutting or stretching: when the shapes differ the whole photo sits on a blurred copy of itself (ADR 0062).
+- Customer messages on a consultant's own WhatsApp number count as unread in the CRM until answered (ADR 0062).
+
+### Fixed
+
+- Approving a post in Create Post emptied its caption, hashtags, links and settings; turning a lead team off reset its other settings. Changes now touch only what was changed (ADR 0062).
+
 ### Changed
 
 - Social media management is simpler (ADR 0061, migration 0040): five screens, Connected Accounts, Content Library, Create Post, Scheduled Posts and Publishing History. Connected Accounts lists every account with its status and a Check Connection button for every platform, the imported groups with Fetch Groups, Import JSON File and Refresh Groups, what each platform publishes automatically or prepares, and the AI settings. Create Post has Create Manual Post and Create AI Post: the AI writes the title, caption and hashtags and draws an advertising picture with the business's saved logo, company name, website and WhatsApp numbers; regenerate the text, the picture or both, then approve. Photos: the same photo for every platform or a different one per platform, each shown cut to the platform's recommended size, originals kept. Where and when: accounts, groups chosen by hand (with search) or by the AI, and "Do you want to repeat this post every day?" with a date, or from and to dates and a daily time, in Dubai time. Scheduled Posts lists what needs posting by hand (Open Group, Copy Caption, Download Photo) and every schedule to edit, pause, resume or cancel. Publishing History shows each account and group per date as Scheduled, Published, Failed, Manual Action Required or Pending Moderation, with Retry. AI settings: OpenAI recommended, lower-cost models selectable, Test text and picture, and this month's AI usage and estimated cost. English and Arabic.

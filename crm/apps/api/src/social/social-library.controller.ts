@@ -200,9 +200,10 @@ export class SocialLibraryController {
     @Staff() actor: StaffActor,
     @Param('fileId', new ParseUUIDPipe()) fileId: string,
     @Param('platform') platform: string,
+    @Query('type') type: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
-    await this.library.platformPreview(actor, fileId, platform, res);
+    await this.library.platformPreview(actor, fileId, platform, res, type);
   }
 
   /** Create AI Post (ADR 0061): a draft with title, caption, hashtags and picture. */

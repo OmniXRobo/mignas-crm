@@ -724,6 +724,102 @@ describe('simple publishing (ADR 0061)', () => {
   });
 });
 
+/** Width and height from a JPEG's start-of-frame marker. */
+function jpegSize(b: Buffer): [number, number] {
+  let i = 2;
+  while (i < b.length) {
+    const marker = b[i + 1] ?? 0;
+    const len = b.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + len;
+  }
+  return [0, 0];
+}
+
+describe('post types (ADR 0062)', () => {
+  const add = (id: string, file: Buffer, name: string) =>
+    manager.post(`/api/v1/social/library/contents/${id}/media`).attach('file', file, name);
+  const preview = async (contentId: string) =>
+    (
+      await manager
+        .post('/api/v1/social/library/schedules/preview')
+        .send({ contentId, kind: 'now', accountIds: [accountId] })
+        .expect(200)
+    ).body as { automatic: { accountId: string }[]; manual: { reason: string }[] };
+
+  it('approving a post keeps its caption, hashtags and settings', async () => {
+    const draft = (
+      await manager
+        .post('/api/v1/social/library/contents')
+        .send({ title: 'Keep me', caption: 'Visa in 5 days', hashtags: '#Visa', brand: 'Demo' })
+        .expect(201)
+    ).body as SocialContentView;
+    const approved = (
+      await manager
+        .patch(`/api/v1/social/library/contents/${draft.id}`)
+        .send({ version: draft.version, status: 'ready' })
+        .expect(200)
+    ).body as SocialContentView;
+    expect(approved).toMatchObject({
+      status: 'ready',
+      caption: 'Visa in 5 days',
+      hashtags: '#Visa',
+      brand: 'Demo',
+    });
+  });
+
+  it('sends a format the platform lacks, or a post missing its files, to a person', async () => {
+    const c = await newContent('Formats', 'One photo.');
+    await add(c.id, JPEG, 'one.jpg').expect(201);
+    expect((await preview(c.id)).automatic.map((a) => a.accountId)).toEqual([accountId]);
+
+    const fresh = (await manager.get(`/api/v1/social/library/contents/${c.id}`).expect(200))
+      .body as SocialContentView;
+    const carousel = (
+      await manager
+        .patch(`/api/v1/social/library/contents/${c.id}`)
+        .send({ version: fresh.version, postType: 'carousel' })
+        .expect(200)
+    ).body as SocialContentView;
+    expect(carousel.postType).toBe('carousel');
+    expect(carousel.caption).toBe('One photo.');
+    const lacks = await preview(c.id);
+    expect(lacks.automatic).toEqual([]);
+    expect(lacks.manual[0]?.reason).toBe(
+      'Facebook does not offer carousels; choose another format for it.',
+    );
+
+    await manager
+      .patch(`/api/v1/social/library/contents/${c.id}`)
+      .send({ version: carousel.version, postType: 'reel' })
+      .expect(200);
+    expect((await preview(c.id)).manual[0]?.reason).toBe('Facebook Reels: Add a video.');
+
+    await manager
+      .post('/api/v1/social/library/contents')
+      .send({ title: 'Bad type', postType: 'hologram' })
+      .expect(400);
+  });
+
+  it('previews a photo at the size of the chosen format', async () => {
+    const c = await newContent('Story size', 'Tall.');
+    const v = (await add(c.id, JPEG, 'tall.jpg').expect(201)).body as SocialContentView;
+    const fileId = v.media[0]?.id ?? '';
+    const story = await manager
+      .get(`/api/v1/social/library/media/${fileId}/preview/instagram?type=story`)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (b: Buffer) => chunks.push(b));
+        res.on('end', () => {
+          done(null, Buffer.concat(chunks));
+        });
+      })
+      .expect(200);
+    expect(jpegSize(story.body as Buffer)).toEqual([1080, 1920]);
+  });
+});
+
 describe('company isolation', () => {
   it('never shows another company’s content', async () => {
     const other = await db.organization.create({ data: { name: 'Other social co' } });

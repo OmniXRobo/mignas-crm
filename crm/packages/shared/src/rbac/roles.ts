@@ -50,6 +50,11 @@ const STAFF_BASE: Grant[] = [
   // Their own attendance: sign in and out, and their own days and routes (ADR 0048).
   g('attendance.record', 'own'),
   g('attendance.read', 'own'),
+  // Hand their own chats and leads to a colleague, with a note (ADR 0062).
+  g('conversation.transfer', 'own'),
+  // Their own follow-ups and tasks (ADR 0062).
+  g('task.read', 'own'),
+  g('task.manage', 'own'),
 ];
 
 /** Team leaders, scoped to their department. */
@@ -60,6 +65,7 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   g('conversation.reply', 'all'),
   g('conversation.assign', 'all'),
   g('conversation.export', 'all'),
+  g('conversation.transfer', 'all'),
   g('note.read', 'all'),
   g('note.create', 'all'),
   g('social_inbox.read', 'all'),
@@ -89,6 +95,9 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   // Lead assignment dashboard and manual overrides for their department (ADR 0052).
   g('lead_routing.read', 'department'),
   g('lead_routing.assign', 'department'),
+  // Follow-ups and tasks of their department (ADR 0062).
+  g('task.read', 'department'),
+  g('task.manage', 'department'),
 ];
 
 const STAFF_GRANTS: Grant[] = [
@@ -170,6 +179,7 @@ const SALES_MANAGER_GRANTS: Grant[] = [
   g('conversation.reply', 'all'),
   g('conversation.assign', 'all'),
   g('conversation.export', 'all'),
+  g('conversation.transfer', 'all'),
   g('note.read', 'all'),
   g('note.create', 'all'),
   g('contact.read', 'all'),
@@ -185,6 +195,8 @@ const SALES_MANAGER_GRANTS: Grant[] = [
   g('lead_routing.read', 'all'),
   g('lead_routing.manage', 'all'),
   g('lead_routing.assign', 'all'),
+  g('task.read', 'all'),
+  g('task.manage', 'all'),
 ];
 
 /** Department Manager (ADR 0052): a team leader for one department, with its lead dashboard. */

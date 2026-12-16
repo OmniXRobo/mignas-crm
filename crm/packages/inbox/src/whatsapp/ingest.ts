@@ -389,8 +389,9 @@ async function ingestMessage(
       ...(ad && (!conversation.adAt || sentAt >= conversation.adAt)
         ? { adSourceId: ad.id, adAt: sentAt }
         : {}),
-      // Phone-app chats are read on the phone, so they never count as unread here.
-      ...(account.onBusinessApp ? {} : { unreadCount: { increment: 1 } }),
+      // Every chat counts as unread until it is opened, consultants' phone-app numbers too, now
+      // that consultants work them in My WhatsApp (ADR 0062). Phones still get no push for them.
+      unreadCount: { increment: 1 },
       status: 'open',
       ...(!conversation.lastInboundAt || sentAt > conversation.lastInboundAt
         ? { lastInboundAt: sentAt }

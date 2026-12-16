@@ -1204,7 +1204,7 @@ export class InboxService {
    * The main (API) number a phone-app chat can be continued on: one in the chat's department
    * first, otherwise the oldest connected one.
    */
-  private async mainChannel(row: { organizationId: string; departmentId: string | null }) {
+  async mainChannel(row: { organizationId: string; departmentId: string | null }) {
     const rows = await this.prisma.db.channelAccount.findMany({
       where: {
         organizationId: row.organizationId,

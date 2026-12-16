@@ -18,7 +18,7 @@ import {
   writeLibraryPost,
   writeAiPost,
   drawImage,
-  ensureCuts,
+  ensureCutSizes,
   generationSize,
   usageRecorder,
   resolveDestinations,
@@ -76,7 +76,23 @@ import {
   type SocialAiPostView,
   type socialResultsQuerySchema,
   type SocialResultRow,
+  CONTENT_POST_TYPES,
+  type ContentPostType,
+  parseImageSize,
+  formatSpec,
+  type FormatTarget,
+  PLATFORM_FORMATS,
+  POST_TYPES,
+  type PostType,
 } from '@flydesk/shared';
+
+/** The picture shape a format wants: tall for Reels, Stories, Shorts and Pins, else 4:5. */
+function aiShape(type: ContentPostType): { width: number; height: number } {
+  if (type === 'reel' || type === 'story' || type === 'short') return { width: 1080, height: 1920 };
+  if (type === 'pin') return { width: 1000, height: 1500 };
+  if (type === 'multi_photo') return { width: 1080, height: 1080 };
+  return { width: 1080, height: 1350 };
+}
 import type { Response } from 'express';
 import { uuidv7 } from 'uuidv7';
 import type { z } from 'zod';
@@ -608,6 +624,10 @@ export class SocialLibraryService {
       products: c.products,
       objective: c.objective,
       keywords: c.keywords,
+      postType: (CONTENT_POST_TYPES as readonly string[]).includes(c.postType)
+        ? (c.postType as ContentPostType)
+        : 'auto',
+      aiImageSize: c.aiImageSize,
       media: c.media.map((m) => this.fileView(m)),
       publishCount: c.publishCount,
       lastPublishedAt: c.lastPublishedAt?.toISOString() ?? null,
@@ -755,6 +775,8 @@ export class SocialLibraryService {
           products: c.products,
           objective: c.objective,
           keywords: c.keywords,
+          postType: c.postType,
+          aiImageSize: c.aiImageSize,
           isTemplate: false,
           status: 'draft',
           createdBy: actor.userId,
@@ -1980,16 +2002,24 @@ export class SocialLibraryService {
     fileId: string,
     platform: string,
     res: Response,
+    type?: string,
   ): Promise<void> {
     this.reader(actor);
-    if (!(platform in SOCIAL_PLATFORM_INFO)) throw Problem.notFound();
+    if (!(platform in PLATFORM_FORMATS)) throw Problem.notFound();
     const f = await this.prisma.db.socialMediaFile.findFirst({
       where: { id: fileId, organizationId: actor.organizationId },
     });
     if (!f || f.kind !== 'image') throw Problem.notFound();
-    const p = platform as keyof typeof SOCIAL_PLATFORM_INFO;
-    const cuts = await ensureCuts(this.social.deps, f, [p]);
-    const { width, height } = SOCIAL_PLATFORM_INFO[p].image;
+    const target = platform as FormatTarget;
+    // The format's size when one is asked for (ADR 0062), else the platform's usual photo size.
+    const spec =
+      type && (POST_TYPES as readonly string[]).includes(type)
+        ? formatSpec(target, type as PostType)
+        : null;
+    const fallback =
+      target === 'pinterest' ? { width: 1000, height: 1500 } : SOCIAL_PLATFORM_INFO[target].image;
+    const { width, height } = spec?.width ? spec : fallback;
+    const cuts = await ensureCutSizes(this.social.deps, f, [{ width, height }]);
     const key = cuts[`${String(width)}x${String(height)}`];
     if (!key) throw Problem.notFound();
     const obj = await this.media.storage().get(key);
@@ -2071,6 +2101,7 @@ export class SocialLibraryService {
           platform: t.platform,
           destination: t.account.name,
           destinationUrl: null,
+          postType: t.postType,
           scheduledAt: t.post.scheduledFor.toISOString(),
           publishedAt: t.publishedAt?.toISOString() ?? null,
           status,
@@ -2108,6 +2139,7 @@ export class SocialLibraryService {
           platform: t.kind,
           destination: t.destinationName,
           destinationUrl: t.destinationUrl,
+          postType: null,
           scheduledAt: t.dueAt.toISOString(),
           publishedAt: t.status === 'done' ? (t.doneAt?.toISOString() ?? null) : null,
           status,
@@ -2189,6 +2221,8 @@ export class SocialLibraryService {
           hashtags: draft.hashtags,
           // The instruction also tells AI group selection what the post is about.
           objective: body.instruction.slice(0, 300),
+          postType: body.postType,
+          aiImageSize: body.imageSize,
         };
         const c = existing
           ? await tx.socialContent.update({
@@ -2220,7 +2254,10 @@ export class SocialLibraryService {
           'AI pictures are off or no OpenAI key is saved (AI settings). Upload a photo instead.';
       else {
         try {
-          const size = generationSize(settings.imageModel, 1080, 1350);
+          // The size asked for by hand, else the format's own shape (ADR 0062), else 4:5.
+          const asked = parseImageSize(body.imageSize);
+          const shape = asked ?? aiShape(body.postType);
+          const size = generationSize(settings.imageModel, shape.width, shape.height);
           const bytes = await drawImage(fetch, deps.keyring, settings, draft.imagePrompt, size, {
             onUsage: usage,
             references: logo ? [{ bytes: logo, name: 'logo.png', mimeType: 'image/png' }] : [],

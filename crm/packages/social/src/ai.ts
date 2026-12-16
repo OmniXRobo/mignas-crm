@@ -546,12 +546,42 @@ export async function cutImage(
   width: number,
   height: number,
 ): Promise<Uint8Array> {
-  const out = await sharp(src)
-    .resize(width, height, { fit: 'cover', position: 'attention' })
+  const meta = await sharp(src).metadata();
+  const w = meta.autoOrient.width;
+  const h = meta.autoOrient.height;
+  // Nearly the same shape: fill the frame, losing at most a thin edge (ADR 0062).
+  if (!w || !h || Math.abs(w / h - width / height) / (width / height) <= SAFE_CROP) {
+    const out = await sharp(src)
+      .rotate()
+      .resize(width, height, { fit: 'cover', position: 'attention' })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+    return new Uint8Array(out);
+  }
+  // A different shape: the whole photo, never stretched or cut, so text, logos and phone
+  // numbers stay in, on a softened copy of itself filling the rest of the frame (ADR 0062).
+  const background = await sharp(src)
+    .rotate()
+    .resize(Math.max(1, Math.round(width / 8)), Math.max(1, Math.round(height / 8)), {
+      fit: 'cover',
+    })
+    .blur(6)
+    .modulate({ brightness: 0.85 })
+    .resize(width, height, { fit: 'fill' })
+    .toBuffer();
+  const photo = await sharp(src)
+    .rotate()
+    .resize(width, height, { fit: 'inside', withoutEnlargement: false })
+    .toBuffer();
+  const out = await sharp(background)
+    .composite([{ input: photo, gravity: 'centre' }])
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
   return new Uint8Array(out);
 }
+
+/** How far a photo's shape may differ from the frame before it is fitted instead of cut (6%). */
+const SAFE_CROP = 0.06;
 
 /** Picture formats accepted when staff upload their own post photo. */
 const OWN_PHOTO_FORMATS: ReadonlySet<string> = new Set(['jpeg', 'png', 'webp']);

@@ -83,3 +83,13 @@ PRIMARY_INACTIVITY (~14 days), USER_RE_REGISTERED`. `ACCOUNT_OFFBOARDED` and
 - Offboarding: not with the Deregister API; the business disconnects in the app (Settings >
   Account > Business Platform), which sends `account_update` PARTNER_REMOVED.
 - Error 131060 on unsupported messages is expected for first-time messages or unsupported companions.
+
+## Consultants connect their own number (ADR 0062)
+
+The same Embedded Signup flow runs from **My WhatsApp** for any staff member who answers chats
+(`POST /api/v1/whatsapp/mine/connect` with the code, WABA id and phone number id that the popup
+returns). The number is linked to the person who connected it; the Meta app id, secret and the
+Embedded Signup configuration id stay in Settings › WhatsApp. Check Connection runs the same
+checks as for any number (phone number read, app subscribed) and stores the result; Reconnect
+runs the signup again; the contacts and history sync can be asked for again within Meta's
+24-hour window after onboarding. The CRM never uses an unofficial WhatsApp Web session.

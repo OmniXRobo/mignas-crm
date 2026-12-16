@@ -136,3 +136,16 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | Lead automation · read (`lead_routing.read`)                               | A                       | ✗                    | A                 | A             | D                          | ✗     |
 | Lead automation · rules, teams, settings, keys (`lead_routing.manage`)     | A                       | ✗                    | A                 | A             | ✗                          | ✗     |
 | Assign or reassign a lead (`lead_routing.assign`)                          | A                       | ✗                    | ✗                 | A             | D                          | ✗     |
+
+## Consultant workspace and My WhatsApp (ADR 0062)
+
+| Resource · action                                                   | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Assign a chat or lead to a colleague (`conversation.transfer`)      | A                       | O                    | O                 | A             | A                          | O     |
+| Follow-ups and tasks · read (`task.read`)                           | A                       | O                    | O                 | A             | D                          | O     |
+| Follow-ups and tasks · create, change (`task.manage`)               | A                       | O                    | O                 | A             | D                          | O     |
+| My Leads (own leads; `conversation.read`)                           | O                       | O                    | O                 | O             | O                          | O     |
+| My WhatsApp: connect, check, sync own number (`conversation.reply`) | O                       | O                    | O                 | O             | O                          | O     |
+| Consultants' WhatsApp numbers overview (`conversation.assign`)      | A                       | ✗                    | ✗                 | A             | A                          | ✗     |
+
+O = own only. A consultant's number is refused to anyone else (409); the hidden Founder is never offered as a colleague.

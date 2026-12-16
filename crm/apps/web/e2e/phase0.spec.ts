@@ -132,16 +132,18 @@ test('invite a colleague who then sets a password and an authenticator', async (
   await signInPassword(colleague, STAFF.email, STAFF.password);
   await enroll(colleague);
   await expect(colleague.getByRole('heading', { name: /welcome, amina/i })).toBeVisible();
-  // An executive sees Home, their chats, clients and client board, the shared Files, the social
-  // inbox (only the social chats assigned to them, ADR 0047), the EA store screens for their own
-  // clients, and Settings.
+  // An executive gets the consultant menu (ADR 0062): Dashboard, their leads, customers and
+  // WhatsApp chats, follow-ups and tasks, the everyday modules, the social inbox (only the social
+  // chats assigned to them, ADR 0047), the EA store screens for their own clients, and My Profile.
   const nav = colleague.getByRole('navigation').first();
   await expect(nav.getByRole('link')).toHaveText([
     '',
-    'Home',
-    'Chats',
-    'Clients',
-    'Client board',
+    'Dashboard',
+    'My Leads',
+    'My Customers',
+    'My WhatsApp',
+    'Follow-ups',
+    'Tasks',
     'Appointments',
     'Attendance',
     'Files',
@@ -150,7 +152,7 @@ test('invite a colleague who then sets a password and an authenticator', async (
     'Payments',
     'Licences',
     'MT5 accounts',
-    'Settings',
+    'My Profile',
   ]);
   await colleague.goto('/users');
   await expect(colleague.getByText('You do not have access to this page.')).toBeVisible();

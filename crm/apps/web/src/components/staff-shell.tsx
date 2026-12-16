@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
   CalendarClock,
+  CalendarCheck,
   ClipboardList,
   Contact,
   Flag,
@@ -24,6 +25,10 @@ import {
   ServerCog,
   Settings,
   ShieldCheck,
+  Smartphone,
+  SquareCheckBig,
+  UserRound,
+  UserRoundSearch,
   Users,
   Wallet,
   Workflow,
@@ -37,6 +42,7 @@ import { api, ApiError } from '@/lib/api';
 import { MeContext } from '@/lib/me';
 import { applyPrefs } from '@/lib/prefs';
 import { ChangePasswordForm } from './auth/change-password';
+import { NoticeBell } from './workspace/notices';
 import { LanguageToggle } from './language-toggle';
 import { useChatAlerts } from './inbox/alerts';
 import { AppointmentAlarm } from './appointments/appointments';
@@ -53,6 +59,13 @@ export interface NavItem {
   href: string;
   label:
     | 'home'
+    | 'dashboard'
+    | 'myLeads'
+    | 'myCustomers'
+    | 'myWhatsapp'
+    | 'followUps'
+    | 'tasks'
+    | 'myProfile'
     | 'inbox'
     | 'clients'
     | 'board'
@@ -77,6 +90,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Shown when the user holds any of these. */
   permission?: PermissionKey | PermissionKey[];
+  /** Other pages that light this item (My WhatsApp is the chats and the number page). */
+  also?: string[];
 }
 
 const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
@@ -87,10 +102,18 @@ const BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
   'store',
   'settings',
 ]);
+const CONSULTANT_BOTTOM_BAR: ReadonlySet<NavItem['label']> = new Set([
+  'dashboard',
+  'myWhatsapp',
+  'myLeads',
+  'myCustomers',
+  'followUps',
+]);
 const BOTTOM_BAR_MAX = 5;
 
 /** The phone's bottom bar: the main items, with Files filling a free place (no EA store). */
-function bottomBar(items: readonly NavItem[]): NavItem[] {
+function bottomBar(items: readonly NavItem[], consultant: boolean): NavItem[] {
+  if (consultant) return items.filter((n) => CONSULTANT_BOTTOM_BAR.has(n.label));
   const main = items.filter((n) => BOTTOM_BAR.has(n.label));
   const files = items.find((n) => n.label === 'files');
   if (!files || main.length >= BOTTOM_BAR_MAX) return main;
@@ -123,6 +146,15 @@ export const NAV: NavItem[] = [
     permission: ['attendance.record', 'attendance.read'],
   },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
+  { href: '/my-leads', label: 'myLeads', icon: UserRoundSearch, permission: 'conversation.read' },
+  { href: '/follow-ups', label: 'followUps', icon: CalendarCheck, permission: 'task.read' },
+  { href: '/tasks', label: 'tasks', icon: SquareCheckBig, permission: 'task.read' },
+  {
+    href: '/my-whatsapp',
+    label: 'myWhatsapp',
+    icon: Smartphone,
+    permission: 'conversation.reply',
+  },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
   {
@@ -155,6 +187,82 @@ export const NAV: NavItem[] = [
   { href: '/features', label: 'flags', icon: Flag, permission: 'feature_flag.read' },
   { href: '/settings', label: 'settings', icon: Settings },
 ];
+
+/**
+ * The consultant's menu (ADR 0062): only the everyday work. Lead automation, assignment rules,
+ * users, roles, features and the other admin screens stay with Admins and managers; the API
+ * refuses them on its own as well.
+ */
+export const CONSULTANT_NAV: NavItem[] = [
+  { href: '/', label: 'dashboard', icon: House },
+  { href: '/my-leads', label: 'myLeads', icon: UserRoundSearch, permission: 'conversation.read' },
+  { href: '/clients', label: 'myCustomers', icon: Contact, permission: 'conversation.read' },
+  {
+    href: '/inbox',
+    label: 'myWhatsapp',
+    icon: MessageCircle,
+    permission: 'conversation.read',
+    also: ['/my-whatsapp'],
+  },
+  { href: '/follow-ups', label: 'followUps', icon: CalendarCheck, permission: 'task.read' },
+  { href: '/tasks', label: 'tasks', icon: SquareCheckBig, permission: 'task.read' },
+  {
+    href: '/appointments',
+    label: 'appointments',
+    icon: CalendarClock,
+    permission: 'conversation.read',
+  },
+  { href: '/attendance', label: 'attendance', icon: MapPinCheck, permission: 'attendance.record' },
+  { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
+  { href: '/social', label: 'social', icon: MessagesSquare, permission: 'social_inbox.read' },
+  {
+    href: '/social/manage',
+    label: 'socialManage',
+    icon: Megaphone,
+    permission: ['social_post.create', 'social_post.approve', 'social_account.manage'],
+  },
+  // The EA store screens for their own clients, where the business has that module (ADR 0036).
+  { href: '/store', label: 'store', icon: Bot, permission: 'product.read' },
+  { href: '/store/payments', label: 'payments', icon: Wallet, permission: 'payment.read' },
+  { href: '/store/licences', label: 'licences', icon: KeyRound, permission: 'license.read' },
+  {
+    href: '/store/accounts',
+    label: 'accounts',
+    icon: ServerCog,
+    permission: 'trading_account.read',
+  },
+  { href: '/settings', label: 'myProfile', icon: UserRound },
+];
+
+/** Admin screens a consultant never opens, even by address. */
+const ADMIN_PATHS = [
+  '/users',
+  '/roles',
+  '/audit',
+  '/features',
+  '/lead-automation',
+  '/leads',
+  '/templates',
+  '/settings/whatsapp',
+];
+
+/**
+ * A consultant: a front-line role (level 3 and below) that does not hand out chats. Admins,
+ * owners and managers keep the full menu.
+ */
+export function isConsultant(me: Pick<MeResponse, 'level' | 'permissions'>): boolean {
+  return me.level >= 3 && !me.permissions.includes('conversation.assign');
+}
+
+/** The menu this person sees. */
+export function navFor(me: Pick<MeResponse, 'level' | 'permissions'>): NavItem[] {
+  return (isConsultant(me) ? CONSULTANT_NAV : NAV).filter(
+    (n) =>
+      navAllowed(n, me.permissions) &&
+      // The Founder is never given chats, leads or numbers (ADR 0015).
+      !(me.level === 0 && (n.label === 'myWhatsapp' || n.label === 'myLeads')),
+  );
+}
 
 /** Counts for the social menu items, refreshed by live updates (topic `social`). */
 function useSocialBadges(permissions: readonly string[]): { threads: number; posts: number } {
@@ -189,7 +297,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
   const social = useSocialBadges(me.data?.permissions ?? []);
   /** Unread chats on Chats; unread social threads and posts waiting for approval on theirs. */
   const badge = (label: NavItem['label']): number =>
-    label === 'inbox'
+    label === 'inbox' || label === 'myWhatsapp'
       ? unreadChats
       : label === 'social'
         ? social.threads
@@ -246,13 +354,16 @@ export function StaffShell({ children }: { children: ReactNode }) {
       </main>
     );
 
-  const items = NAV.filter((n) => navAllowed(n, me.data.permissions));
+  const consultant = isConsultant(me.data);
+  const items = navFor(me.data);
   const matches = (href: string) =>
     href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
   // The most specific item wins, so "/store/payments" lights Payments, not Store.
   const current = items
-    .filter((n) => matches(n.href))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+    .flatMap((n) => [n.href, ...(n.also ?? [])].map((h) => ({ h, n })))
+    .filter((x) => matches(x.h))
+    .sort((a, b) => b.h.length - a.h.length)[0]?.n.href;
+  const blocked = consultant && ADMIN_PATHS.some((p) => matches(p));
   const active = (href: string) => href === current;
   const savedMode = (theme: 'light' | 'dark') => {
     void api('/auth/me/preferences', { method: 'PATCH', body: { theme } })
@@ -338,6 +449,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="ms-auto flex items-center gap-1 text-sm">
               <AttendanceIndicator enabled={me.data.permissions.includes('attendance.record')} />
+              <NoticeBell />
               <span className="hidden px-2 text-muted sm:inline">{me.data.displayName}</span>
               <ThemeToggle onChange={savedMode} />
             </div>
@@ -347,10 +459,16 @@ export function StaffShell({ children }: { children: ReactNode }) {
             className={cn(
               'w-full flex-1',
               // The inbox fills the screen edge to edge, like WhatsApp.
-              active('/inbox') ? 'min-h-0' : 'mx-auto max-w-6xl p-4 md:p-6',
+              pathname === '/inbox' || pathname.startsWith('/inbox/')
+                ? 'min-h-0'
+                : 'mx-auto max-w-6xl p-4 md:p-6',
             )}
           >
-            <CallCenter>{children}</CallCenter>
+            {blocked ? (
+              <p className="text-muted">{tc('notAllowed')}</p>
+            ) : (
+              <CallCenter>{children}</CallCenter>
+            )}
             <AppointmentAlarm />
           </main>
         </div>
@@ -420,7 +538,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
           aria-label={t('menu')}
           className="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-surface md:hidden"
         >
-          {bottomBar(items).map((n) => (
+          {bottomBar(items, consultant).map((n) => (
             <Link
               key={n.href}
               href={n.href}

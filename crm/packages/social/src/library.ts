@@ -1,7 +1,14 @@
 import { appendAudit, type Prisma } from '@flydesk/db';
 import {
   composeCaption,
+  CONTENT_POST_TYPES,
+  type ContentPostType,
+  formatSpec,
   MANUAL_DESTINATION_INFO,
+  mediaProblem,
+  POST_TYPE_LABEL,
+  type PostType,
+  resolvePostType,
   nextOccurrence,
   recurrenceSchema,
   SOCIAL_PLATFORM_INFO,
@@ -91,6 +98,20 @@ export function fileForPlatform<T extends FileRow>(
 }
 
 /**
+ * Every file of this kind a platform gets, in order (ADR 0062, multi-photo posts and carousels):
+ * the ones chosen for that platform when there are any, otherwise the ones for every platform.
+ */
+export function filesForPlatform<T extends FileRow>(
+  media: T[],
+  kind: 'image' | 'video',
+  platform: string,
+): T[] {
+  const ofKind = media.filter((m) => m.kind === kind);
+  const own = ofKind.filter((m) => m.platforms?.includes(platform));
+  return own.length ? own : ofKind.filter((m) => !m.platforms?.length);
+}
+
+/**
  * The photo cut to each size these platforms need, made once and kept on the file, so content
  * published again is not cut or uploaded again.
  */
@@ -99,12 +120,24 @@ export async function ensureCuts(
   file: FileRow,
   platforms: SocialPlatform[],
 ): Promise<Record<string, string>> {
+  return ensureCutSizes(
+    deps,
+    file,
+    platforms.map((p) => SOCIAL_PLATFORM_INFO[p].image),
+  );
+}
+
+/** The photo fitted to each of these sizes (ADR 0062), made once and kept on the file. */
+export async function ensureCutSizes(
+  deps: Pick<SocialDeps, 'prisma' | 'store'>,
+  file: FileRow,
+  wanted: { width: number; height: number }[],
+): Promise<Record<string, string>> {
   const cuts = { ...((file.cuts ?? {}) as Record<string, string>) };
   if (file.kind !== 'image') return cuts;
   const sizes = new Map<string, { width: number; height: number }>();
-  for (const p of platforms) {
-    const { width, height } = SOCIAL_PLATFORM_INFO[p].image;
-    sizes.set(`${String(width)}x${String(height)}`, { width, height });
+  for (const { width, height } of wanted) {
+    if (width > 0 && height > 0) sizes.set(`${String(width)}x${String(height)}`, { width, height });
   }
   const missing = [...sizes].filter(([k]) => !cuts[k]);
   if (!missing.length) return cuts;
@@ -232,6 +265,10 @@ export interface RunPlan {
     width: number | null;
     height: number | null;
     videoKey: string | null;
+    /** The format on this account (ADR 0062). */
+    postType: PostType;
+    /** Second and later photos (multi-photo posts and carousels), cut to the same size. */
+    extraImageKeys: string[];
   }[];
   manual: {
     destinationId: string | null;
@@ -315,6 +352,8 @@ export async function planRun(
     hashtags: string;
     linkUrl: string | null;
     whatsappUrl: string | null;
+    /** The publication format (ADR 0062); missing or `auto`: by the files, as before. */
+    postType?: string | null;
     media: FileRow[];
   },
   /** Previews: say where it goes without cutting photos. */
@@ -352,11 +391,19 @@ export async function planRun(
       : []
     ).map((p) => [p.id, Boolean(p.enabled && p.credentialsEnc)]),
   );
-  /** Photos to cut, with the platforms each is cut for. */
-  const photoFor = new Map<string, { file: FileRow; platforms: Set<SocialPlatform> }>();
+  const contentType = (CONTENT_POST_TYPES as readonly string[]).includes(content.postType ?? 'auto')
+    ? ((content.postType ?? 'auto') as ContentPostType)
+    : 'auto';
+  /** Photos to cut: each file with the sizes it is cut to, and the targets that wait for them. */
+  const cutsWanted: {
+    target: RunPlan['targets'][number];
+    files: FileRow[];
+    width: number;
+    height: number;
+  }[] = [];
   for (const a of accounts) {
     const video = fileForPlatform(content.media, 'video', a.platform);
-    const photo = fileForPlatform(content.media, 'image', a.platform);
+    const photos = filesForPlatform(content.media, 'image', a.platform);
     const info = SOCIAL_PLATFORM_INFO[a.platform];
     const caption = overrides.get(a.id) ?? base;
     const adapter = adapterFor(a.platform);
@@ -378,18 +425,46 @@ export async function planRun(
       );
       continue;
     }
+    const type = resolvePostType(contentType, a.platform, {
+      photos: photos.length,
+      videos: video ? 1 : 0,
+    });
+    const spec = formatSpec(a.platform, type);
+    if (!spec && contentType === 'auto' && type === 'text') {
+      // Automatic post with no files, on a platform without text posts (Instagram).
+      manual(`${info.label} needs a photo or a video; this content has neither.`);
+      continue;
+    }
+    if (!spec) {
+      manual(
+        `${info.label} does not offer ${POST_TYPE_LABEL[type]}; choose another format for it.`,
+      );
+      continue;
+    }
+    if (spec.support === 'assisted') {
+      manual(spec.note ?? `${info.label} ${POST_TYPE_LABEL[type]}: posted by hand.`);
+      continue;
+    }
     if (!info.publish || !adapter?.publish) {
       manual(`${info.label} does not allow publishing through its API for this account yet.`);
       continue;
     }
-    if (video && !adapter.publishesVideo) {
+    const problem = mediaProblem(
+      type,
+      { photos: photos.length, videos: video ? 1 : 0 },
+      spec.maxPhotos,
+    );
+    if (problem) {
+      manual(`${info.label} ${POST_TYPE_LABEL[type]}: ${problem}`);
+      continue;
+    }
+    const usesVideo =
+      Boolean(video) &&
+      (type === 'video' || type === 'reel' || type === 'short' || type === 'story');
+    if (usesVideo && !adapter.publishesVideo) {
       manual(
         `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook and Instagram).`,
       );
-      continue;
-    }
-    if (a.platform === 'instagram' && !video && !photo) {
-      manual('Instagram needs a photo or a video; this content has neither.');
       continue;
     }
     if (caption.length > info.captionMax) {
@@ -398,33 +473,41 @@ export async function planRun(
       );
       continue;
     }
-    plan.targets.push({
+    const target: RunPlan['targets'][number] = {
       accountId: a.id,
       platform: a.platform,
       caption,
       imageKey: null,
       width: null,
       height: null,
-      videoKey: video && adapter.publishesVideo ? video.storageKey : null,
-    });
-    if (!video && photo) {
-      const entry = photoFor.get(photo.id) ?? { file: photo, platforms: new Set() };
-      entry.platforms.add(a.platform);
-      photoFor.set(photo.id, entry);
+      videoKey: usesVideo && video ? video.storageKey : null,
+      postType: type,
+      extraImageKeys: [],
+    };
+    plan.targets.push(target);
+    if (!usesVideo && type !== 'text' && photos.length) {
+      const many = type === 'multi_photo' || type === 'carousel';
+      const max = Math.min(spec.maxPhotos ?? 10, 10);
+      cutsWanted.push({
+        target,
+        files: many ? photos.slice(0, max) : photos.slice(0, 1),
+        width: spec.width || info.image.width,
+        height: spec.height || info.image.height,
+      });
     }
   }
   if (!opts.skipCuts) {
-    for (const { file, platforms } of photoFor.values()) {
-      const cuts = await ensureCuts(deps, file, [...platforms]);
-      for (const t of plan.targets) {
-        if (t.videoKey || !platforms.has(t.platform)) continue;
-        if (fileForPlatform(content.media, 'image', t.platform)?.id !== file.id) continue;
-        const { width, height } = SOCIAL_PLATFORM_INFO[t.platform].image;
-        const key = cuts[`${String(width)}x${String(height)}`] ?? null;
-        t.imageKey = key;
-        t.width = key ? width : null;
-        t.height = key ? height : null;
+    for (const want of cutsWanted) {
+      const keys: string[] = [];
+      for (const file of want.files) {
+        const cuts = await ensureCutSizes(deps, file, [{ width: want.width, height: want.height }]);
+        const key = cuts[`${String(want.width)}x${String(want.height)}`];
+        if (key) keys.push(key);
       }
+      want.target.imageKey = keys[0] ?? null;
+      want.target.width = keys[0] ? want.width : null;
+      want.target.height = keys[0] ? want.height : null;
+      want.target.extraImageKeys = keys.slice(1);
     }
   }
   const destinations = where.destinationIds.length
@@ -551,6 +634,8 @@ export async function recordRun(
           width: t.width,
           height: t.height,
           videoKey: t.videoKey,
+          postType: t.postType,
+          extraImageKeys: t.extraImageKeys,
           status: t.skip ? 'skipped' : 'pending',
           error: t.skip,
         })),

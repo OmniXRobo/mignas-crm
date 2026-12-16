@@ -69,12 +69,19 @@ export const x: SocialAdapter = {
     return postTweet(ctx, { text, reply: { in_reply_to_tweet_id: to } });
   },
 
-  /** POST /2/media/upload (multipart, tweet_image), then POST /2/tweets. */
+  /** POST /2/media/upload for each photo (up to four), then POST /2/tweets with their ids. */
   async publish(ctx, input) {
+    const photos =
+      input.postType === 'text'
+        ? []
+        : [
+            ...(input.image ? [input.image] : []),
+            ...(input.postType === 'multi_photo' ? (input.extraImages ?? []) : []),
+          ].slice(0, 4);
     let mediaIds: string[] | undefined;
-    if (input.image) {
+    for (const photo of photos) {
       const form = new FormData();
-      form.set('media', new Blob([input.image.bytes], { type: 'image/jpeg' }), 'post.jpg');
+      form.set('media', new Blob([photo.bytes], { type: 'image/jpeg' }), 'post.jpg');
       form.set('media_category', 'tweet_image');
       const up = await call<{ data?: { id?: string } }>(ctx.fetch, 'X', `${API}/media/upload`, {
         headers: auth(ctx),
@@ -83,7 +90,7 @@ export const x: SocialAdapter = {
       });
       const id = up.data.data?.id;
       if (!id) throw new SocialApiError('X did not accept the image.');
-      mediaIds = [id];
+      mediaIds = [...(mediaIds ?? []), id];
     }
     const { externalId } = await postTweet(ctx, {
       text: input.caption,

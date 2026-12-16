@@ -4,7 +4,8 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMe } from '@/lib/me';
 import { ChatDashboard } from '../inbox/dashboard';
-import { NAV, type NavItem, navAllowed } from '../staff-shell';
+import { type NavItem, navFor } from '../staff-shell';
+import { WorkSummary } from '../workspace/summary';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 
@@ -31,13 +32,19 @@ const CARD_TEXT = {
   settings: 'settingsCard',
   socialManage: 'socialManageCard',
   leadAutomation: 'leadAutomationCard',
-} as const satisfies Record<Exclude<NavItem['label'], 'home'>, string>;
+  myLeads: 'myLeadsCard',
+  myCustomers: 'clientsCard',
+  myWhatsapp: 'myWhatsappCard',
+  followUps: 'followUpsCard',
+  tasks: 'tasksCard',
+  myProfile: 'settingsCard',
+} as const satisfies Record<Exclude<NavItem['label'], 'home' | 'dashboard'>, string>;
 
 export function HomePage() {
   const t = useTranslations('home');
   const tn = useTranslations('nav');
   const me = useMe();
-  const cards = NAV.filter((n) => n.label !== 'home' && navAllowed(n, me.permissions));
+  const cards = navFor(me).filter((n) => n.label !== 'home' && n.label !== 'dashboard');
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -51,6 +58,7 @@ export function HomePage() {
           ))}
         </div>
       </div>
+      {me.can('task.read') ? <WorkSummary /> : null}
       {me.can('conversation.read') ? (
         <ChatDashboard />
       ) : (
@@ -72,7 +80,7 @@ export function HomePage() {
                 <div>
                   <p className="font-medium">{tn(n.label)}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {n.label !== 'home' && t(CARD_TEXT[n.label])}
+                    {n.label !== 'home' && n.label !== 'dashboard' && t(CARD_TEXT[n.label])}
                   </p>
                 </div>
               </Card>

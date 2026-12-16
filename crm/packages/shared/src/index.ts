@@ -16,3 +16,6 @@ export * from './contracts/recurrence.js';
 export * from './contracts/social-library.js';
 export * from './contracts/social-groups.js';
 export * from './contracts/lead-routing.js';
+export * from './contracts/social-formats.js';
+export * from './contracts/workspace.js';
+export * from './contracts/patch.js';

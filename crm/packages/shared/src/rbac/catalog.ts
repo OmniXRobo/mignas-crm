@@ -17,7 +17,7 @@ export const RESOURCES = {
   data_export: ['create'],
 
   // Business
-  conversation: ['read', 'reply', 'assign', 'export'],
+  conversation: ['read', 'reply', 'assign', 'export', 'transfer'],
   note: ['read', 'create'],
   contact: ['read', 'update', 'merge', 'delete'],
   lead: ['read', 'update'],
@@ -45,6 +45,9 @@ export const RESOURCES = {
 
   // Lead assignment, campaign mapping and distribution (ADR 0052)
   lead_routing: ['read', 'manage', 'assign'],
+
+  // Follow-ups and tasks (ADR 0062)
+  task: ['read', 'manage'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;
