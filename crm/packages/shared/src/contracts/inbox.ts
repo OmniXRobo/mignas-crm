@@ -454,7 +454,7 @@ export interface ConversationDetail extends ConversationSummary {
     preferredLanguage: string | null;
     /** Client details by field id (ADR 0044). */
     fields: Record<string, string>;
-    /** The client's deal (ADR 0063). */
+    /** The client's deal (ADR 0064). */
     deal: DealView;
   };
   department: { key: string; name: string } | null;
@@ -601,7 +601,7 @@ export const updateChatContactSchema = z
       .record(z.uuid(), z.string().trim().max(200).nullable())
       .refine((v) => Object.keys(v).length <= 50, 'Too many fields')
       .optional(),
-    /** The client's deal (ADR 0063); only the parts sent change. */
+    /** The client's deal (ADR 0064); only the parts sent change. */
     deal: dealInputSchema.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
@@ -631,7 +631,7 @@ export const clientStatusInputSchema = z
     name: z.string().trim().min(1).max(40),
     color: z.enum(LABEL_COLORS),
     /**
-     * The brokerage stage (ADR 0063). Older clients send only `closed`: then a closed status is
+     * The brokerage stage (ADR 0064). Older clients send only `closed`: then a closed status is
      * won and an open one open.
      */
     stage: z.enum(PIPELINE_STAGES).optional(),
@@ -715,7 +715,7 @@ export interface ClientCard {
     stage: PipelineStage;
   } | null;
   statusChangedAt: string | null;
-  /** The client's deal (ADR 0063); null when nothing about it is set. */
+  /** The client's deal (ADR 0064); null when nothing about it is set. */
   deal: DealView | null;
   consultant: { id: string; name: string } | null;
   /** Held by the hidden Founder, shown as "Management" (ADR 0015). */
@@ -780,7 +780,7 @@ export interface DashboardView {
     /** Clients whose status changed this week. */
     statusChangesThisWeek: number;
   };
-  /** The brokerage pipeline over the clients the viewer can see (ADR 0063). */
+  /** The brokerage pipeline over the clients the viewer can see (ADR 0064). */
   pipeline: {
     /** Clients now in each stage (no status counts as open). */
     stages: Record<PipelineStage, number>;

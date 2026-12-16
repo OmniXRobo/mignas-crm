@@ -131,6 +131,8 @@ const ADMIN_GRANTS: Grant[] = [
   g('user.offboard', 'all'),
   g('role.read', 'all'),
   g('template.submit', 'all'),
+  // Add, change and remove products in the WhatsApp catalogue (ADR 0063).
+  g('catalog.manage', 'all'),
   g('license.issue', 'all'),
   g('payment.verify', 'all'),
   g('trading_account.manage', 'all'),

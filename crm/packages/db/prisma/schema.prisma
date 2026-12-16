@@ -552,7 +552,7 @@ model Contact {
   statusChangedAt   DateTime?   @map("status_changed_at") @db.Timestamptz(3)
   /// The business's own client details, by client field id (ADR 0044), e.g. { "<id>": "Factory" }.
   fields            Json        @default("{}")
-  /// The deal (ADR 0063): which side of it the client is on (buyer, seller or both), its value
+  /// The deal (ADR 0064): which side of it the client is on (buyer, seller or both), its value
   /// and the business's commission, in minor units of `dealCurrency`.
   dealSide          String?     @map("deal_side")
   dealValueMinor    BigInt?     @map("deal_value_minor")
@@ -1010,7 +1010,7 @@ model ClientStatus {
   /// The client's journey ended here (won, lost, not interested): not counted as in progress.
   /// Kept in step with `stage`: true for won and lost.
   closed         Boolean   @default(false)
-  /// Where this status sits in a brokerage deal (ADR 0063): open (still working the lead),
+  /// Where this status sits in a brokerage deal (ADR 0064): open (still working the lead),
   /// signed (agreement signed, deal in progress), won (deal closed) or lost.
   stage          String    @default("open")
   createdBy      String?   @map("created_by") @db.Uuid
@@ -1025,7 +1025,7 @@ model ClientStatus {
   @@map("client_statuses")
 }
 
-/// Every change of a client's status, for the consultant report (ADR 0063). Append-only.
+/// Every change of a client's status, for the consultant report (ADR 0064). Append-only.
 model ClientStatusChange {
   id             String   @id @default(uuid(7)) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid

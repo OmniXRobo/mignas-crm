@@ -133,7 +133,7 @@ test('invite a colleague who then sets a password and an authenticator', async (
   await enroll(colleague);
   await expect(colleague.getByRole('heading', { name: /welcome, amina/i })).toBeVisible();
   // An executive gets the consultant menu (ADR 0062): Dashboard, their leads, customers and
-  // WhatsApp chats, their own performance report (ADR 0063), follow-ups and tasks, the everyday modules, the social inbox (only the social
+  // WhatsApp chats, their own performance report (ADR 0064), follow-ups and tasks, the everyday modules, the social inbox (only the social
   // chats assigned to them, ADR 0047), the EA store screens for their own clients, and My Profile.
   const nav = colleague.getByRole('navigation').first();
   await expect(nav.getByRole('link')).toHaveText([

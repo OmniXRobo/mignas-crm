@@ -91,6 +91,33 @@ export const sendLocationSchema = z.object({
 });
 export type SendLocationRequest = z.infer<typeof sendLocationSchema>;
 
+/**
+ * Contact cards, as WhatsApp's "Contact" attachment (Cloud API `contacts` message). A phone with
+ * a WhatsApp account shows Message and Save buttons to the customer.
+ */
+export const sendContactsSchema = z.object({
+  clientId: z.uuid(),
+  contacts: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'Write the contact’s name.').max(200),
+        phones: z
+          .array(
+            z
+              .string()
+              .trim()
+              .regex(/^\+?[\d\s().-]{6,24}$/, 'Write a phone number, e.g. +971 50 123 4567.'),
+          )
+          .min(1, 'Add a phone number.')
+          .max(5),
+      }),
+    )
+    .min(1)
+    .max(10),
+  replyToMessageId: z.uuid().optional(),
+});
+export type SendContactsRequest = z.infer<typeof sendContactsSchema>;
+
 export const forwardSchema = z.object({
   /** Up to five chats, as in WhatsApp. */
   conversationIds: z.array(z.uuid()).min(1).max(5),

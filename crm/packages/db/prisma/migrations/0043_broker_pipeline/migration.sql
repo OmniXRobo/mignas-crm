@@ -1,4 +1,4 @@
--- ADR 0063: brokerage pipeline stages, the client's deal and a history of status changes for the
+-- ADR 0064: brokerage pipeline stages, the client's deal and a history of status changes for the
 -- consultant report. Only adds columns and a table: no client, status or chat is removed.
 
 -- Each status gets a stage. Existing lists are read by name and the old "closed" tick: a closed

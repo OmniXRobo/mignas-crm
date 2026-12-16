@@ -1,4 +1,4 @@
-# ADR 0063: Brokerage pipeline, the client's deal and the consultant report
+# ADR 0064: Brokerage pipeline, the client's deal and the consultant report
 
 Date: 2026-12-16 · Status: accepted
 
@@ -16,7 +16,7 @@ signed this month or what they sold.
 
 1. **Stages.** Every client status belongs to one stage: `open` (still working the lead),
    `signed` (agreement signed, deal in progress), `won` (deal closed, counts as a sale) or `lost`.
-   `client_statuses.stage` (migration 0042) replaces the closed tick in the status form; `closed`
+   `client_statuses.stage` (migration 0043) replaces the closed tick in the status form; `closed`
    stays in step (won and lost) so every existing filter keeps working. The migration reads
    existing lists by name: a closed status named like lost/not interested/cancelled is lost, any
    other closed one won, an open one named like signed/contract/mandate/agreement/due diligence is

@@ -34,7 +34,7 @@ const SWATCH = LABEL_SWATCH;
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 /**
- * The dashboard (ADR 0038, ADR 0063): the brokerage pipeline and this month's sales, chats that
+ * The dashboard (ADR 0038, ADR 0064): the brokerage pipeline and this month's sales, chats that
  * need an answer, clients by status and the team, over what the viewer may see.
  */
 export function ChatDashboard() {

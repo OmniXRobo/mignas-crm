@@ -6,8 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
-- Consultant report and My performance (ADR 0063, migration 0042): per consultant the leads received and answered, median first reply, clients per stage and per status, clients signed, deals closed and lost, sales, commission, signed deals not closed and lead-to-deal conversion, for this month, last month, this quarter, this year, the last 30 days or chosen days; leaderboard, team table, lead statuses by consultant and the deals closed. Consultants see only their own numbers.
-- Brokerage pipeline (ADR 0063): each client status has a stage (Working, Signed, Deal closed, Lost); "Add brokerage statuses" adds New enquiry to Deal closed for buyers and sellers; each client has a deal (buyer or seller, value, commission) kept from the chat or the board.
+- Consultant report and My performance (ADR 0064, migration 0043): per consultant the leads received and answered, median first reply, clients per stage and per status, clients signed, deals closed and lost, sales, commission, signed deals not closed and lead-to-deal conversion, for this month, last month, this quarter, this year, the last 30 days or chosen days; leaderboard, team table, lead statuses by consultant and the deals closed. Consultants see only their own numbers.
+- Brokerage pipeline (ADR 0064): each client status has a stage (Working, Signed, Deal closed, Lost); "Add brokerage statuses" adds New enquiry to Deal closed for buyers and sellers; each client has a deal (buyer or seller, value, commission) kept from the chat or the board.
 - A new dashboard: sales this month, deals closed, clients signed and clients per stage on the brand colour, icon tiles, a ring of clients by status, the team and the customers waiting longest.
 - Client board cards with the client's initials in their status colour, phone, stage, buyer or seller, deal value and time in status, and totals per stage above the board.
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The brokerage pipeline (ADR 0063). The business sits between a buyer and a seller: every client
+ * The brokerage pipeline (ADR 0064). The business sits between a buyer and a seller: every client
  * status belongs to one stage, so reports can count signed clients and closed deals whatever the
  * statuses are called.
  */

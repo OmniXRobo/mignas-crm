@@ -15,7 +15,7 @@ const iso = (y: number, m: number, d: number) =>
   new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 
 /**
- * The instants a report period covers in the viewer's time zone (ADR 0063). Periods that are
+ * The instants a report period covers in the viewer's time zone (ADR 0064). Periods that are
  * still running end tomorrow at midnight, so today counts in full.
  */
 export function reportRange(

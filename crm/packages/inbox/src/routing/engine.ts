@@ -567,7 +567,7 @@ export async function applyDecision(
         ...(act?.statusId ? { statusId: act.statusId, statusChangedAt: now } : {}),
       },
     });
-    // The status history behind the consultant report (ADR 0063).
+    // The status history behind the consultant report (ADR 0064).
     if (act?.statusId && contact && contact.statusId !== act.statusId) {
       const st = await tx.clientStatus.findUnique({
         where: { id: act.statusId },

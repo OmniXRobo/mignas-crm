@@ -42,6 +42,11 @@ export const envSchema = z.object({
     .default('202605'),
   /** Public address Meta calls for webhooks; defaults to the staff origin, which routes /api. */
   WEBHOOK_BASE_URL: z.url().optional(),
+  /**
+   * Public address of this API (…/api/v1) that Meta fetches catalogue product photos from
+   * (ADR 0063); defaults to the staff origin + /api/v1. Same value as the worker's.
+   */
+  PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).optional(),
   /** Chat files (MinIO). Without them, sending files shows "not configured". */
   S3_ENDPOINT: z.url().optional(),
   S3_REGION: z.string().default('us-east-1'),

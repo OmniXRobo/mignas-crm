@@ -10,7 +10,7 @@ import {
   stageClosed,
 } from './pipeline.js';
 
-describe('client status stages (ADR 0063)', () => {
+describe('client status stages (ADR 0064)', () => {
   it('a stage sets closed: won and lost end the journey', () => {
     expect(
       clientStatusInputSchema.parse({ name: 'Deal closed', color: 'green', stage: 'won' }),

@@ -58,6 +58,7 @@ import {
   MAX_MEDIA_BYTES,
   quickReplyInputSchema,
   type QuickReplyView,
+  sendContactsSchema,
   sendLocationSchema,
   sendMediaFieldsSchema,
   type MessagePage,
@@ -183,7 +184,7 @@ export class InboxController {
     return this.statuses.create(actor, body);
   }
 
-  /** Adds the brokerage statuses the list is missing (ADR 0063). */
+  /** Adds the brokerage statuses the list is missing (ADR 0064). */
   @Can('conversation.assign')
   @Post('client-statuses/brokerage')
   addBrokerageStatuses(@Staff() actor: StaffActor): Promise<{ added: number }> {
@@ -326,7 +327,7 @@ export class InboxController {
     return this.dashboard.view(actor, q.tz);
   }
 
-  /** Leads, statuses, signed clients and sales per consultant (ADR 0063). */
+  /** Leads, statuses, signed clients and sales per consultant (ADR 0064). */
   @Can('conversation.read')
   @Get('consultant-report')
   consultantReport(
@@ -555,6 +556,17 @@ export class InboxController {
     @ZodBody(sendLocationSchema) body: z.output<typeof sendLocationSchema>,
   ): Promise<MessageView> {
     return this.inbox.sendLocation(actor, id, body);
+  }
+
+  @Can('conversation.reply')
+  @Post('conversations/:id/contacts')
+  @ApiZodBody(sendContactsSchema)
+  sendContacts(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @ZodBody(sendContactsSchema) body: z.output<typeof sendContactsSchema>,
+  ): Promise<MessageView> {
+    return this.inbox.sendContacts(actor, id, body);
   }
 
   @Can('conversation.reply')

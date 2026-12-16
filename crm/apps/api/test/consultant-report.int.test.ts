@@ -12,7 +12,7 @@ import { createApp } from '../src/bootstrap.js';
 import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
 
 /**
- * The brokerage pipeline and the consultant report (ADR 0063): status stages, the client's deal,
+ * The brokerage pipeline and the consultant report (ADR 0064): status stages, the client's deal,
  * the status history, and leads, signed clients and sales per consultant.
  */
 const PASSWORD = 'a long enough password 1';

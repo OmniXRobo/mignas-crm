@@ -107,7 +107,7 @@ export function fromMinor(minor: number | null, currency: string): string {
 const CURRENCIES = ['AED', 'USD', 'EUR', 'GBP', 'SAR', 'INR', 'PKR'];
 
 /**
- * The client's deal (ADR 0063): buyer or seller, deal value and commission. Anyone who can reply
+ * The client's deal (ADR 0064): buyer or seller, deal value and commission. Anyone who can reply
  * in the client's chat keeps it; every change is in the audit log.
  */
 export function DealEditor({

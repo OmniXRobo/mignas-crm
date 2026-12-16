@@ -56,7 +56,7 @@ function loadProfile(ref: string | undefined): BusinessProfile {
     if (!name || name.length > 40) throw new Error(`Profile status ${i + 1} needs a name (≤ 40)`);
     if (!(STATUS_COLORS as readonly string[]).includes(color))
       throw new Error(`Profile status ${name}: colour must be one of ${STATUS_COLORS.join(', ')}`);
-    // The brokerage stage (ADR 0063); profiles without one keep the old closed tick (won).
+    // The brokerage stage (ADR 0064); profiles without one keep the old closed tick (won).
     const stage = typeof st.stage === 'string' ? st.stage : st.closed === true ? 'won' : 'open';
     if (!['open', 'signed', 'won', 'lost'].includes(stage))
       throw new Error(`Profile status ${name}: stage must be open, signed, won or lost`);

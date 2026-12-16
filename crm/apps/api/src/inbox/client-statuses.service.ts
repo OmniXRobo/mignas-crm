@@ -167,7 +167,7 @@ export class ClientStatusesService {
   }
 
   /**
-   * Adds the brokerage statuses (ADR 0063) that the list does not have yet, by name, after the
+   * Adds the brokerage statuses (ADR 0064) that the list does not have yet, by name, after the
    * existing ones. Nothing is renamed or removed.
    */
   async addBrokerage(actor: StaffActor): Promise<{ added: number }> {

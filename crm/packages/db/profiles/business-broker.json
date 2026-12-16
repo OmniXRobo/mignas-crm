@@ -1,5 +1,5 @@
 {
-  "$comment": "Business profile for a broker of businesses and factories (ADR 0043). Applied by the seed only to things it creates: flags, and client statuses and client details when the organisation has none yet. Statuses carry a brokerage stage (open, signed, won, lost; ADR 0063) and match BROKERAGE_STATUSES in @flydesk/shared.",
+  "$comment": "Business profile for a broker of businesses and factories (ADR 0043). Applied by the seed only to things it creates: flags, and client statuses and client details when the organisation has none yet. Statuses carry a brokerage stage (open, signed, won, lost; ADR 0064) and match BROKERAGE_STATUSES in @flydesk/shared.",
   "flags": {
     "module.ea_store": false,
     "auth.authenticator": false
