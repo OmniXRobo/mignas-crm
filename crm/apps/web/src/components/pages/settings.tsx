@@ -32,6 +32,7 @@ import {
   MeetingLinksCard,
   MyWhatsAppCard,
 } from '../appointments/settings';
+import { MailServerCard, MyMailboxCard } from '../email/settings';
 import { AlertsCard } from '../inbox/alerts';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
@@ -43,11 +44,17 @@ export function SettingsPage() {
     <Page title={t('title')}>
       {me.can('integration.manage') ? <WhatsAppCard /> : null}
       {me.can('social_account.manage') ? <SocialCard /> : null}
+      {me.can('email.manage') ? <MailServerCard /> : null}
       <PreferencesCard />
       {me.can('conversation.read') ? <AlertsCard /> : null}
       {me.can('conversation.reply') ? <AppointmentSettingsCard /> : null}
       {me.can('conversation.reply') ? <MeetingLinksCard /> : null}
       <MyWhatsAppCard />
+      {me.can('email.use') ? (
+        <div id="email" className="scroll-mt-20">
+          <MyMailboxCard />
+        </div>
+      ) : null}
       <PasswordCard />
       {me.authenticatorRequired ? <DevicesCard /> : null}
       <SessionsCard />

@@ -11,6 +11,7 @@ import {
   Flag,
   FolderOpen,
   LayoutGrid,
+  Mail,
   LayoutTemplate,
   House,
   KeyRound,
@@ -63,6 +64,7 @@ export interface NavItem {
     | 'myLeads'
     | 'myCustomers'
     | 'myWhatsapp'
+    | 'email'
     | 'followUps'
     | 'tasks'
     | 'myProfile'
@@ -147,6 +149,7 @@ export const NAV: NavItem[] = [
   },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/my-leads', label: 'myLeads', icon: UserRoundSearch, permission: 'conversation.read' },
+  { href: '/email', label: 'email', icon: Mail, permission: 'email.use' },
   { href: '/follow-ups', label: 'followUps', icon: CalendarCheck, permission: 'task.read' },
   { href: '/tasks', label: 'tasks', icon: SquareCheckBig, permission: 'task.read' },
   {
@@ -204,6 +207,7 @@ export const CONSULTANT_NAV: NavItem[] = [
     permission: 'conversation.read',
     also: ['/my-whatsapp'],
   },
+  { href: '/email', label: 'email', icon: Mail, permission: 'email.use' },
   { href: '/follow-ups', label: 'followUps', icon: CalendarCheck, permission: 'task.read' },
   { href: '/tasks', label: 'tasks', icon: SquareCheckBig, permission: 'task.read' },
   {
@@ -283,6 +287,18 @@ function useSocialBadges(permissions: readonly string[]): { threads: number; pos
   return { threads: threads.data?.threads ?? 0, posts: posts.data?.posts ?? 0 };
 }
 
+/** Unread mail in the person's own inbox (ADR 0063); nothing until a mailbox is connected. */
+function useMailBadge(enabled: boolean): number {
+  const q = useQuery({
+    queryKey: ['email', 'unread'],
+    queryFn: () => api<{ unread: number | null }>('/email/unread'),
+    enabled,
+    refetchInterval: 120_000,
+    retry: false,
+  });
+  return q.data?.unread ?? 0;
+}
+
 export function StaffShell({ children }: { children: ReactNode }) {
   const t = useTranslations('nav');
   const tc = useTranslations('common');
@@ -295,15 +311,18 @@ export function StaffShell({ children }: { children: ReactNode }) {
   useLiveUpdates(Boolean(me.data));
   const unreadChats = useChatAlerts(Boolean(me.data?.permissions.includes('conversation.read')));
   const social = useSocialBadges(me.data?.permissions ?? []);
+  const unreadMail = useMailBadge(Boolean(me.data?.permissions.includes('email.use')));
   /** Unread chats on Chats; unread social threads and posts waiting for approval on theirs. */
   const badge = (label: NavItem['label']): number =>
     label === 'inbox' || label === 'myWhatsapp'
       ? unreadChats
-      : label === 'social'
-        ? social.threads
-        : label === 'socialPosts'
-          ? social.posts
-          : 0;
+      : label === 'email'
+        ? unreadMail
+        : label === 'social'
+          ? social.threads
+          : label === 'socialPosts'
+            ? social.posts
+            : 0;
   const ta = useTranslations('alerts');
   const [drawer, setDrawer] = useState(false);
   useEffect(() => {

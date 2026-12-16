@@ -148,4 +148,13 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | My WhatsApp: connect, check, sync own number (`conversation.reply`) | O                       | O                    | O                 | O             | O                          | O     |
 | Consultants' WhatsApp numbers overview (`conversation.assign`)      | A                       | ✗                    | ✗                 | A             | A                          | ✗     |
 
+## Company email (ADR 0063)
+
+| Resource · action                                             | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Own mailbox: connect, read, send, signature (`email.use`)     | O                       | O                    | O                 | O             | O                          | O     |
+| Mail server, connected mailboxes, remove one (`email.manage`) | A                       | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+
+Nobody can open another person's mailbox: every mail route works on the caller's own mailbox.
+
 O = own only. A consultant's number is refused to anyone else (409); the hidden Founder is never offered as a colleague.

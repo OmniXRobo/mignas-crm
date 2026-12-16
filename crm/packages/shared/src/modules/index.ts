@@ -45,6 +45,13 @@ export const MODULES = {
     description:
       'Attendance: staff sign in and out of work with their location; optional live location of field staff',
   },
+  /** Each person's company mailbox (IMAP and SMTP, e.g. Hostinger Email) inside the CRM (ADR 0063). */
+  company_email: {
+    resources: ['email'] as const satisfies readonly Resource[],
+    defaultEnabled: true,
+    description:
+      'Company email: each person reads, sends and answers their company mailbox (e.g. Hostinger) with their signature',
+  },
 } as const;
 
 export type ModuleKey = keyof typeof MODULES;

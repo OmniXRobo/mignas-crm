@@ -39,6 +39,7 @@ model Organization {
   appointments        Appointment[]
   appointmentSettings AppointmentSettings?
   meetingProviders    MeetingProvider[]
+  mailServer          MailServer?
   libraryFolders      LibraryFolder[]
   libraryFiles        LibraryFile[]
   leadPages           LeadPage[]
@@ -184,6 +185,7 @@ model User {
   trackingConsent       TrackingConsent?
   leaveDays             LeaveDay[]         @relation("LeaveUser")
   attendanceNotices     AttendanceNotice[]
+  mailAccount           MailAccount?
 
   @@unique([organizationId, email])
   @@unique([organizationId, loginId])
@@ -2615,4 +2617,48 @@ model StaffNotice {
   @@index([userId, createdAt(sort: Desc)])
   @@index([pushedAt])
   @@map("staff_notices")
+}
+
+/// The business's company mail server (ADR 0063), e.g. Hostinger Email. One per organization.
+model MailServer {
+  organizationId String   @id @map("organization_id") @db.Uuid
+  imapHost       String   @map("imap_host")
+  imapPort       Int      @map("imap_port")
+  smtpHost       String   @map("smtp_host")
+  smtpPort       Int      @map("smtp_port")
+  /// tls (465) or starttls (587, upgrade required).
+  smtpSecurity   String   @map("smtp_security")
+  /// Only addresses at these domains may connect; empty: any.
+  domains        String[] @default([])
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@map("mail_servers")
+}
+
+/// One person's company mailbox (ADR 0063). The password is encrypted with FieldCrypto; the mail
+/// itself stays on the mail server and is read live over IMAP.
+model MailAccount {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  userId         String    @unique @map("user_id") @db.Uuid
+  address        String
+  displayName    String    @default("") @map("display_name")
+  passwordEnc    Bytes     @map("password_enc")
+  signature      String    @default("")
+  /// connected or error (the server refused the password or could not be reached).
+  status         String    @default("connected")
+  lastError      String?   @map("last_error")
+  lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version        Int       @default(1)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([organizationId])
+  @@map("mail_accounts")
 }
