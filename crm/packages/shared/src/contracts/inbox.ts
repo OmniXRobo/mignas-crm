@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  dealInputSchema,
+  type DealView,
+  type MoneyTotal,
+  PIPELINE_STAGES,
+  type PipelineStage,
+  stageClosed,
+} from './pipeline.js';
 
 /**
  * Normalised message content, the same for every channel. The web renders this; the raw provider
@@ -446,6 +454,8 @@ export interface ConversationDetail extends ConversationSummary {
     preferredLanguage: string | null;
     /** Client details by field id (ADR 0044). */
     fields: Record<string, string>;
+    /** The client's deal (ADR 0064). */
+    deal: DealView;
   };
   department: { key: string; name: string } | null;
   /** What the viewer may do here. */
@@ -591,6 +601,8 @@ export const updateChatContactSchema = z
       .record(z.uuid(), z.string().trim().max(200).nullable())
       .refine((v) => Object.keys(v).length <= 50, 'Too many fields')
       .optional(),
+    /** The client's deal (ADR 0064); only the parts sent change. */
+    deal: dealInputSchema.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 
@@ -614,12 +626,22 @@ export const setLabelsSchema = z.object({ labelIds: z.array(z.uuid()).max(20) })
 
 // ───────────── Client statuses (ADR 0037) ─────────────
 
-export const clientStatusInputSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-  color: z.enum(LABEL_COLORS),
-  /** The client's journey ends here (won, lost): not counted as in progress. */
-  closed: z.boolean().default(false),
-});
+export const clientStatusInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    color: z.enum(LABEL_COLORS),
+    /**
+     * The brokerage stage (ADR 0064). Older clients send only `closed`: then a closed status is
+     * won and an open one open.
+     */
+    stage: z.enum(PIPELINE_STAGES).optional(),
+    /** The client's journey ends here (won, lost): not counted as in progress. */
+    closed: z.boolean().default(false),
+  })
+  .transform((v) => {
+    const stage: PipelineStage = v.stage ?? (v.closed ? 'won' : 'open');
+    return { name: v.name, color: v.color, stage, closed: stageClosed(stage) };
+  });
 export type ClientStatusInput = z.input<typeof clientStatusInputSchema>;
 
 export interface ClientStatusView {
@@ -628,6 +650,7 @@ export interface ClientStatusView {
   color: LabelColor;
   position: number;
   closed: boolean;
+  stage: PipelineStage;
   /** Clients in this status whose chats the viewer can see. */
   clients: number;
 }
@@ -684,8 +707,16 @@ export interface ClientCard {
   contactId: string;
   name: string;
   phone: string | null;
-  status: { id: string; name: string; color: LabelColor; closed: boolean } | null;
+  status: {
+    id: string;
+    name: string;
+    color: LabelColor;
+    closed: boolean;
+    stage: PipelineStage;
+  } | null;
   statusChangedAt: string | null;
+  /** The client's deal (ADR 0064); null when nothing about it is set. */
+  deal: DealView | null;
   consultant: { id: string; name: string } | null;
   /** Held by the hidden Founder, shown as "Management" (ADR 0015). */
   heldByManagement: boolean;
@@ -748,6 +779,17 @@ export interface DashboardView {
     inProgress: number;
     /** Clients whose status changed this week. */
     statusChangesThisWeek: number;
+  };
+  /** The brokerage pipeline over the clients the viewer can see (ADR 0064). */
+  pipeline: {
+    /** Clients now in each stage (no status counts as open). */
+    stages: Record<PipelineStage, number>;
+    signedThisMonth: number;
+    wonThisMonth: number;
+    /** Deal value closed this month, per currency. */
+    salesThisMonth: MoneyTotal[];
+    /** Deal value of signed clients not closed yet, per currency. */
+    pipelineValue: MoneyTotal[];
   };
   /** Clients the viewer can see, per status in list order; `id` null is "No status". */
   byStatus: {

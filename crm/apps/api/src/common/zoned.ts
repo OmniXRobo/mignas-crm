@@ -48,3 +48,16 @@ export function dayAndWeekStart(tz: string, at = new Date()): { day: Date; week:
   };
   return { day: toInstant(midnightLocal), week: toInstant(midnightLocal - back * 86_400_000) };
 }
+
+/** The calendar day `at` falls on in `tz` (month from 0). */
+export function zonedDay(tz: string, at = new Date()): { y: number; m: number; d: number } {
+  const local = new Date(at.getTime() + offsetMinutes(tz, at) * 60_000);
+  return { y: local.getUTCFullYear(), m: local.getUTCMonth(), d: local.getUTCDate() };
+}
+
+/** Midnight at the start of a calendar day in `tz` (month from 0; overflow rolls over). */
+export function zonedMidnight(tz: string, y: number, m: number, d: number): Date {
+  const localMs = Date.UTC(y, m, d);
+  const guess = new Date(localMs - offsetMinutes(tz, new Date(localMs)) * 60_000);
+  return new Date(localMs - offsetMinutes(tz, guess) * 60_000);
+}

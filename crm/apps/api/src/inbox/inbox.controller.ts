@@ -48,6 +48,8 @@ import {
   conversationListQuerySchema,
   dashboardQuerySchema,
   type DashboardView,
+  type ConsultantReport,
+  consultantReportQuerySchema,
   conversationStatusUpdateSchema,
   type ChatFileView,
   type ConversationSummary,
@@ -78,6 +80,7 @@ import { InboxService } from './inbox.service.js';
 import { ClientFieldsService } from './client-fields.service.js';
 import { ClientStatusesService } from './client-statuses.service.js';
 import { DashboardService } from './dashboard.service.js';
+import { ConsultantReportService } from './consultant-report.service.js';
 import { LabelsService } from './labels.service.js';
 import { ChatExportService } from './export.service.js';
 import { ChatExportImportService } from './export-import.service.js';
@@ -105,6 +108,7 @@ export class InboxController {
     private readonly statuses: ClientStatusesService,
     private readonly fields: ClientFieldsService,
     private readonly dashboard: DashboardService,
+    private readonly report: ConsultantReportService,
     private readonly exporter: ChatExportService,
     private readonly importer: ChatExportImportService,
   ) {}
@@ -178,6 +182,13 @@ export class InboxController {
     @ZodBody(clientStatusInputSchema) body: z.output<typeof clientStatusInputSchema>,
   ): Promise<{ id: string }> {
     return this.statuses.create(actor, body);
+  }
+
+  /** Adds the brokerage statuses the list is missing (ADR 0064). */
+  @Can('conversation.assign')
+  @Post('client-statuses/brokerage')
+  addBrokerageStatuses(@Staff() actor: StaffActor): Promise<{ added: number }> {
+    return this.statuses.addBrokerage(actor);
   }
 
   @Can('conversation.assign')
@@ -314,6 +325,17 @@ export class InboxController {
     @Query(new ZodPipe(dashboardQuerySchema)) q: z.output<typeof dashboardQuerySchema>,
   ): Promise<DashboardView> {
     return this.dashboard.view(actor, q.tz);
+  }
+
+  /** Leads, statuses, signed clients and sales per consultant (ADR 0064). */
+  @Can('conversation.read')
+  @Get('consultant-report')
+  consultantReport(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(consultantReportQuerySchema))
+    q: z.output<typeof consultantReportQuerySchema>,
+  ): Promise<ConsultantReport> {
+    return this.report.view(actor, q);
   }
 
   @Can('conversation.read')

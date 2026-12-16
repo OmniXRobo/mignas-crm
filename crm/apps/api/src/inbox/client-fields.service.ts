@@ -5,8 +5,10 @@ import {
   type ClientCard,
   type ClientFieldView,
   type clientFieldInputSchema,
+  type DealSide,
   type LabelColor,
   scopeFilter,
+  toStage,
 } from '@flydesk/shared';
 import type { Prisma } from '@flydesk/db';
 import type { z } from 'zod';
@@ -224,8 +226,19 @@ export class ClientFieldsService {
               displayName: true,
               fields: true,
               statusChangedAt: true,
+              dealSide: true,
+              dealValueMinor: true,
+              dealCurrency: true,
+              commissionMinor: true,
               status: {
-                select: { id: true, name: true, color: true, closed: true, deletedAt: true },
+                select: {
+                  id: true,
+                  name: true,
+                  color: true,
+                  closed: true,
+                  stage: true,
+                  deletedAt: true,
+                },
               },
               identities: { where: { channel: 'whatsapp' }, select: { phoneE164: true }, take: 1 },
             },
@@ -233,10 +246,13 @@ export class ClientFieldsService {
         },
       }),
     ]);
-    const names = await this.inbox.names(
-      actor,
-      rows.map((r) => r.assigneeId),
-    );
+    const [names, base] = await Promise.all([
+      this.inbox.names(
+        actor,
+        rows.map((r) => r.assigneeId),
+      ),
+      this.inbox.baseCurrency(actor),
+    ]);
     const cards: ClientCard[] = rows.slice(0, BOARD_LIMIT).map((r) => {
       const st = r.contact.status && !r.contact.status.deletedAt ? r.contact.status : null;
       const name = r.assigneeId ? names.get(r.assigneeId) : undefined;
@@ -246,9 +262,28 @@ export class ClientFieldsService {
         name: r.contact.displayName,
         phone: r.contact.identities[0]?.phoneE164 ?? null,
         status: st
-          ? { id: st.id, name: st.name, color: st.color as LabelColor, closed: st.closed }
+          ? {
+              id: st.id,
+              name: st.name,
+              color: st.color as LabelColor,
+              closed: st.closed,
+              stage: toStage(st.stage),
+            }
           : null,
         statusChangedAt: r.contact.statusChangedAt?.toISOString() ?? null,
+        deal:
+          r.contact.dealSide !== null ||
+          r.contact.dealValueMinor !== null ||
+          r.contact.commissionMinor !== null
+            ? {
+                side: (r.contact.dealSide as DealSide | null) ?? null,
+                valueMinor:
+                  r.contact.dealValueMinor === null ? null : Number(r.contact.dealValueMinor),
+                currency: r.contact.dealCurrency ?? base,
+                commissionMinor:
+                  r.contact.commissionMinor === null ? null : Number(r.contact.commissionMinor),
+              }
+            : null,
         consultant: r.assigneeId && name !== undefined ? { id: r.assigneeId, name } : null,
         heldByManagement: r.assigneeId !== null && name === undefined,
         fields: fieldValues(r.contact.fields),

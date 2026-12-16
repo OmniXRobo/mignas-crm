@@ -1,14 +1,24 @@
 'use client';
 
-import type {
-  ClientBoard,
-  ClientCard,
-  ClientFieldView,
-  ClientStatusView,
-  ConversationDetail,
+import {
+  PIPELINE_STAGES,
+  type ClientBoard,
+  type ClientCard,
+  type ClientFieldView,
+  type ClientStatusView,
+  type ConversationDetail,
 } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
-import { MessageCircle, Phone, Search, UserRound } from 'lucide-react';
+import {
+  Clock,
+  MessageCircle,
+  Phone,
+  Search,
+  ShoppingBag,
+  Store,
+  Trophy,
+  UserRound,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,6 +26,8 @@ import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { ClientDetails } from '../inbox/client-fields';
 import { ChatClientStatus, StatusChip } from '../inbox/client-status';
+import { initials } from '../inbox/hooks';
+import { DealEditor, StageBadge, STAGE_ICON, STAGE_SWATCH, useMoney } from '../pipeline/pipeline';
 import { LABEL_SWATCH } from '../inbox/labels';
 import { Page } from '../staff-shell';
 import { Card } from '../ui/card';
@@ -42,6 +54,11 @@ export function BoardPage() {
   const [status, setStatus] = useState('');
   const [consultant, setConsultant] = useState('');
   const [open, setOpen] = useState<ClientCard | null>(null);
+  // The consultant report links here with ?consultant=<id>.
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('consultant');
+    if (c) setConsultant(c);
+  }, []);
   useEffect(() => {
     const h = setTimeout(() => {
       setSearch(typed.trim());
@@ -177,6 +194,7 @@ export function BoardPage() {
                 />
               ))}
           </div>
+          <StageSummary cards={byConsultant} />
           {board.data.truncated ? <p className="text-sm text-warning">{t('truncated')}</p> : null}
           {shown.length === 0 ? (
             <p className="text-muted">
@@ -195,7 +213,7 @@ export function BoardPage() {
                     {t('clients', { count: g.cards.length })}
                   </span>
                 </h2>
-                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {g.cards.map((c) => (
                     <li key={c.contactId}>
                       <ClientCardButton
@@ -269,26 +287,77 @@ function ClientCardButton({
 }) {
   const t = useTranslations('board');
   const ti = useTranslations('inbox');
+  const tp = useTranslations('pipeline');
   const dates = useDates();
+  const money = useMoney();
   const color = card.status ? LABEL_SWATCH[card.status.color] : LABEL_SWATCH.gray;
+  const holder =
+    card.consultant?.name ?? (card.heldByManagement ? ti('management') : ti('unassigned'));
+  const deal = card.deal;
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="flex h-full w-full flex-col gap-2 rounded-xl border border-line border-s-4 bg-surface p-4 text-start shadow-sm transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-primary"
-      style={{
-        borderInlineStartColor: color,
-        backgroundImage: `linear-gradient(${color}1F, ${color}1F)`,
-      }}
+      className="group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface text-start shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
-      <span className="flex items-start justify-between gap-2">
-        <span className="min-w-0 truncate font-semibold" dir="auto">
-          {card.name}
+      <span
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-16"
+        style={{ backgroundImage: `linear-gradient(135deg, ${color}40, ${color}0D)` }}
+      />
+      <span className="relative flex items-start gap-3 p-4 pb-2">
+        <span
+          aria-hidden
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm ring-2 ring-surface"
+          style={{ backgroundColor: color }}
+        >
+          {initials(card.name)}
         </span>
-        {card.status ? <StatusChip status={card.status} small /> : null}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-semibold" dir="auto">
+            {card.name}
+          </span>
+          {card.phone ? (
+            <span className="truncate text-xs text-muted" dir="ltr">
+              {card.phone}
+            </span>
+          ) : null}
+        </span>
+        {card.status?.stage === 'won' ? (
+          <Trophy className="size-5 shrink-0" style={{ color: STAGE_SWATCH.won }} aria-hidden />
+        ) : null}
       </span>
+      <span className="relative flex flex-wrap items-center gap-1.5 px-4">
+        {card.status ? (
+          <StatusChip status={card.status} small />
+        ) : (
+          <span className="text-xs text-muted">{ti('noStatus')}</span>
+        )}
+        {card.status &&
+        card.status.name.trim().toLowerCase() !== tp(`stage_${card.status.stage}`).toLowerCase() ? (
+          <StageBadge stage={card.status.stage} small />
+        ) : null}
+        {deal?.side ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-px text-[0.6875rem] font-medium">
+            {deal.side === 'seller' ? (
+              <Store className="size-3" aria-hidden />
+            ) : (
+              <ShoppingBag className="size-3" aria-hidden />
+            )}
+            {tp(`side_${deal.side}`)}
+          </span>
+        ) : null}
+      </span>
+      {deal?.valueMinor !== null && deal?.valueMinor !== undefined ? (
+        <span className="mx-4 mt-3 flex items-baseline justify-between gap-2 rounded-lg bg-surface2 px-3 py-2">
+          <span className="text-xs text-muted">{tp('dealValue')}</span>
+          <span className="font-semibold tabular-nums">
+            {money.format(deal.valueMinor, deal.currency)}
+          </span>
+        </span>
+      ) : null}
       {fields.length ? (
-        <dl className="flex flex-col gap-1 text-sm">
+        <dl className="flex flex-col gap-1 px-4 pt-3 text-sm">
           {fields.map((f) => (
             <div key={f.id} className="flex gap-1.5">
               <dt className="shrink-0 text-muted" dir="auto">
@@ -301,20 +370,71 @@ function ClientCardButton({
           ))}
         </dl>
       ) : null}
-      <span className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs text-muted">
-        <span className="flex min-w-0 items-center gap-1">
-          <UserRound className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">
-            {card.consultant?.name ?? (card.heldByManagement ? ti('management') : ti('unassigned'))}
+      <span className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 mt-3 text-xs text-muted">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-surface2 text-[0.625rem] font-semibold text-text"
+          >
+            {card.consultant ? initials(card.consultant.name) : <UserRound className="size-3" />}
           </span>
+          <span className="truncate">{holder}</span>
         </span>
-        {card.statusChangedAt ? (
-          <span className="shrink-0">
-            {t('since', { when: dates.relative(card.statusChangedAt) })}
-          </span>
-        ) : null}
+        <span className="flex shrink-0 items-center gap-1">
+          <Clock className="size-3" aria-hidden />
+          {card.statusChangedAt
+            ? t('since', { when: dates.relative(card.statusChangedAt) })
+            : card.lastMessageAt
+              ? dates.relative(card.lastMessageAt)
+              : '—'}
+        </span>
       </span>
     </button>
+  );
+}
+
+/** Clients per stage over the cards shown, with their deal values. */
+function StageSummary({ cards }: { cards: ClientCard[] }) {
+  const tp = useTranslations('pipeline');
+  const money = useMoney();
+  const by = PIPELINE_STAGES.map((stage) => {
+    const list = cards.filter((c) => (c.status?.stage ?? 'open') === stage);
+    const sums = new Map<string, number>();
+    for (const c of list)
+      if (c.deal?.valueMinor)
+        sums.set(c.deal.currency, (sums.get(c.deal.currency) ?? 0) + c.deal.valueMinor);
+    return {
+      stage,
+      count: list.length,
+      value: [...sums.entries()].map(([currency, minor]) => ({ currency, minor })),
+    };
+  });
+  return (
+    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {by.map((b) => {
+        const Icon = STAGE_ICON[b.stage];
+        return (
+          <li
+            key={b.stage}
+            className="relative overflow-hidden rounded-2xl border border-line bg-surface p-4 shadow-sm"
+          >
+            <span
+              aria-hidden
+              className="absolute -end-6 -top-6 size-20 rounded-full opacity-15"
+              style={{ backgroundColor: STAGE_SWATCH[b.stage] }}
+            />
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <Icon className="size-4" style={{ color: STAGE_SWATCH[b.stage] }} aria-hidden />
+              {tp(`stage_${b.stage}`)}
+            </span>
+            <span className="mt-1 block text-2xl font-semibold tabular-nums">{b.count}</span>
+            <span className="block truncate text-xs text-muted">
+              {b.value.length ? money.totals(b.value, true) : tp('noDealValue')}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -378,6 +498,7 @@ function CardDetails({
               canEdit={d.can.reply}
             />
           </div>
+          <DealEditor conversationId={d.id} deal={d.contact.deal} canEdit={d.can.reply} />
           {fields.length || d.can.reply ? (
             <ClientDetails
               conversationId={d.id}

@@ -1,6 +1,12 @@
 'use client';
 
-import { type ClientStatusView, LABEL_COLORS, type LabelColor } from '@flydesk/shared';
+import {
+  type ClientStatusView,
+  LABEL_COLORS,
+  type LabelColor,
+  PIPELINE_STAGES,
+  type PipelineStage,
+} from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Check, CircleDot, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -14,6 +20,7 @@ import { Dialog } from '../ui/dialog';
 import { Field, Input } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
+import { StageBadge, STAGE_ICON, STAGE_SWATCH } from '../pipeline/pipeline';
 import { useRefreshInbox } from './hooks';
 import { LABEL_SWATCH, LabelDot } from './labels';
 
@@ -150,7 +157,19 @@ export function ManageStatusesDialog({ onClose }: { onClose: () => void }) {
   const list = useClientStatuses();
   const refresh = useRefreshInbox();
   const toast = useToast();
+  const tp = useTranslations('pipeline');
   const [editing, setEditing] = useState<ClientStatusView | 'new' | null>(null);
+  const preset = useMutation({
+    mutationFn: () =>
+      api<{ added: number }>('/inbox/client-statuses/brokerage', { method: 'POST' }),
+    onSuccess: (r) => {
+      toast(tp('brokerageAdded', { count: r.added }));
+      void refresh();
+    },
+    onError: (e) => {
+      toast(e.message, 'danger');
+    },
+  });
   const remove = useMutation({
     mutationFn: (id: string) => api(`/inbox/client-statuses/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
@@ -209,10 +228,8 @@ export function ManageStatusesDialog({ onClose }: { onClose: () => void }) {
                   <LabelDot color={s.color} />
                   <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
                     {s.name}
-                    {s.closed ? (
-                      <span className="ms-2 text-xs text-muted">{t('statusClosedTag')}</span>
-                    ) : null}
                   </span>
+                  <StageBadge stage={s.stage} small />
                   <span className="shrink-0 text-xs text-muted">
                     {t('statusClients', { count: s.clients })}
                   </span>
@@ -263,15 +280,27 @@ export function ManageStatusesDialog({ onClose }: { onClose: () => void }) {
               ))}
             </ol>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setEditing('new');
-            }}
-          >
-            <Plus className="size-4" aria-hidden />
-            {t('addStatus')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setEditing('new');
+              }}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t('addStatus')}
+            </Button>
+            <Button
+              variant="ghost"
+              busy={preset.isPending}
+              onClick={() => {
+                preset.mutate();
+              }}
+            >
+              {tp('addBrokerage')}
+            </Button>
+          </div>
+          <p className="text-xs text-muted">{tp('addBrokerageHelp')}</p>
         </div>
       )}
     </Dialog>
@@ -284,15 +313,16 @@ function StatusForm({ initial, onDone }: { initial: ClientStatusView | null; onD
   const refresh = useRefreshInbox();
   const [name, setName] = useState(initial?.name ?? '');
   const [color, setColor] = useState<LabelColor>(initial?.color ?? 'blue');
-  const [closed, setClosed] = useState(initial?.closed ?? false);
+  const tp = useTranslations('pipeline');
+  const [stage, setStage] = useState<PipelineStage>(initial?.stage ?? 'open');
   const save = useMutation({
     mutationFn: () =>
       initial
         ? api(`/inbox/client-statuses/${initial.id}`, {
             method: 'PUT',
-            body: { name, color, closed },
+            body: { name, color, stage },
           })
-        : api('/inbox/client-statuses', { body: { name, color, closed } }),
+        : api('/inbox/client-statuses', { body: { name, color, stage } }),
     onSuccess: () => {
       void refresh();
       onDone();
@@ -345,20 +375,39 @@ function StatusForm({ initial, onDone }: { initial: ClientStatusView | null; onD
           ))}
         </div>
       </fieldset>
-      <label className="flex cursor-pointer items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          checked={closed}
-          onChange={(e) => {
-            setClosed(e.target.checked);
-          }}
-          className="mt-0.5 size-4 accent-[var(--fd-primary)]"
-        />
-        <span>
-          <span className="font-medium">{t('statusClosed')}</span>
-          <span className="block text-muted">{t('statusClosedHint')}</span>
-        </span>
-      </label>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">{tp('stage')}</legend>
+        <p className="-mt-1 mb-1 text-sm text-muted">{tp('stageHelp')}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {PIPELINE_STAGES.map((s) => {
+            const Icon = STAGE_ICON[s];
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={stage === s}
+                onClick={() => {
+                  setStage(s);
+                }}
+                className={cn(
+                  'flex items-start gap-2 rounded-lg border p-2.5 text-start text-sm',
+                  stage === s ? 'border-text bg-surface2' : 'border-line hover:bg-surface2',
+                )}
+              >
+                <Icon
+                  className="mt-0.5 size-4 shrink-0"
+                  style={{ color: STAGE_SWATCH[s] }}
+                  aria-hidden
+                />
+                <span>
+                  <span className="block font-medium">{tp(`stage_${s}`)}</span>
+                  <span className="block text-xs text-muted">{tp(`stageHint_${s}`)}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
       {Object.keys(errors).length ? null : <ProblemNote error={save.error} />}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onDone}>

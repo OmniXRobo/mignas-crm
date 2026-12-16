@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { DashboardView, LabelColor } from '@flydesk/shared';
+import { type DashboardView, type LabelColor, toStage } from '@flydesk/shared';
 import type { Prisma } from '@flydesk/db';
 import type { StaffActor } from '../auth/principal.js';
-import { dayAndWeekStart, validTimeZone } from '../common/zoned.js';
+import { dayAndWeekStart, validTimeZone, zonedDay, zonedMidnight } from '../common/zoned.js';
+import { ConsultantReportService, MoneyBag } from './consultant-report.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InboxService } from './inbox.service.js';
 
@@ -18,6 +19,7 @@ export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly inbox: InboxService,
+    private readonly report: ConsultantReportService,
   ) {}
 
   async view(actor: StaffActor, tz: string): Promise<DashboardView> {
@@ -29,7 +31,11 @@ export class DashboardService {
     const waitingWhere: Prisma.ConversationWhereInput = {
       AND: [open, { lastMessageDir: 'inbound' }],
     };
-    const { day, week } = dayAndWeekStart(validTimeZone(tz) ? tz : 'Asia/Dubai');
+    const zone = validTimeZone(tz) ? tz : 'Asia/Dubai';
+    const { day, week } = dayAndWeekStart(zone);
+    const today = zonedDay(zone);
+    const month = zonedMidnight(zone, today.y, today.m, 1);
+    const monthEnd = zonedMidnight(zone, today.y, today.m + 1, 1);
     const hourAgo = new Date(Date.now() - HOUR_MS);
     // Clients the viewer can see: at least one visible chat.
     const clients: Prisma.ContactWhereInput = {
@@ -54,6 +60,9 @@ export class DashboardService {
       perPersonUnread,
       perPersonWaiting,
       longest,
+      credits,
+      signedValue,
+      base,
     ] = await Promise.all([
       db.conversation.count({ where: open }),
       db.conversation.count({ where: { AND: [open, { assigneeId: null }] } }),
@@ -94,7 +103,30 @@ export class DashboardService {
           contact: { select: { displayName: true, status: true } },
         },
       }),
+      this.report.credits(
+        { organizationId: actor.organizationId, contact: { conversations: { some: visible } } },
+        month,
+        monthEnd,
+      ),
+      db.contact.groupBy({
+        by: ['dealCurrency'],
+        where: { ...clients, status: { stage: 'signed', deletedAt: null } },
+        _sum: { dealValueMinor: true },
+      }),
+      this.inbox.baseCurrency(actor),
     ]);
+    const won = credits.filter((c) => c.stage === 'won');
+    const { contacts: wonContacts } = await this.report.sales(actor.organizationId, won);
+    const sales = new MoneyBag();
+    let wonThisMonth = 0;
+    for (const w of won) {
+      const d = wonContacts.get(w.contactId);
+      if (!d?.stillWon) continue;
+      wonThisMonth += 1;
+      sales.add(d.dealCurrency ?? base, d.dealValueMinor);
+    }
+    const pipelineValue = new MoneyBag();
+    for (const g of signedValue) pipelineValue.add(g.dealCurrency ?? base, g._sum.dealValueMinor);
 
     const names = await this.inbox.names(actor, [
       ...perPerson.map((p) => p.assigneeId),
@@ -106,6 +138,8 @@ export class DashboardService {
     const noStatus = statusCounts
       .filter((c) => c.statusId === null || !liveIds.has(c.statusId))
       .reduce((n, c) => n + c._count._all, 0);
+    const stages = { open: noStatus, signed: 0, won: 0, lost: 0 };
+    for (const st of statuses) stages[toStage(st.stage)] += byId.get(st.id) ?? 0;
     const unreadBy = new Map(perPersonUnread.map((p) => [p.assigneeId, p._count._all]));
     const waitingBy = new Map(perPersonWaiting.map((p) => [p.assigneeId, p]));
     const who = (id: string | null) => (id === null ? null : (names.get(id) ?? null));
@@ -121,6 +155,13 @@ export class DashboardService {
         newThisWeek,
         inProgress,
         statusChangesThisWeek,
+      },
+      pipeline: {
+        stages,
+        signedThisMonth: credits.filter((c) => c.stage === 'signed').length,
+        wonThisMonth,
+        salesThisMonth: sales.list(),
+        pipelineValue: pipelineValue.list(),
       },
       byStatus: [
         ...statuses.map((s) => ({

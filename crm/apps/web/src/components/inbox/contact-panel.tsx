@@ -27,6 +27,7 @@ import { LeadRow } from '../pages/leads';
 import { ChatAppointments } from '../appointments/appointments';
 import { ClientDetails } from './client-fields';
 import { ChatClientStatus } from './client-status';
+import { DealEditor } from '../pipeline/pipeline';
 import { ChatLabels } from './labels';
 
 /** Contact details and internal notes, beside the chat (over it on small screens). */
@@ -137,6 +138,9 @@ export function ContactPanel({ c, onClose }: { c: ConversationDetail; onClose: (
             canEdit={c.can.reply}
             headingId="cdetails-h"
           />
+        </div>
+        <div className="border-b border-line p-4">
+          <DealEditor conversationId={c.id} deal={c.contact.deal} canEdit={c.can.reply} />
         </div>
         <ChatLabels conversationId={c.id} labels={c.labels} canEdit={c.can.reply} />
         <LeadAnswers id={c.id} />
