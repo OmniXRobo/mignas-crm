@@ -333,7 +333,10 @@ function ClientCardButton({
         ) : (
           <span className="text-xs text-muted">{ti('noStatus')}</span>
         )}
-        {card.status ? <StageBadge stage={card.status.stage} small /> : null}
+        {card.status &&
+        card.status.name.trim().toLowerCase() !== tp(`stage_${card.status.stage}`).toLowerCase() ? (
+          <StageBadge stage={card.status.stage} small />
+        ) : null}
         {deal?.side ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-px text-[0.6875rem] font-medium">
             {deal.side === 'seller' ? (

@@ -419,15 +419,20 @@ export class ConsultantReportService {
         color: s.color as LabelColor,
         stage: toStage(s.stage),
       })),
-      consultants: users.map((u) => {
+      // Everyone with something to show; a consultant always sees their own row.
+      consultants: users.flatMap((u) => {
         const a = acc.get(u.id);
-        if (!a) throw new Error('unreachable');
-        return {
-          id: u.id,
-          name: u.displayName,
-          department: u.department?.name ?? null,
-          ...rowOf(a),
-        };
+        if (!a) return [];
+        const any =
+          a.leads > 0 ||
+          a.signed > 0 ||
+          a.won > 0 ||
+          a.lost > 0 ||
+          PIPELINE_STAGES.some((s) => a.clients[s] > 0);
+        if (!any && !ownOnly) return [];
+        return [
+          { id: u.id, name: u.displayName, department: u.department?.name ?? null, ...rowOf(a) },
+        ];
       }),
       totals: rowOf(total),
       recentDeals: recent

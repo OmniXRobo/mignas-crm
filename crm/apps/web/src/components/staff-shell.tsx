@@ -30,6 +30,7 @@ import {
   UserRound,
   UserRoundSearch,
   Users,
+  TrendingUp,
   Wallet,
   Workflow,
   X,
@@ -69,6 +70,8 @@ export interface NavItem {
     | 'inbox'
     | 'clients'
     | 'board'
+    | 'reports'
+    | 'myPerformance'
     | 'appointments'
     | 'attendance'
     | 'files'
@@ -133,6 +136,7 @@ export const NAV: NavItem[] = [
   { href: '/inbox', label: 'inbox', icon: MessageCircle, permission: 'conversation.read' },
   { href: '/clients', label: 'clients', icon: Contact, permission: 'conversation.read' },
   { href: '/board', label: 'board', icon: LayoutGrid, permission: 'conversation.read' },
+  { href: '/reports', label: 'reports', icon: TrendingUp, permission: 'conversation.read' },
   {
     href: '/appointments',
     label: 'appointments',
@@ -197,6 +201,12 @@ export const CONSULTANT_NAV: NavItem[] = [
   { href: '/', label: 'dashboard', icon: House },
   { href: '/my-leads', label: 'myLeads', icon: UserRoundSearch, permission: 'conversation.read' },
   { href: '/clients', label: 'myCustomers', icon: Contact, permission: 'conversation.read' },
+  {
+    href: '/reports',
+    label: 'myPerformance',
+    icon: TrendingUp,
+    permission: 'conversation.read',
+  },
   {
     href: '/inbox',
     label: 'myWhatsapp',
