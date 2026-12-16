@@ -99,11 +99,12 @@ export function PublishingHistoryTab() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-sm">
+                <table className="w-full min-w-[860px] text-sm">
                   <thead className="text-start text-xs text-muted">
                     <tr>
                       <th className="p-2 text-start font-medium">{t('history.col.post')}</th>
                       <th className="p-2 text-start font-medium">{t('history.col.platform')}</th>
+                      <th className="p-2 text-start font-medium">{t('history.col.type')}</th>
                       <th className="p-2 text-start font-medium">{t('history.col.where')}</th>
                       <th className="p-2 text-start font-medium">{t('history.col.scheduled')}</th>
                       <th className="p-2 text-start font-medium">{t('history.col.published')}</th>
@@ -175,6 +176,9 @@ function ResultLine({ row: r }: { row: SocialResultRow }) {
       <td className="p-2">
         {(PLATFORM_LABEL as Record<string, string | undefined>)[r.platform] ??
           (t.has(`history.kind.${r.platform}`) ? t(`history.kind.${r.platform}`) : r.platform)}
+      </td>
+      <td className="p-2 whitespace-nowrap">
+        {r.postType && t.has(`format.type.${r.postType}`) ? t(`format.type.${r.postType}`) : '—'}
       </td>
       <td className="max-w-[200px] p-2" dir="auto">
         {r.destinationUrl ? (

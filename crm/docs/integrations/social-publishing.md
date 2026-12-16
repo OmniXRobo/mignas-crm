@@ -102,6 +102,31 @@ Checked 2026-12-15:
   reference). Prepared for a
   person until the business has Standard access.
 
+## Post formats (ADR 0062)
+
+Checked against the official documentation on 2026-12-16. The list in code is
+`PLATFORM_FORMATS` in `packages/shared/src/contracts/social-formats.ts`.
+
+| Platform                             | Automatic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Prepared for a person                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Facebook                             | Text (`/feed`), photo (`/photos`), several photos (each `POST /{page-id}/photos` with `published=false`, then `/feed` with `attached_media[{media_fbid}]`), video (`/videos`), Reel (`POST /{page-id}/video_reels` `upload_phase=start` → `upload_url`; binary `POST` to it with `Authorization: OAuth`, `offset`, `file_size`; `upload_phase=finish`, `video_state=PUBLISHED`, `description`), Story (photo: unpublished photo then `POST /{page-id}/photo_stories {photo_id}`; video: `/video_stories` start, upload, finish) | —                                         |
+| Instagram                            | Photo (`image_url`), carousel (2–10 containers with `is_carousel_item=true`, then `media_type=CAROUSEL` with `children`), Reel (`media_type=REELS`, `video_url`), Story (`media_type=STORIES` with `image_url` or `video_url`); then `media_publish` with `creation_id`                                                                                                                                                                                                                                                         | —                                         |
+| LinkedIn                             | Text, photo, several photos (`POST /rest/posts` with `content.multiImage.images[{id}]`, 2–20 images from the Images API)                                                                                                                                                                                                                                                                                                                                                                                                        | Video, document (PDF/PowerPoint carousel) |
+| X                                    | Text, photo, up to 4 photos (`media.media_ids`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Video (chunked upload not built)          |
+| YouTube, TikTok, Pinterest, Snapchat | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | All formats (app approval or no API)      |
+
+Limits: Facebook Reels 3–90 s, 9:16 (1080×1920), Stories up to 60 s, 30 API-published Reels per
+Page per 24 hours; Instagram 100 API-published posts per 24 hours (carousels count once).
+Permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`;
+`instagram_content_publish`.
+
+Sources: [Facebook Reels Publishing API](https://developers.facebook.com/docs/video-api/guides/reels-publishing),
+[Page Stories API](https://developers.facebook.com/docs/page-stories-api),
+[Pages API: posts](https://developers.facebook.com/docs/pages-api/posts),
+[Instagram Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/),
+[LinkedIn MultiImage API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/multiimage-post-api),
+[X Create Post](https://docs.x.com/x-api/posts/create-post).
+
 ## Not done (needs a later approval or work)
 
 - Engagement statistics (likes, comments, reach) are not read; the dashboard says so.

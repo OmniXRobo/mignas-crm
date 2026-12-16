@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
+import { MyWhatsAppBar } from './my-whatsapp-bar';
 import { cn } from '../ui/cn';
 import { Select } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
@@ -108,6 +109,7 @@ export function ChatList({
 
   return (
     <section aria-label={t('chats')} className="flex h-full min-h-0 flex-col bg-surface">
+      <MyWhatsAppBar />
       <div className="flex flex-col gap-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-semibold">{t('title')}</h1>

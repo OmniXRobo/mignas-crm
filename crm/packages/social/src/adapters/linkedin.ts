@@ -60,10 +60,20 @@ export const linkedin: SocialAdapter = {
     return { externalId: id };
   },
 
-  /** Images API initializeUpload → PUT the bytes → POST /posts. */
+  /**
+   * Images API initializeUpload → PUT the bytes → POST /posts: one photo (`content.media`), or
+   * two to 20 as a MultiImage post (`content.multiImage.images`), or text only.
+   */
   async publish(ctx, input) {
-    let imageUrn: string | null = null;
-    if (input.image) {
+    const photos =
+      input.postType === 'text'
+        ? []
+        : [
+            ...(input.image ? [input.image] : []),
+            ...(input.postType === 'multi_photo' ? (input.extraImages ?? []) : []),
+          ].slice(0, 20);
+    const urns: string[] = [];
+    for (const photo of photos) {
       const init = await call<{ value?: { uploadUrl?: string; image?: string } }>(
         ctx.fetch,
         'LinkedIn',
@@ -71,16 +81,17 @@ export const linkedin: SocialAdapter = {
         { headers: headers(ctx), json: { initializeUploadRequest: { owner: orgUrn(ctx) } } },
       );
       const uploadUrl = init.data.value?.uploadUrl;
-      imageUrn = init.data.value?.image ?? null;
-      if (!uploadUrl || !imageUrn)
-        throw new SocialApiError('LinkedIn did not give an upload address.');
+      const urn = init.data.value?.image ?? null;
+      if (!uploadUrl || !urn) throw new SocialApiError('LinkedIn did not give an upload address.');
       await call(ctx.fetch, 'LinkedIn', uploadUrl, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'image/jpeg' },
-        body: new Blob([input.image.bytes], { type: 'image/jpeg' }),
+        body: new Blob([photo.bytes], { type: 'image/jpeg' }),
         timeoutMs: 120_000,
       });
+      urns.push(urn);
     }
+    const imageUrn = urns.length === 1 ? (urns[0] ?? null) : null;
     const r = await call<unknown>(ctx.fetch, 'LinkedIn', `${API}/posts`, {
       headers: headers(ctx),
       json: {
@@ -92,6 +103,9 @@ export const linkedin: SocialAdapter = {
           targetEntities: [],
           thirdPartyDistributionChannels: [],
         },
+        ...(urns.length > 1
+          ? { content: { multiImage: { images: urns.map((id) => ({ id })) } } }
+          : {}),
         ...(imageUrn ? { content: { media: { id: imageUrn } } } : {}),
         lifecycleState: 'PUBLISHED',
         isReshareDisabledByAuthor: false,

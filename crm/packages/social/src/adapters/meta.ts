@@ -115,12 +115,70 @@ export const facebook: SocialAdapter = {
     return { externalId: r.data.id };
   },
 
-  /** POST /{page-id}/photos (image with message) or /{page-id}/feed (text only). */
+  /**
+   * Pages API and Video API, by format (ADR 0062): text (`/feed`), photo (`/photos`), several
+   * photos (each `/photos?published=false`, then `/feed` with `attached_media`), video
+   * (`/videos`), Reel (Reels Publishing API `/video_reels`) and Story (Page Stories API
+   * `/photo_stories`, `/video_stories`).
+   */
   publishesVideo: true,
 
   async publish(ctx, input: PublishInput): Promise<PublishResult> {
     const page = ctx.account.externalId;
-    if (input.video) {
+    const type = input.postType ?? (input.video ? 'video' : input.image ? 'photo' : 'text');
+    if (type === 'reel') {
+      if (!input.video) throw new SocialApiError('A Facebook Reel needs a video.');
+      const videoId = await uploadVideo(ctx, page, 'video_reels', input.video.bytes);
+      await call(ctx.fetch, 'Meta', graph(ctx, `${page}/video_reels`), {
+        headers: auth(ctx),
+        json: {
+          video_id: videoId,
+          upload_phase: 'finish',
+          video_state: 'PUBLISHED',
+          description: input.caption,
+        },
+        timeoutMs: 120_000,
+      });
+      return { externalId: videoId, url: `https://www.facebook.com/reel/${videoId}` };
+    }
+    if (type === 'story') {
+      let postId: string | undefined;
+      if (input.video) {
+        const videoId = await uploadVideo(ctx, page, 'video_stories', input.video.bytes);
+        const r = await call<{ post_id?: string }>(
+          ctx.fetch,
+          'Meta',
+          graph(ctx, `${page}/video_stories`),
+          { headers: auth(ctx), json: { video_id: videoId, upload_phase: 'finish' } },
+        );
+        postId = r.data.post_id ?? videoId;
+      } else if (input.image) {
+        const photoId = await unpublishedPhoto(ctx, page, input.image.bytes);
+        const r = await call<{ post_id?: string }>(
+          ctx.fetch,
+          'Meta',
+          graph(ctx, `${page}/photo_stories`),
+          { headers: auth(ctx), json: { photo_id: photoId } },
+        );
+        postId = r.data.post_id ?? photoId;
+      } else throw new SocialApiError('A Facebook Story needs a photo or a video.');
+      return { externalId: postId, url: `https://www.facebook.com/${page}` };
+    }
+    if (type === 'multi_photo' && input.image) {
+      const photos = [input.image, ...(input.extraImages ?? [])].slice(0, 10);
+      const ids: string[] = [];
+      for (const p of photos) ids.push(await unpublishedPhoto(ctx, page, p.bytes));
+      const r = await call<{ id?: string }>(ctx.fetch, 'Meta', graph(ctx, `${page}/feed`), {
+        headers: auth(ctx),
+        json: {
+          message: input.caption,
+          attached_media: ids.map((media_fbid) => ({ media_fbid })),
+        },
+      });
+      if (!r.data.id) throw new SocialApiError('Meta did not return the post id.');
+      return { externalId: r.data.id, url: `https://www.facebook.com/${r.data.id}` };
+    }
+    if (input.video && type !== 'text' && type !== 'photo') {
       // Pages API, Video API: POST /{page-id}/videos with the file (multipart `source`).
       const form = new FormData();
       form.set('description', input.caption);
@@ -137,7 +195,7 @@ export const facebook: SocialAdapter = {
       if (!r.data.id) throw new SocialApiError('Meta did not return the video id.');
       return { externalId: r.data.id, url: `https://www.facebook.com/${page}/videos/${r.data.id}` };
     }
-    if (input.image) {
+    if (input.image && type !== 'text') {
       const form = new FormData();
       form.set('message', input.caption);
       form.set('source', new Blob([input.image.bytes], { type: 'image/jpeg' }), 'post.jpg');
@@ -159,6 +217,57 @@ export const facebook: SocialAdapter = {
     return { externalId: r.data.id, url: `https://www.facebook.com/${r.data.id}` };
   },
 };
+
+/** POST /{page-id}/photos with published=false: a photo to attach to a post or a Story. */
+async function unpublishedPhoto(
+  ctx: AdapterContext,
+  page: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  const form = new FormData();
+  form.set('published', 'false');
+  form.set('source', new Blob([bytes], { type: 'image/jpeg' }), 'photo.jpg');
+  const r = await call<{ id?: string }>(ctx.fetch, 'Meta', graph(ctx, `${page}/photos`), {
+    headers: auth(ctx),
+    body: form,
+    timeoutMs: 120_000,
+  });
+  if (!r.data.id) throw new SocialApiError('Meta did not accept the photo.');
+  return r.data.id;
+}
+
+/**
+ * Reels and video Stories: `upload_phase=start` gives a video id and an upload address on
+ * rupload.facebook.com; the file goes there as binary with `offset` and `file_size`.
+ */
+async function uploadVideo(
+  ctx: AdapterContext,
+  page: string,
+  edge: 'video_reels' | 'video_stories',
+  bytes: Uint8Array,
+): Promise<string> {
+  const start = await call<{ video_id?: string; upload_url?: string }>(
+    ctx.fetch,
+    'Meta',
+    graph(ctx, `${page}/${edge}`),
+    { headers: auth(ctx), json: { upload_phase: 'start' } },
+  );
+  const videoId = start.data.video_id;
+  const uploadUrl = start.data.upload_url;
+  if (!videoId || !uploadUrl) throw new SocialApiError('Meta did not give an upload address.');
+  await call(ctx.fetch, 'Meta', uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `OAuth ${ctx.token}`,
+      offset: '0',
+      file_size: String(bytes.byteLength),
+      'Content-Type': 'application/octet-stream',
+    },
+    body: new Blob([bytes], { type: 'application/octet-stream' }),
+    timeoutMs: 600_000,
+  });
+  return videoId;
+}
 
 const CONTAINER_WAIT_MS = 3000;
 const CONTAINER_TRIES = 10;
@@ -214,18 +323,51 @@ export const instagram: SocialAdapter = {
         'Instagram needs the file at a public address: set PUBLIC_API_URL on the server.',
       );
     const ig = ctx.account.externalId;
-    // Content publishing: a video goes out as a Reel (media_type REELS, video_url).
-    const body = input.video
-      ? { media_type: 'REELS', video_url: media.publicUrl, caption: input.caption }
-      : { image_url: media.publicUrl, caption: input.caption };
-    const container = await call<{ id?: string }>(
-      ctx.fetch,
-      'Instagram',
-      graph(ctx, `${ig}/media`),
-      { headers: auth(ctx), json: body, timeoutMs: 120_000 },
-    );
-    const creationId = container.data.id;
-    if (!creationId) throw new SocialApiError('Instagram did not return a media container.');
+    const type = input.postType ?? (input.video ? 'reel' : 'photo');
+    const create = async (body: Record<string, unknown>) => {
+      const c = await call<{ id?: string }>(ctx.fetch, 'Instagram', graph(ctx, `${ig}/media`), {
+        headers: auth(ctx),
+        json: body,
+        timeoutMs: 120_000,
+      });
+      if (!c.data.id) throw new SocialApiError('Instagram did not return a media container.');
+      return c.data.id;
+    };
+    let creationId: string;
+    if (type === 'carousel') {
+      // Each photo is a carousel item; the carousel holds up to 10 (Content Publishing).
+      const photos = [input.image, ...(input.extraImages ?? [])].filter(
+        (p): p is NonNullable<typeof p> => Boolean(p),
+      );
+      if (photos.length < 2)
+        throw new SocialApiError('An Instagram carousel needs two photos or more.');
+      const children: string[] = [];
+      for (const p of photos.slice(0, 10)) {
+        if (!p.publicUrl)
+          throw new SocialApiError('Instagram needs every photo at a public address.');
+        children.push(await create({ image_url: p.publicUrl, is_carousel_item: true }));
+      }
+      creationId = await create({
+        media_type: 'CAROUSEL',
+        children: children.join(','),
+        caption: input.caption,
+      });
+    } else if (type === 'story') {
+      creationId = await create(
+        input.video
+          ? { media_type: 'STORIES', video_url: media.publicUrl }
+          : { media_type: 'STORIES', image_url: media.publicUrl },
+      );
+    } else if (input.video) {
+      // A video goes out as a Reel (media_type REELS, video_url).
+      creationId = await create({
+        media_type: 'REELS',
+        video_url: media.publicUrl,
+        caption: input.caption,
+      });
+    } else {
+      creationId = await create({ image_url: media.publicUrl, caption: input.caption });
+    }
     const tries = input.video ? VIDEO_CONTAINER_TRIES : CONTAINER_TRIES;
     const wait = input.video ? VIDEO_CONTAINER_WAIT_MS : CONTAINER_WAIT_MS;
     for (let i = 0; i < tries; i++) {

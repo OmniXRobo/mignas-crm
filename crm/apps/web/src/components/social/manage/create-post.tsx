@@ -1,6 +1,13 @@
 'use client';
 
 import {
+  CONTENT_POST_TYPES,
+  type ContentPostType,
+  formatSpec,
+  formatsFor,
+  mediaProblem,
+  type PostType,
+  resolvePostType,
   LIBRARY_IMAGE_MAX_BYTES,
   LIBRARY_VIDEO_MAX_BYTES,
   PUBLISH_PLATFORMS,
@@ -182,6 +189,7 @@ function PostFlow({
         {startedWithAi || !approved ? <AiRedo content={content} onMade={setContent} /> : null}
         <PostFields options={options} content={content} onSaved={setContent} embedded />
       </Card>
+      <FormatCard options={options} content={content} onChange={setContent} />
       <MediaCard options={options} content={content} onChange={setContent} />
       {approved ? (
         <PublishCard options={options} content={content} onDone={onDone} onAccounts={onAccounts} />
@@ -360,10 +368,19 @@ function AiStart({
   const [instruction, setInstruction] = useState('');
   const [withImage, setWithImage] = useState(true);
   const [brand, setBrand] = useState('');
+  const [postType, setPostType] = useState<ContentPostType>('auto');
+  const [size, setSize] = useState('');
+  const offered = formatsFor(postPlatforms(options));
   const make = useMutation({
     mutationFn: () =>
       api<SocialAiPostView>('/social/library/ai-post', {
-        body: { instruction, withImage, brand: brand.trim() || null },
+        body: {
+          instruction,
+          withImage,
+          brand: brand.trim() || null,
+          postType,
+          imageSize: size.toLowerCase().replace(/×/g, 'x').replace(/\s/g, '') || null,
+        },
       }),
     onSuccess: (r) => {
       if (r.imageNote) toast(r.imageNote, 'danger');
@@ -414,6 +431,47 @@ function AiStart({
           </label>
         ) : null}
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('format.title')} hint={t('format.aiHelp')}>
+          {(p) => (
+            <select
+              {...p}
+              className="h-10 rounded-lg border border-line bg-surface px-2 text-sm"
+              value={postType}
+              onChange={(e) => {
+                setPostType(e.target.value as ContentPostType);
+              }}
+            >
+              <option value="auto">{t('format.type.auto')}</option>
+              {offered.map((x) => (
+                <option key={x} value={x}>
+                  {t(`format.type.${x}`)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {withImage ? (
+          <Field
+            label={t('format.aiSize')}
+            hint={t('format.aiSizeHelp')}
+            error={fieldError(make.error, 'imageSize')}
+          >
+            {(p) => (
+              <Input
+                {...p}
+                value={size}
+                dir="ltr"
+                placeholder="1080x1920"
+                maxLength={11}
+                onChange={(e) => {
+                  setSize(e.target.value);
+                }}
+              />
+            )}
+          </Field>
+        ) : null}
+      </div>
       <p className="text-xs text-muted">{t('create.aiUsesBrand')}</p>
       <ProblemNote error={make.error} />
       <div className="flex justify-end">
@@ -452,6 +510,8 @@ function AiRedo({
           contentId: content.id,
           part,
           brand: content.brand,
+          postType: content.postType,
+          imageSize: content.aiImageSize,
         },
       }),
     onSuccess: (r) => {
@@ -505,6 +565,134 @@ function AiRedo({
 function postPlatforms(options: SocialLibraryOptions): SocialPlatform[] {
   const connected = [...new Set(options.accounts.map((a) => a.platform))];
   return connected.length ? connected : [...PUBLISH_PLATFORMS];
+}
+
+/** How many photos and videos the post has. */
+function mediaCount(content: SocialContentView): { photos: number; videos: number } {
+  return {
+    photos: content.media.filter((m) => m.kind === 'image').length,
+    videos: content.media.filter((m) => m.kind === 'video').length,
+  };
+}
+
+/** The format this post goes out in on one platform, or null when the platform lacks it. */
+function platformFormat(
+  content: SocialContentView,
+  p: SocialPlatform,
+): { type: PostType; width: number; height: number; support: 'auto' | 'assisted' } | null {
+  const type = resolvePostType(content.postType, p, mediaCount(content));
+  const spec = formatSpec(p, type);
+  if (!spec) return null;
+  const fallback = SOCIAL_PLATFORM_INFO[p].image;
+  return {
+    type,
+    support: spec.support,
+    // Text posts have no picture size; a photo added anyway uses the platform's usual size.
+    width: spec.width || fallback.width,
+    height: spec.height || fallback.height,
+  };
+}
+
+/**
+ * Post type (ADR 0062): Automatic, or one format. Only formats that at least one connected
+ * platform offers are shown, each with the platforms that publish it by themselves and those
+ * where it is prepared for a person to post.
+ */
+function FormatCard({
+  options,
+  content,
+  onChange,
+}: {
+  options: SocialLibraryOptions;
+  content: SocialContentView;
+  onChange: (c: SocialContentView) => void;
+}) {
+  const t = useTranslations('socialSimple');
+  const platforms = postPlatforms(options);
+  const offered = formatsFor(platforms);
+  const save = useMutation({
+    mutationFn: (postType: ContentPostType) =>
+      api<SocialContentView>(`/social/library/contents/${content.id}`, {
+        method: 'PATCH',
+        body: { version: content.version, postType },
+      }),
+    onSuccess: onChange,
+  });
+  const choices = (CONTENT_POST_TYPES as readonly ContentPostType[]).filter(
+    (x) => x === 'auto' || offered.includes(x),
+  );
+  const media = mediaCount(content);
+  const problems = platforms.flatMap((p) => {
+    const type = resolvePostType(content.postType, p, media);
+    const spec = formatSpec(p, type);
+    if (!spec) return [];
+    const problem = mediaProblem(type, media, spec.maxPhotos);
+    return problem ? [`${PLATFORM_LABEL[p]}: ${problem}`] : [];
+  });
+  return (
+    <Card className="flex flex-col gap-3">
+      <div>
+        <h2 className="font-semibold">{t('format.title')}</h2>
+        <p className="text-xs text-muted">{t('format.help')}</p>
+      </div>
+      <div
+        className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+        role="radiogroup"
+        aria-label={t('format.title')}
+      >
+        {choices.map((x) => {
+          const on = content.postType === x;
+          const where =
+            x === 'auto'
+              ? []
+              : platforms.flatMap((p) => {
+                  const spec = formatSpec(p, x);
+                  return spec ? [{ p, spec }] : [];
+                });
+          return (
+            <button
+              key={x}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={save.isPending}
+              onClick={() => {
+                if (!on) save.mutate(x);
+              }}
+              className={`flex flex-col items-start gap-1 rounded-lg border p-3 text-start text-sm ${on ? 'border-primary bg-surface2' : 'border-line hover:bg-surface2'}`}
+            >
+              <span className="font-medium">{t(`format.type.${x}`)}</span>
+              {x === 'auto' ? (
+                <span className="text-xs text-muted">{t('format.autoHelp')}</span>
+              ) : (
+                <span className="flex flex-wrap gap-1">
+                  {where.map(({ p, spec }) => (
+                    <span
+                      key={p}
+                      title={spec.note ?? undefined}
+                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] ${spec.support === 'auto' ? 'border-line' : 'border-dashed border-warning text-warning'}`}
+                    >
+                      <PlatformIcon platform={p} className="size-3.5" />
+                      {spec.support === 'auto'
+                        ? PLATFORM_LABEL[p]
+                        : t('format.byHand', { platform: PLATFORM_LABEL[p] })}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted">{t('format.byHandHelp')}</p>
+      {problems.map((p) => (
+        <p key={p} className="text-sm text-warning">
+          {p}
+        </p>
+      ))}
+      <ProblemNote error={save.error} />
+    </Card>
+  );
 }
 
 /**
@@ -612,6 +800,7 @@ function MediaCard({
           {perPlatform ? <p className="text-sm font-medium">{t('media.forAll')}</p> : null}
           <MediaList
             files={shared}
+            content={content}
             platforms={platforms}
             busy={remove.isPending}
             onRemove={(id) => {
@@ -635,7 +824,7 @@ function MediaCard({
         <ul className="flex flex-col divide-y divide-line">
           {platforms.map((p) => {
             const own = content.media.filter((m) => m.platforms.includes(p));
-            const size = SOCIAL_PLATFORM_INFO[p].image;
+            const size = platformFormat(content, p) ?? SOCIAL_PLATFORM_INFO[p].image;
             return (
               <li key={p} className="flex flex-col gap-2 py-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -656,6 +845,7 @@ function MediaCard({
                 </div>
                 <MediaList
                   files={own}
+                  content={content}
                   platforms={[p]}
                   busy={remove.isPending}
                   onRemove={(id) => {
@@ -682,15 +872,19 @@ function MediaCard({
       <details className="text-xs text-muted">
         <summary className="cursor-pointer">{t('media.sizes')}</summary>
         <ul className="mt-2 grid gap-1 sm:grid-cols-2">
-          {platforms.map((p) => (
-            <li key={p}>
-              {PLATFORM_LABEL[p]}:{' '}
-              {t('media.recommended', {
-                w: SOCIAL_PLATFORM_INFO[p].image.width,
-                h: SOCIAL_PLATFORM_INFO[p].image.height,
-              })}
-            </li>
-          ))}
+          {platforms.flatMap((p) =>
+            formatsFor([p]).map((x) => {
+              const spec = formatSpec(p, x);
+              if (!spec?.width) return null;
+              return (
+                <li key={`${p}-${x}`}>
+                  {PLATFORM_LABEL[p]} · {t(`format.type.${x}`)}:{' '}
+                  {t('media.recommended', { w: spec.width, h: spec.height })}
+                  {spec.maxSeconds ? ` · ${t('format.maxSeconds', { s: spec.maxSeconds })}` : ''}
+                </li>
+              );
+            }),
+          )}
         </ul>
         <p className="mt-2">{t('media.formats')}</p>
       </details>
@@ -734,11 +928,13 @@ function UploadButton({
 /** Each file, and each photo as it will look on every platform (cut to the recommended size). */
 function MediaList({
   files,
+  content,
   platforms,
   busy,
   onRemove,
 }: {
   files: SocialMediaFileView[];
+  content: SocialContentView;
   platforms: SocialPlatform[];
   busy: boolean;
   onRemove: (id: string) => void;
@@ -780,18 +976,20 @@ function MediaList({
           ) : (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {platforms.map((p) => {
-                const size = SOCIAL_PLATFORM_INFO[p].image;
+                const f = platformFormat(content, p);
+                if (!f) return null;
+                const size = f;
                 return (
                   <figure key={p} className="flex shrink-0 flex-col items-center gap-1">
                     <img
-                      src={`/api/v1/social/library/media/${m.id}/preview/${p}`}
+                      src={`/api/v1/social/library/media/${m.id}/preview/${p}?type=${f.type}`}
                       alt={t('media.previewAlt', { platform: PLATFORM_LABEL[p] })}
                       loading="lazy"
                       className="h-32 rounded border border-line object-contain"
                       style={{ aspectRatio: `${String(size.width)} / ${String(size.height)}` }}
                     />
                     <figcaption className="text-xs text-muted">
-                      {PLATFORM_LABEL[p]} {size.width}×{size.height}
+                      {PLATFORM_LABEL[p]} · {t(`format.type.${f.type}`)} {size.width}×{size.height}
                     </figcaption>
                   </figure>
                 );
@@ -827,9 +1025,19 @@ function PublishCard({
   const qc = useQueryClient();
   const zone = options.settings.timeZone;
   const groups = useAllGroups();
+  const fits = (a: SocialLibraryOptions['accounts'][number]) => platformFormat(content, a.platform);
   const [accountIds, setAccountIds] = useState<string[]>(() =>
-    options.accounts.filter((a) => a.publish).map((a) => a.id),
+    options.accounts.filter((a) => a.publish && fits(a)).map((a) => a.id),
   );
+  // A new post type drops the accounts that do not offer it.
+  useEffect(() => {
+    setAccountIds((ids) =>
+      ids.filter((id) => {
+        const a = options.accounts.find((x) => x.id === id);
+        return a ? Boolean(platformFormat(content, a.platform)) : false;
+      }),
+    );
+  }, [content, options.accounts]);
   const [destinationIds, setDestinationIds] = useState<string[]>([]);
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [groupMode, setGroupMode] = useState<'manual' | 'ai'>('manual');
@@ -938,18 +1146,29 @@ function PublishCard({
           </p>
         ) : (
           <ul className="grid gap-2 sm:grid-cols-2">
-            {options.accounts.map((a) => (
-              <li key={a.id} className="flex items-center gap-2">
-                <Check
-                  checked={accountIds.includes(a.id)}
-                  onChange={(on) => {
-                    toggle(accountIds, setAccountIds, a.id, on);
-                  }}
-                  label={`${a.name} · ${PLATFORM_LABEL[a.platform]}`}
-                />
-                {!a.publish ? <Badge tone="warning">{t('support.prepared')}</Badge> : null}
-              </li>
-            ))}
+            {options.accounts.map((a) => {
+              const f = fits(a);
+              return (
+                <li key={a.id} className="flex flex-wrap items-center gap-2">
+                  <Check
+                    checked={accountIds.includes(a.id)}
+                    disabled={!f}
+                    onChange={(on) => {
+                      toggle(accountIds, setAccountIds, a.id, on);
+                    }}
+                    label={`${a.name} · ${PLATFORM_LABEL[a.platform]}`}
+                  />
+                  {f ? (
+                    <Badge tone="neutral">{t(`format.type.${f.type}`)}</Badge>
+                  ) : (
+                    <Badge tone="neutral">{t('format.notOffered')}</Badge>
+                  )}
+                  {f && (!a.publish || f.support === 'assisted') ? (
+                    <Badge tone="warning">{t('support.prepared')}</Badge>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
         {options.destinations.filter((d) => d.enabled).length ? (

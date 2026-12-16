@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchShape } from './patch.js';
 
 /**
  * Intelligent lead assignment (ADR 0052): every new lead (WhatsApp chat, Meta lead form,
@@ -431,7 +432,7 @@ export const poolInputSchema = z.object({
   enabled: z.boolean().default(true),
 });
 
-export const poolPatchSchema = poolInputSchema.partial().extend({
+export const poolPatchSchema = z.object(patchShape(poolInputSchema.shape)).extend({
   version: z.number().int().positive(),
 });
 
@@ -509,9 +510,11 @@ export const escalationRuleInputSchema = z.object({
   workingHoursOnly: z.boolean().default(false),
 });
 
-export const escalationRulePatchSchema = escalationRuleInputSchema.partial().extend({
-  version: z.number().int().positive(),
-});
+export const escalationRulePatchSchema = z
+  .object(patchShape(escalationRuleInputSchema.shape))
+  .extend({
+    version: z.number().int().positive(),
+  });
 
 export interface EscalationRuleView extends z.output<typeof escalationRuleInputSchema> {
   id: string;

@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { appendAudit, type Prisma } from '@flydesk/db';
-import { nextPlanSlot, SOCIAL_PLATFORM_INFO, type SocialPlatform } from '@flydesk/shared';
+import {
+  nextPlanSlot,
+  type PostType,
+  SOCIAL_PLATFORM_INFO,
+  type SocialPlatform,
+} from '@flydesk/shared';
 import { adapterFor } from './adapters/index.js';
 import {
   AiQuotaError,
@@ -388,9 +393,27 @@ export async function sweepPublish(
           }
           image = { bytes, publicUrl };
         }
+        // Multi-photo posts and carousels (ADR 0062): the other photos, served under the same
+        // short-lived name with their number (Instagram fetches carousel items by address).
+        const extraImages: { bytes: Uint8Array; publicUrl: string | null }[] = [];
+        if (t.extraImageKeys.length && image) {
+          if (!deps.store) throw new SocialApiError('File storage (S3_*) is not configured.');
+          const base = image.publicUrl?.replace(/\.jpg$/, '') ?? null;
+          for (const [i, key] of t.extraImageKeys.entries())
+            extraImages.push({
+              bytes: await deps.store.bytes(key),
+              publicUrl: base ? `${base}-${String(i + 1)}.jpg` : null,
+            });
+        }
         const r = await adapter.publish(
           { deps, fetch: fetcher, account, parent, token },
-          { caption: t.caption, image, video },
+          {
+            caption: t.caption,
+            image,
+            video,
+            postType: (t.postType as PostType | null) ?? null,
+            extraImages,
+          },
         );
         await deps.prisma.socialPostTarget.update({
           where: { id: t.id },

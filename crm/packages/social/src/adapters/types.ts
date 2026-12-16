@@ -1,5 +1,5 @@
 import type { Fetch } from '../http.js';
-import type { SocialReplyNote } from '@flydesk/shared';
+import type { PostType, SocialReplyNote } from '@flydesk/shared';
 import type { AccountRow, InboundEvent, SocialDeps, ThreadRow } from '../types.js';
 
 export interface AdapterContext {
@@ -20,6 +20,12 @@ export interface PublishInput {
    * others the video becomes a manual publishing task.
    */
   video?: { bytes: Uint8Array; publicUrl: string | null; mimeType: string } | null;
+  /**
+   * The format (ADR 0062). Missing: decided by the files, as before (photo, video, else text).
+   */
+  postType?: PostType | null;
+  /** The second and later photos of a multi-photo post or carousel, in order. */
+  extraImages?: { bytes: Uint8Array; publicUrl: string | null }[];
 }
 
 export interface PublishResult {

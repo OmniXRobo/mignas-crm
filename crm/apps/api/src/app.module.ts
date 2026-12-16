@@ -25,6 +25,7 @@ import { SocialModule } from './social/social.module.js';
 import { StoreModule } from './store/store.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
+import { WorkspaceModule } from './workspace/workspace.module.js';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     PushModule,
     StoreModule,
     SocialModule,
+    WorkspaceModule,
   ],
   controllers: [HealthController],
   providers: [

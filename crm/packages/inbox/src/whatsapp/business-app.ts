@@ -293,6 +293,8 @@ async function fileMessage(
       ...(owner !== undefined ? { assigneeId: owner } : {}),
       // Only live messages reopen a chat; the history import leaves it as it is.
       ...(f.origin === 'business_app' ? { status: 'open' as const } : {}),
+      // Answered from the phone: the consultant has read the chat (ADR 0062).
+      ...(f.origin === 'business_app' && f.direction === 'outbound' ? { unreadCount: 0 } : {}),
       ...(f.direction === 'inbound' &&
       (!conversation.lastInboundAt || sentAt > conversation.lastInboundAt)
         ? { lastInboundAt: sentAt }

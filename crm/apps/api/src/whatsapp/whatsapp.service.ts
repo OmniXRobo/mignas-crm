@@ -9,8 +9,14 @@ import type {
   ChannelCheck,
   LinkBusinessAppInput,
   MetaAppInput,
+  MyWhatsAppConnectInput,
+  MyWhatsAppNumber,
+  MyWhatsAppStatus,
+  MyWhatsAppView,
+  TeamWhatsAppRow,
   WhatsAppSetupView,
 } from '@flydesk/shared';
+import { scopeFilter } from '@flydesk/shared';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
@@ -371,8 +377,16 @@ export class WhatsAppService {
       });
     }
     const result: ChannelCheck = { ok: steps.length === 3 && steps.every((s) => s.ok), steps };
-    await this.prisma.db.$transaction((tx) =>
-      this.audit.recordIn(tx, {
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.channelAccount.update({
+        where: { id: account.id },
+        data: {
+          lastCheckAt: new Date(),
+          lastCheckOk: result.ok,
+          lastCheckError: steps.find((s) => !s.ok)?.detail.slice(0, 500) ?? null,
+        },
+      });
+      await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
         action: 'integration.whatsapp_checked',
         actorId: actor.userId,
@@ -380,8 +394,8 @@ export class WhatsAppService {
         entityType: 'channel_account',
         entityId: account.id,
         metadata: { ok: result.ok, failed: steps.filter((s) => !s.ok).map((s) => s.key) },
-      }),
-    );
+      });
+    });
     return result;
   }
 
@@ -474,18 +488,29 @@ export class WhatsAppService {
   async linkBusinessApp(
     actor: StaffActor,
     input: LinkBusinessAppInput,
+    opts: { self?: boolean } = {},
   ): Promise<{ id: string; check: ChannelCheck }> {
     const app = await this.prisma.db.metaApp.findUnique({
       where: { organizationId: actor.organizationId },
     });
     if (!app?.signupConfigId)
-      throw Problem.notConfigured('Save the Embedded Signup configuration id first.');
+      throw Problem.notConfigured(
+        opts.self
+          ? 'WhatsApp connection is not set up yet. Ask an administrator to finish the WhatsApp settings.'
+          : 'Save the Embedded Signup configuration id first.',
+      );
     const owner = await this.owner(actor, input.ownerUserId);
     const clash = await this.prisma.db.channelAccount.findUnique({
       where: { phoneNumberId: input.phoneNumberId },
     });
     if (clash && (!clash.onBusinessApp || clash.organizationId !== actor.organizationId))
       throw Problem.conflict('This number is already connected in the CRM as an API number.');
+    // A consultant connects only their own number: a number another colleague holds stays theirs
+    // until an administrator gives it to someone else (ADR 0062).
+    if (opts.self && clash?.ownerUserId && clash.ownerUserId !== actor.userId)
+      throw Problem.conflict(
+        'This WhatsApp number is connected to a colleague. Ask an administrator to move it.',
+      );
 
     const exchanged = await this.graph.exchangeCode(
       app.appId,
@@ -556,7 +581,9 @@ export class WhatsAppService {
           });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
-        action: 'integration.business_app_linked',
+        action: opts.self
+          ? 'integration.business_app_self_linked'
+          : 'integration.business_app_linked',
         actorId: actor.userId,
         impersonatorId: actor.impersonatorId,
         entityType: 'channel_account',
@@ -686,6 +713,215 @@ export class WhatsAppService {
     });
   }
 
+  // ───────────── My WhatsApp (ADR 0062) ─────────────
+
+  /** A consultant's own numbers, the sign-up details for Connect, and the main numbers. */
+  async mine(actor: StaffActor): Promise<MyWhatsAppView> {
+    const [app, own, main] = await Promise.all([
+      this.prisma.db.metaApp.findUnique({ where: { organizationId: actor.organizationId } }),
+      this.prisma.db.channelAccount.findMany({
+        where: {
+          organizationId: actor.organizationId,
+          kind: 'wa_number',
+          onBusinessApp: true,
+          ownerUserId: actor.userId,
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.db.channelAccount.findMany({
+        where: {
+          organizationId: actor.organizationId,
+          kind: 'wa_number',
+          onBusinessApp: false,
+          enabled: true,
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, displayPhone: true },
+      }),
+    ]);
+    return {
+      signup: app?.signupConfigId
+        ? {
+            appId: app.appId,
+            configId: app.signupConfigId,
+            graphVersion: this.env.META_GRAPH_VERSION,
+          }
+        : null,
+      numbers: await this.numberViews(own, actor.userId),
+      mainNumbers: main,
+    };
+  }
+
+  private async numberViews(accounts: ChannelAccount[], holder: string | null) {
+    if (!accounts.length) return [];
+    const ids = accounts.map((a) => a.id);
+    const [chats, unread] = await Promise.all([
+      this.prisma.db.conversation.groupBy({
+        by: ['channelAccountId'],
+        where: { channelAccountId: { in: ids } },
+        _count: { _all: true },
+        _max: { lastMessageAt: true },
+      }),
+      this.prisma.db.conversation.groupBy({
+        by: ['channelAccountId'],
+        where: {
+          channelAccountId: { in: ids },
+          unreadCount: { gt: 0 },
+          ...(holder ? { assigneeId: holder } : {}),
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const cm = new Map(chats.map((c) => [c.channelAccountId, c]));
+    const um = new Map(unread.map((c) => [c.channelAccountId, c._count._all]));
+    return accounts.map((a): MyWhatsAppNumber => {
+      const st = myStatus(a);
+      return {
+        id: a.id,
+        name: a.name,
+        displayPhone: a.displayPhone,
+        status: st.status,
+        problem: st.problem,
+        linkedAt: a.linkedAt?.toISOString() ?? null,
+        historyProgress: a.historyProgress,
+        contactsSynced: Boolean(a.contactsSyncAt),
+        canSync: canSync(a),
+        lastCheckAt: a.lastCheckAt?.toISOString() ?? null,
+        lastMessageAt: cm.get(a.id)?._max.lastMessageAt?.toISOString() ?? null,
+        chats: cm.get(a.id)?._count._all ?? 0,
+        unread: um.get(a.id) ?? 0,
+      };
+    });
+  }
+
+  /**
+   * "Connect WhatsApp" by the consultant themselves: Meta's Embedded Signup popup (with the
+   * WhatsApp Business app path, "coexistence") gives a code and the number's ids; the number is
+   * linked to the person who connected it. Reconnecting the same number links it again.
+   */
+  async connectMine(
+    actor: StaffActor,
+    input: MyWhatsAppConnectInput,
+  ): Promise<{ id: string; check: ChannelCheck }> {
+    // The Founder is never given chats or numbers (ADR 0015).
+    if (actor.level === FOUNDER_LEVEL)
+      throw Problem.forbidden('The Founder account does not hold WhatsApp numbers.');
+    const me = await this.prisma.db.user.findUnique({
+      where: { id: actor.userId },
+      select: { displayName: true },
+    });
+    return this.linkBusinessApp(
+      actor,
+      {
+        code: input.code,
+        wabaId: input.wabaId,
+        phoneNumberId: input.phoneNumberId,
+        name: (input.name || `${me?.displayName ?? 'My'} WhatsApp`).slice(0, 80),
+        ownerUserId: actor.userId,
+      },
+      { self: true },
+    );
+  }
+
+  /** The number when the person may look after it: its owner, or the Founder (integration.manage). */
+  private async ownedNumber(actor: StaffActor, id: string): Promise<ChannelAccount> {
+    const a = await this.prisma.db.channelAccount.findFirst({
+      where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+    });
+    if (!a) throw Problem.notFound();
+    if (a.ownerUserId !== actor.userId && !scopeFilter(actor, 'integration.manage'))
+      throw Problem.notFound();
+    return a;
+  }
+
+  /** Check connection: Meta still knows the number, the token works and our app is subscribed. */
+  async checkMine(
+    actor: StaffActor,
+    id: string,
+  ): Promise<{ check: ChannelCheck; number: MyWhatsAppNumber }> {
+    const a = await this.ownedNumber(actor, id);
+    const check = await this.check(actor, a.id);
+    const fresh = await this.prisma.db.channelAccount.findUniqueOrThrow({ where: { id: a.id } });
+    const [number] = await this.numberViews([fresh], a.ownerUserId);
+    if (!number) throw Problem.notFound();
+    return { check, number };
+  }
+
+  async syncMine(actor: StaffActor, id: string): Promise<MyWhatsAppNumber> {
+    const a = await this.ownedNumber(actor, id);
+    await this.requestBusinessAppSync(actor, a.id);
+    const fresh = await this.prisma.db.channelAccount.findUniqueOrThrow({ where: { id: a.id } });
+    const [number] = await this.numberViews([fresh], a.ownerUserId);
+    if (!number) throw Problem.notFound();
+    return number;
+  }
+
+  /**
+   * Every consultant's number for Admins and managers (conversation.assign): connection, chats,
+   * chats waiting for an answer and messages in the last 7 days. Managers with a department
+   * scope see the numbers of the people in their departments.
+   */
+  async team(actor: StaffActor): Promise<TeamWhatsAppRow[]> {
+    const f = scopeFilter(actor, 'conversation.assign');
+    if (!f) throw Problem.forbidden();
+    const accounts = await this.prisma.db.channelAccount.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        kind: 'wa_number',
+        onBusinessApp: true,
+        ...(f.kind === 'department'
+          ? {
+              ownerUserId: {
+                in: (
+                  await this.prisma.db.user.findMany({
+                    where: {
+                      organizationId: actor.organizationId,
+                      departmentId: { in: [...f.departmentIds] },
+                    },
+                    select: { id: true },
+                  })
+                ).map((u) => u.id),
+              },
+            }
+          : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!accounts.length) return [];
+    const ids = accounts.map((a) => a.id);
+    const since = new Date(Date.now() - 7 * 86_400_000);
+    const [views, owners, waiting, traffic] = await Promise.all([
+      this.numberViews(accounts, null),
+      this.ownerNames(accounts),
+      this.prisma.db.conversation.groupBy({
+        by: ['channelAccountId'],
+        where: { channelAccountId: { in: ids }, status: 'open', lastMessageDir: 'inbound' },
+        _count: { _all: true },
+      }),
+      this.prisma.db.$queryRaw<{ account: string; direction: string; n: bigint }[]>`
+        SELECT c.channel_account_id::text AS account, m.direction::text AS direction, count(*) AS n
+        FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        WHERE c.channel_account_id = ANY(${ids}::uuid[])
+          AND m.created_at >= ${since}
+          AND m.origin IS DISTINCT FROM 'history'
+        GROUP BY 1, 2`,
+    ]);
+    const wm = new Map(waiting.map((w) => [w.channelAccountId, w._count._all]));
+    const count = (id: string, dir: string) =>
+      Number(traffic.find((t) => t.account === id && t.direction === dir)?.n ?? 0);
+    return accounts.map((a, i) => {
+      const v = views[i] as MyWhatsAppNumber;
+      const name = a.ownerUserId ? owners.get(a.ownerUserId) : undefined;
+      return {
+        ...v,
+        owner: a.ownerUserId && name ? { id: a.ownerUserId, name } : null,
+        awaitingReply: wm.get(a.id) ?? 0,
+        sent7d: count(a.id, 'outbound'),
+        received7d: count(a.id, 'inbound'),
+      };
+    });
+  }
+
   private async ownerNames(accounts: ChannelAccount[]): Promise<Map<string, string>> {
     const ids = accounts.flatMap((a) => (a.ownerUserId ? [a.ownerUserId] : []));
     if (!ids.length) return new Map();
@@ -695,6 +931,45 @@ export class WhatsAppService {
     });
     return new Map(users.map((u) => [u.id, u.displayName]));
   }
+}
+
+/** History copying can take hours: shown as "Synchronizing" for up to three days after linking. */
+const SYNCING_MS = 3 * 24 * 60 * 60 * 1000;
+
+const DISCONNECT_REASONS: Record<string, string> = {
+  PRIMARY_INACTIVITY:
+    'WhatsApp disconnected it because the WhatsApp Business app was not opened for about 14 days.',
+  COMPANION_INACTIVITY: 'WhatsApp disconnected it after about 30 days without use.',
+  ACCOUNT_DISCONNECTED: 'It was disconnected in the WhatsApp Business app.',
+  ACCOUNT_OFFBOARDED: 'It was disconnected in the WhatsApp Business app.',
+  CHANGE_NUMBER: 'The phone number was changed in the WhatsApp Business app.',
+  USER_RE_REGISTERED: 'The number was registered again on a phone.',
+  BUSINESS_DOWNGRADE: 'The account was moved back to personal WhatsApp.',
+};
+
+/** Connected, Synchronizing, Disconnected or Connection error, in words a consultant reads. */
+export function myStatus(
+  a: ChannelAccount,
+  now = Date.now(),
+): { status: MyWhatsAppStatus; problem: string | null } {
+  if (a.disconnectedAt)
+    return {
+      status: 'disconnected',
+      problem:
+        (a.disconnectReason ? DISCONNECT_REASONS[a.disconnectReason] : undefined) ??
+        'WhatsApp disconnected this number. Press Reconnect.',
+    };
+  if (!a.enabled) return { status: 'disconnected', problem: 'Paused by an administrator.' };
+  if (a.lastCheckOk === false)
+    return { status: 'error', problem: a.lastCheckError ?? 'Meta did not accept the connection.' };
+  if (
+    a.linkedAt &&
+    now - a.linkedAt.getTime() < SYNCING_MS &&
+    a.historySyncAt &&
+    (a.historyProgress ?? 0) < 100
+  )
+    return { status: 'synchronizing', problem: a.syncError };
+  return { status: 'connected', problem: a.syncError };
 }
 
 function canSync(a: ChannelAccount, now = Date.now()): boolean {

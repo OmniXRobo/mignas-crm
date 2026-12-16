@@ -39,6 +39,7 @@ import {
   sweepSocialApprovals,
 } from './jobs/social.js';
 import { verifyAuditChains } from './jobs/verify-audit.js';
+import { sweepNoticePush, sweepTaskReminders } from './jobs/workspace.js';
 import { sweepWebhooks } from './jobs/webhooks.js';
 import { createLog } from './log.js';
 
@@ -185,6 +186,8 @@ await maintenance.upsertJobScheduler(
 );
 await maintenance.upsertJobScheduler('outbox-relay', { every: 2000 }, { name: 'outbox.relay' });
 await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name: 'webhook.sweep' });
+// Follow-ups and tasks due soon go under the person's bell (ADR 0062).
+await maintenance.upsertJobScheduler('task-reminders', { every: 60_000 }, { name: 'tasks.remind' });
 // Media has its own queue so a large download never delays the outbox or webhooks.
 const mediaQueue = new Queue('media', { connection: redis });
 await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'media.sweep' });
@@ -228,6 +231,7 @@ await pushQueue.upsertJobScheduler(
   { name: 'attendance.notices' },
 );
 await pushQueue.upsertJobScheduler('lead-notices', { every: 15_000 }, { name: 'leads.notices' });
+await pushQueue.upsertJobScheduler('staff-notices', { every: 10_000 }, { name: 'notices.push' });
 await pushQueue.upsertJobScheduler(
   'push-prune',
   { pattern: '15 3 * * *', tz: env.SCHEDULE_TIMEZONE },
@@ -297,6 +301,11 @@ const worker = new Worker(
         if (r.published || r.failed) log.info('outbox relayed', r);
         return r;
       }
+      case 'tasks.remind': {
+        const r = await sweepTaskReminders(prisma);
+        if (r.reminded) log.info('task reminders', r);
+        return r;
+      }
       case 'webhook.sweep': {
         const r = await sweepWebhooks(prisma);
         if (r.processed || r.failed) log.info('webhooks swept', r);
@@ -362,6 +371,11 @@ const pushWorker = new Worker(
   async (job) => {
     if (job.name === 'push.prune') return { pruned: await prunePushSent(prisma) };
     if (!push) return { off: true };
+    if (job.name === 'notices.push') {
+      const r = await sweepNoticePush(prisma, push);
+      if (r.notices) log.info('staff notices sent', r);
+      return r;
+    }
     if (job.name === 'leads.notices') {
       const r = await sweepLeadNotifications(prisma, push);
       if (r.leads) log.info('lead notifications', r);

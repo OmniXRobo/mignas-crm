@@ -114,7 +114,7 @@ export function redactSecrets(text: string, secrets: string[] = []): string {
 
 function bearerOf(headers: Record<string, string>): string[] {
   const v = headers.Authorization ?? headers.authorization;
-  const m = v ? /^Bearer\s+(.+)$/i.exec(v) : null;
+  const m = v ? /^(?:Bearer|OAuth)\s+(.+)$/i.exec(v) : null;
   return m?.[1] ? [m[1]] : [];
 }
 

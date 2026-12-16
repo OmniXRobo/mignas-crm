@@ -529,10 +529,11 @@ export class SocialPostsService {
    * The image under its short-lived random name, without sign-in: Instagram fetches post images
    * from a public address. The name exists only while the post is being published.
    */
-  async publicImage(token: string, res: Response, video = false): Promise<void> {
+  async publicImage(token: string, res: Response, video = false, extra = 0): Promise<void> {
     const t = await this.prisma.db.socialPostTarget.findUnique({ where: { publicToken: token } });
-    // Instagram Reels fetch the library video the same way (ADR 0051).
-    const key = video ? t?.videoKey : t?.imageKey;
+    // Instagram Reels fetch the library video the same way (ADR 0051); carousel photos after the
+    // first by their number (ADR 0062).
+    const key = video ? t?.videoKey : extra ? (t?.extraImageKeys[extra - 1] ?? null) : t?.imageKey;
     if (!key) throw Problem.notFound();
     const obj = await this.media.storage().get(key);
     res.status(200);

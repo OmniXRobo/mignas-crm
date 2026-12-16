@@ -7,7 +7,17 @@ import type {
   MessageView,
 } from '@flydesk/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Info, Phone, RotateCcw, UserCheck, UserPlus } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarPlus,
+  CheckCircle2,
+  Info,
+  Phone,
+  RotateCcw,
+  UserCheck,
+  UserPlus,
+  UserRoundPlus,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -20,6 +30,8 @@ import { Dialog } from '../ui/dialog';
 import { Field, Select } from '../ui/field';
 import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
+import { TaskDialog } from '../workspace/task-dialog';
+import { TransferDialog } from '../workspace/transfer';
 import { Bubble } from './bubble';
 import { Avatar } from './chat-list';
 import { useCalls } from './calls';
@@ -125,7 +137,10 @@ function Header({
   const t = useTranslations('inbox');
   const toast = useToast();
   const refresh = useRefreshInbox();
+  const tw = useTranslations('workspace');
   const [assigning, setAssigning] = useState(false);
+  const [handing, setHanding] = useState(false);
+  const [following, setFollowing] = useState(false);
   const status = useMutation({
     mutationFn: (next: 'open' | 'resolved') =>
       api(`/inbox/conversations/${c.id}/status`, { method: 'PATCH', body: { status: next } }),
@@ -148,7 +163,10 @@ function Header({
       toast(e.message, 'danger');
     },
   });
-  const me = useMe().id;
+  const who = useMe();
+  const me = who.id;
+  // A consultant hands their own chat to a colleague; managers use Assign instead.
+  const canHand = !c.can.assign && who.can('conversation.transfer') && c.assignee?.id === me;
   const calls = useCalls();
   const typing = useTyping(c.id);
   const people = typing.data?.people ?? [];
@@ -220,6 +238,26 @@ function Header({
             <UserPlus className="size-5" aria-hidden />
           </IconButton>
         ) : null}
+        {canHand ? (
+          <IconButton
+            label={tw('assignToColleague')}
+            onClick={() => {
+              setHanding(true);
+            }}
+          >
+            <UserRoundPlus className="size-5" aria-hidden />
+          </IconButton>
+        ) : null}
+        {who.can('task.manage') ? (
+          <IconButton
+            label={tw('addFollowUp')}
+            onClick={() => {
+              setFollowing(true);
+            }}
+          >
+            <CalendarPlus className="size-5" aria-hidden />
+          </IconButton>
+        ) : null}
         {c.can.reply ? (
           c.status === 'resolved' ? (
             <IconButton
@@ -245,6 +283,28 @@ function Header({
           <Info className="size-5" aria-hidden />
         </IconButton>
       </div>
+      {handing ? (
+        <TransferDialog
+          open
+          onOpenChange={setHanding}
+          kind="chat"
+          id={c.id}
+          name={c.contact.displayName}
+          onDone={() => {
+            void refresh();
+            onBack();
+          }}
+        />
+      ) : null}
+      {following ? (
+        <TaskDialog
+          open
+          onOpenChange={setFollowing}
+          kind="follow_up"
+          conversationId={c.id}
+          defaultTitle={tw('callBack', { name: c.contact.displayName })}
+        />
+      ) : null}
       {assigning ? (
         <AssignDialog
           c={c}
@@ -576,7 +636,9 @@ function AssignmentLine({ e }: { e: AssignmentEventView }) {
   const text = who
     ? e.method === 'claim' || e.method === 'reply' || e.method === 'call' || e.method === 'new_chat'
       ? t('assignLogTook', { name: who })
-      : t('assignLogTo', { name: who, by })
+      : e.method === 'transfer'
+        ? t('assignLogHanded', { name: who, by })
+        : t('assignLogTo', { name: who, by })
     : t('assignLogQueue', { by });
   return (
     <p className="mx-auto my-0.5 max-w-[90%] rounded-lg bg-surface/90 px-3 py-1 text-center text-xs text-muted shadow-sm">

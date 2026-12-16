@@ -508,8 +508,9 @@ export class SocialMediaController {
   @Get(':file')
   @ApiExcludeEndpoint()
   async media(@Param('file') file: string, @Res() res: Response): Promise<void> {
-    const m = /^([A-Za-z0-9_-]{32})\.(jpg|mp4)$/.exec(file);
+    // `<name>.jpg`, `<name>.mp4`, or `<name>-<n>.jpg` for the nth extra photo of a carousel.
+    const m = /^([A-Za-z0-9_-]{32})(?:-([1-9]\d?))?\.(jpg|mp4)$/.exec(file);
     if (!m?.[1]) throw Problem.notFound();
-    await this.posts.publicImage(m[1], res, m[2] === 'mp4');
+    await this.posts.publicImage(m[1], res, m[3] === 'mp4', m[2] ? Number(m[2]) : 0);
   }
 }

@@ -22,7 +22,9 @@ export type AssignmentMethod =
   /** No reply in time: handed to the next consultant (ADR 0052). */
   | 'escalation'
   /** A manager overrode the automatic choice, with a reason (ADR 0052). */
-  | 'manual_override';
+  | 'manual_override'
+  /** A consultant handed their chat or lead to a colleague, with an optional note (ADR 0062). */
+  | 'transfer';
 
 export interface AssignmentChange {
   organizationId: string;

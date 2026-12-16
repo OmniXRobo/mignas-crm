@@ -214,6 +214,18 @@ erDiagram
 
 **Identity matching order:** `bsuid` → `wa_id`/`phone_e164` → `email` → `passport.number_hash`. Unique partial indexes per channel on each non-null identifier. A contact may have several identities; merges keep all of them and record `merged_into_id` for 30-day undo.
 
+### Consultant workspace (ADR 0062, migration 0041)
+
+- `staff_tasks`: follow-ups (`kind = follow_up`) and tasks for one person, optionally linked to a
+  contact, chat or lead; `due_at`, `priority`, `status` (open, done, cancelled), `reminded_at`
+  (reminder claimed once), soft delete and `version` for safe edits.
+- `staff_notices`: the bell. One row per notice to a person (`kind` chat_transferred,
+  lead_transferred, task_assigned, task_due), with a link, `read_at` and `pushed_at`.
+- `channel_accounts.last_check_at`, `last_check_ok`, `last_check_error`: the last Check
+  Connection.
+- `social_contents.post_type` (`auto` or a format), `ai_image_size`; `social_post_targets.post_type`
+  and `extra_image_keys` (the further photos of a multi-photo post or carousel).
+
 ## 3. Sales and finance
 
 ```mermaid

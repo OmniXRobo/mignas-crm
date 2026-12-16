@@ -22,6 +22,10 @@ import {
   channelAccountInputSchema,
   type ChannelCheck,
   metaAppInputSchema,
+  myWhatsAppConnectSchema,
+  type MyWhatsAppNumber,
+  type MyWhatsAppView,
+  type TeamWhatsAppRow,
   type WhatsAppSetupView,
 } from '@flydesk/shared';
 import type { Request } from 'express';
@@ -169,5 +173,51 @@ export class WhatsAppSetupController {
     @Body(new ZodPipe(businessAppOwnerSchema)) body: z.infer<typeof businessAppOwnerSchema>,
   ): Promise<void> {
     await this.whatsapp.setBusinessAppOwner(actor, id, body.userId);
+  }
+
+  // ───────────── My WhatsApp (ADR 0062): consultants connect and look after their own number ─────────────
+
+  @Can('conversation.reply')
+  @Get('mine')
+  mine(@Staff() actor: StaffActor): Promise<MyWhatsAppView> {
+    return this.whatsapp.mine(actor);
+  }
+
+  /** Connect (or reconnect) the person's own WhatsApp Business app number after Embedded Signup. */
+  @Can('conversation.reply')
+  @Post('mine/connect')
+  @ApiZodBody(myWhatsAppConnectSchema)
+  connectMine(
+    @Staff() actor: StaffActor,
+    @ZodBody(myWhatsAppConnectSchema) body: z.output<typeof myWhatsAppConnectSchema>,
+  ): Promise<{ id: string; check: ChannelCheck }> {
+    return this.whatsapp.connectMine(actor, body);
+  }
+
+  @Can('conversation.reply')
+  @Post('mine/:id/check')
+  @HttpCode(200)
+  checkMine(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<{ check: ChannelCheck; number: MyWhatsAppNumber }> {
+    return this.whatsapp.checkMine(actor, id);
+  }
+
+  @Can('conversation.reply')
+  @Post('mine/:id/sync')
+  @HttpCode(200)
+  syncMine(
+    @Staff() actor: StaffActor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<MyWhatsAppNumber> {
+    return this.whatsapp.syncMine(actor, id);
+  }
+
+  /** Every consultant's number with its connection and activity (Admins and managers). */
+  @Can('conversation.assign')
+  @Get('team')
+  team(@Staff() actor: StaffActor): Promise<TeamWhatsAppRow[]> {
+    return this.whatsapp.team(actor);
   }
 }
