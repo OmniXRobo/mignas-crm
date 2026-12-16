@@ -148,7 +148,7 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | My WhatsApp: connect, check, sync own number (`conversation.reply`) | O                       | O                    | O                 | O             | O                          | O     |
 | Consultants' WhatsApp numbers overview (`conversation.assign`)      | A                       | ✗                    | ✗                 | A             | A                          | ✗     |
 
-## Company email (ADR 0064)
+## Company email (ADR 0065)
 
 | Resource · action                                             | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
 | ------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |

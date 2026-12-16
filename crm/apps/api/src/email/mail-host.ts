@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
 /**
- * SSRF guard for the company mail server (ADR 0064): the API only ever opens IMAP and SMTP
+ * SSRF guard for the company mail server (ADR 0065): the API only ever opens IMAP and SMTP
  * connections to public addresses. The name is resolved once and the connection goes to that
  * address (TLS still checks the certificate against the name), so DNS cannot be switched to an
  * internal address between the check and the connection.

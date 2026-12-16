@@ -100,7 +100,7 @@ export const envSchema = z.object({
   BSC_RPC_URL: z.url().default('https://bsc-dataseed.bnbchain.org'),
   ETH_RPC_URL: z.url().default('https://ethereum-rpc.publicnode.com'),
   /**
-   * Company email (ADR 0064). Test-only switches: allow a mail server on a private address, and
+   * Company email (ADR 0065). Test-only switches: allow a mail server on a private address, and
    * accept its self-signed certificate. Both are refused in production.
    */
   MAIL_ALLOW_PRIVATE_HOSTS: bool.default(false),

@@ -431,7 +431,7 @@ erDiagram
 
 **Lead automation (ADR 0052, migration 0035):** `LEAD_ROUTING_RULE (kind campaign|whatsapp|rule, stage, priority, enabled, conditions json, actions json, match_count, version)`; `LEAD_POOL (method, members json, only_available, require_signed_in, rr_state json)`; `LEAD_ESCALATION_RULE (pool_id, response_minutes, action, supervisor_ids, max_reassignments)`; `LEAD_INTAKE (source, source_ref UK per org, facts json, details_enc, phone_hash, email_hash, status assigned|unassigned|duplicate, repeat_of_id, rule_id, stage, method, pool_id, department_id, assignee_id, assigned_at, first_response_at, escalations, past_assignee_ids)` → `LEAD_ASSIGNMENT_EVENT (from, to, by, method, reason, rule)`; `LEAD_INTAKE_KEY (key_hash UK, prefix, revoked_at)`; `META_AD_CATALOG (kind campaign|adset|ad|form, external_id UK per org+kind, name, parent ids, status)`.
 
-**Company email (ADR 0064, migration 0043):** `MAIL_SERVER (organization_id PK, imap_host, imap_port, smtp_host, smtp_port, smtp_security tls|starttls, domains text[])`; `MAIL_ACCOUNT (user_id UK, address, display_name, password_enc (FieldCrypto), signature, status connected|error, last_error, last_checked_at, version)`. Mail itself stays on the mail server and is read live over IMAP.
+**Company email (ADR 0065, migration 0044):** `MAIL_SERVER (organization_id PK, imap_host, imap_port, smtp_host, smtp_port, smtp_security tls|starttls, domains text[])`; `MAIL_ACCOUNT (user_id UK, address, display_name, password_enc (FieldCrypto), signature, status connected|error, last_error, last_checked_at, version)`. Mail itself stays on the mail server and is read live over IMAP.
 
 ## 7. Platform
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Company email (ADR 0064): each person connects their own company mailbox (IMAP to read, SMTP
+ * Company email (ADR 0065): each person connects their own company mailbox (IMAP to read, SMTP
  * to send) and works with it inside the CRM. The mail server itself is set once per business.
  */
 

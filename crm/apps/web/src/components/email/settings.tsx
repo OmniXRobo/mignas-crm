@@ -38,7 +38,7 @@ const textarea =
   'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-text placeholder:text-muted focus:border-primary focus:outline-none';
 
 /**
- * Each person's own company mailbox (ADR 0064): address, password, the name people see and the
+ * Each person's own company mailbox (ADR 0065): address, password, the name people see and the
  * signature. A new address or password is checked with the mail server before it is saved.
  */
 export function MyMailboxCard({ onConnected }: { onConnected?: () => void }) {

@@ -55,7 +55,7 @@ const STAFF_BASE: Grant[] = [
   // Their own follow-ups and tasks (ADR 0062).
   g('task.read', 'own'),
   g('task.manage', 'own'),
-  // Their own company mailbox: inbox, sent mail, sending and their signature (ADR 0064).
+  // Their own company mailbox: inbox, sent mail, sending and their signature (ADR 0065).
   g('email.use', 'own'),
 ];
 
@@ -146,7 +146,7 @@ const ADMIN_GRANTS: Grant[] = [
   g('attendance.manage', 'all'),
   // Lead automation: mappings, rules, teams and escalation (ADR 0052).
   g('lead_routing.manage', 'all'),
-  // The company mail server and who has connected a mailbox; never anyone's mail (ADR 0064).
+  // The company mail server and who has connected a mailbox; never anyone's mail (ADR 0065).
   g('email.manage', 'all'),
 ];
 
