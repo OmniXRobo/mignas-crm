@@ -3,7 +3,13 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { createPrismaClient, hashPassword, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox, signMetaPayload } from '@flydesk/inbox';
-import type { CatalogView, ConversationSummary, MessagePage, MessageView } from '@flydesk/shared';
+import type {
+  CatalogManageView,
+  CatalogView,
+  ConversationSummary,
+  MessagePage,
+  MessageView,
+} from '@flydesk/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -23,6 +29,8 @@ const WABA = '500600704242';
 const PHONE_ID = '100200304242';
 const CATALOG = '194836987003835';
 const CUSTOMER = '971500006601';
+const BUSINESS = '880011223344';
+const NEW_CATALOG = '555000111222333';
 
 let app: INestApplication;
 let db: PrismaClient;
@@ -35,8 +43,13 @@ let chatId = '';
 const settingsSet: URLSearchParams[] = [];
 const sent: Record<string, unknown>[] = [];
 let wamid = 0;
-const PRODUCTS = [
+const created: Record<string, unknown>[] = [];
+const updated: { id: string; body: Record<string, unknown> }[] = [];
+const wabaCatalogs: Record<string, unknown>[] = [];
+let nextProductId = 7000000001;
+const PRODUCTS: Record<string, unknown>[] = [
   {
+    id: '6000000001',
     retailer_id: 'golden-visa',
     name: 'Golden visa (10 years)',
     price: 'AED 12,500.00',
@@ -44,12 +57,14 @@ const PRODUCTS = [
     availability: 'in stock',
   },
   {
+    id: '6000000002',
     retailer_id: 'mainland-llc',
     name: 'Mainland company setup',
     price: 'AED 18,000.00',
     availability: 'in stock',
   },
   {
+    id: '6000000003',
     retailer_id: 'freezone',
     name: 'Freezone licence',
     price: 'AED 9,900.00',
@@ -105,6 +120,51 @@ function startGraph(): Promise<string> {
       if (req.method === 'GET' && path === `${CATALOG}/products`) {
         expect(url.searchParams.get('fields')).toContain('retailer_id');
         send(200, { data: PRODUCTS, paging: { cursors: {} } });
+        return;
+      }
+      const json = () =>
+        JSON.parse(Buffer.concat(chunks).toString() || '{}') as Record<string, unknown>;
+      if (req.method === 'POST' && path === `${CATALOG}/products`) {
+        const body = json();
+        created.push(body);
+        const id = String(nextProductId++);
+        PRODUCTS.push({ ...body, id, price: `AED ${String(Number(body.price) / 100)}` });
+        send(200, { id });
+        return;
+      }
+      const item = PRODUCTS.find((p) => p.id === path);
+      if (item && req.method === 'POST') {
+        const body = json();
+        updated.push({ id: path, body });
+        Object.assign(item, body, { price: `AED ${String(Number(body.price) / 100)}` });
+        send(200, { success: true });
+        return;
+      }
+      if (item && req.method === 'DELETE') {
+        PRODUCTS.splice(PRODUCTS.indexOf(item), 1);
+        send(200, { success: true });
+        return;
+      }
+      if (
+        req.method === 'GET' &&
+        path === WABA &&
+        url.searchParams.get('fields') === 'owner_business_info'
+      ) {
+        send(200, { owner_business_info: { id: BUSINESS, name: 'Mignas' }, id: WABA });
+        return;
+      }
+      if (req.method === 'POST' && path === `${BUSINESS}/owned_product_catalogs`) {
+        expect(json()).toEqual({ name: 'Mignas services' });
+        send(200, { id: NEW_CATALOG });
+        return;
+      }
+      if (req.method === 'POST' && path === `${WABA}/product_catalogs`) {
+        wabaCatalogs.push(json());
+        send(200, { success: true });
+        return;
+      }
+      if (req.method === 'GET' && path === `${NEW_CATALOG}/products`) {
+        send(200, { data: [] });
         return;
       }
       if (req.method === 'GET' && path === '999/products') {
@@ -377,5 +437,181 @@ describe('catalogue in chats', () => {
       text: 'I would like these',
       items: [{ retailerId: 'golden-visa', quantity: 2, itemPrice: 12500, currency: 'AED' }],
     });
+  });
+});
+
+describe('catalogue products from the CRM (ADR 0063)', () => {
+  const base = () => `/api/v1/inbox/channels/${accountId}/catalog`;
+  const product = (a: Agent, path: string, data: Record<string, unknown>, photo?: Buffer) => {
+    const r = a.post(`${base()}/${path}`).field('data', JSON.stringify(data));
+    return photo ? r.attach('file', photo, { filename: 'p.png', contentType: 'image/png' }) : r;
+  };
+  // A 1×1 PNG.
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  it('owners list the products with ids; consultants may not', async () => {
+    await exec.get(`${base()}/products`).expect(403);
+    const v = (await owner.get(`${base()}/products`).expect(200)).body as CatalogManageView;
+    expect(v.catalogId).toBe(CATALOG);
+    expect(v.canLink).toBe(false);
+    expect(v.items.map((p) => [p.id, p.retailerId, p.availability])).toEqual([
+      ['6000000001', 'golden-visa', 'in stock'],
+      ['6000000002', 'mainland-llc', 'in stock'],
+      ['6000000003', 'freezone', 'out of stock'],
+    ]);
+  });
+
+  it('adds a product with an uploaded photo Meta can fetch', async () => {
+    const data = {
+      retailerId: 'investor-visa',
+      name: 'Investor visa',
+      description: 'Two-year investor visa',
+      price: '7,500.50',
+      currency: 'aed',
+      url: 'https://www.example.com/investor',
+    };
+    await product(exec, 'products', data, PNG).expect(403);
+    // A photo is needed, and the code must be new.
+    await product(owner, 'products', data).expect(400);
+    await product(owner, 'products', { ...data, retailerId: 'golden-visa' }, PNG).expect(400);
+    const res = await product(owner, 'products', data, PNG);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const sentToMeta = created.at(-1) ?? {};
+    expect(sentToMeta).toMatchObject({
+      retailer_id: 'investor-visa',
+      name: 'Investor visa',
+      description: 'Two-year investor visa',
+      price: 750050,
+      currency: 'AED',
+      availability: 'in stock',
+      condition: 'new',
+      url: 'https://www.example.com/investor',
+    });
+    const imageUrl = String(sentToMeta.image_url);
+    const m = /\/api\/v1\/catalog\/images\/([A-Za-z0-9_-]{32}\.png)$/.exec(imageUrl);
+    expect(m, imageUrl).not.toBeNull();
+    // Public, without a session, exactly the stored bytes.
+    const img = await request(app.getHttpServer() as never)
+      .get(`/api/v1/catalog/images/${m?.[1] ?? ''}`)
+      .buffer(true)
+      .expect(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect(Buffer.compare(img.body as Buffer, PNG)).toBe(0);
+    await request(app.getHttpServer() as never)
+      .get('/api/v1/catalog/images/../../etc.png')
+      .expect(404);
+    await request(app.getHttpServer() as never)
+      .get(`/api/v1/catalog/images/${'a'.repeat(32)}.png`)
+      .expect(404);
+    expect(
+      (res.body as CatalogManageView).items.find((p) => p.retailerId === 'investor-visa')?.name,
+    ).toBe('Investor visa');
+    const audit = await db.auditLog.findFirst({
+      where: { action: 'catalog.product_created', entityId: accountId },
+    });
+    expect(audit).not.toBeNull();
+    // A file that is not a photo is refused.
+    await product(
+      owner,
+      'products',
+      { ...data, retailerId: 'not-a-photo' },
+      Buffer.from('%PDF-1.7 not an image'),
+    ).expect(400);
+  });
+
+  it('changes a product, keeping its photo and code', async () => {
+    const before = PRODUCTS.find((p) => p.retailer_id === 'mainland-llc');
+    const res = await product(owner, 'products/6000000002', {
+      retailerId: 'mainland-llc',
+      name: 'Mainland company (LLC)',
+      price: '19000',
+      currency: 'AED',
+      availability: 'out of stock',
+      imageUrl: 'https://cdn.example/llc.jpg',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(updated.at(-1)).toMatchObject({
+      id: '6000000002',
+      body: {
+        name: 'Mainland company (LLC)',
+        price: 1900000,
+        availability: 'out of stock',
+        image_url: 'https://cdn.example/llc.jpg',
+      },
+    });
+    expect(updated.at(-1)?.body).not.toHaveProperty('retailer_id');
+    expect(before?.name).toBe('Mainland company (LLC)');
+    // The code cannot change; a product of another catalogue is not found.
+    await product(owner, 'products/6000000002', {
+      retailerId: 'renamed',
+      name: 'x',
+      price: '1',
+      currency: 'AED',
+    }).expect(400);
+    await product(owner, 'products/6999999999', {
+      retailerId: 'x',
+      name: 'x',
+      price: '1',
+      currency: 'AED',
+    }).expect(404);
+  });
+
+  it('removes a product', async () => {
+    await exec.delete(`${base()}/products/6000000003`).expect(403);
+    const v = (await owner.delete(`${base()}/products/6000000003`).expect(200))
+      .body as CatalogManageView;
+    expect(v.items.some((p) => p.retailerId === 'freezone')).toBe(false);
+    const audit = await db.auditLog.findFirst({
+      where: { action: 'catalog.product_deleted', entityId: accountId },
+    });
+    expect(audit).not.toBeNull();
+  });
+
+  it('only management makes a new catalogue, connected to the WhatsApp account and linked', async () => {
+    await owner.post(`${base()}/new`).send({ name: 'Mignas services' }).expect(403);
+    // One is linked already.
+    await founder.post(`${base()}/new`).send({ name: 'Mignas services' }).expect(409);
+    await founder
+      .put(`/api/v1/inbox/channels/${accountId}/catalog`)
+      .send({ catalogId: null, showCatalog: false, cart: true })
+      .expect(200);
+    const res = await founder.post(`${base()}/new`).send({ name: 'Mignas services' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect((res.body as CatalogManageView).catalogId).toBe(NEW_CATALOG);
+    expect(wabaCatalogs.at(-1)).toEqual({ catalog_id: NEW_CATALOG });
+    expect(settingsSet.at(-1)?.get('is_catalog_visible')).toBe('true');
+    const account = await db.channelAccount.findUniqueOrThrow({ where: { id: accountId } });
+    expect(account.catalogId).toBe(NEW_CATALOG);
+  });
+});
+
+describe('contact cards in chats', () => {
+  it('sends a contact in Meta’s shape and keeps it in the chat', async () => {
+    const res = await owner.post(`/api/v1/inbox/conversations/${chatId}/contacts`).send({
+      clientId: crypto.randomUUID(),
+      contacts: [{ name: 'Sara (visa desk)', phones: ['+971 50 123 4567', '04 555 0100'] }],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(sent.at(-1)).toMatchObject({
+      to: CUSTOMER,
+      type: 'contacts',
+      contacts: [
+        {
+          name: { formatted_name: 'Sara (visa desk)' },
+          phones: [{ phone: '+971 50 123 4567', wa_id: '971501234567' }, { phone: '04 555 0100' }],
+        },
+      ],
+    });
+    expect((res.body as MessageView).content).toEqual({
+      kind: 'contacts',
+      contacts: [{ name: 'Sara (visa desk)', phones: ['+971 50 123 4567', '04 555 0100'] }],
+    });
+    await owner
+      .post(`/api/v1/inbox/conversations/${chatId}/contacts`)
+      .send({ clientId: crypto.randomUUID(), contacts: [{ name: 'No phone', phones: [] }] })
+      .expect(400);
   });
 });

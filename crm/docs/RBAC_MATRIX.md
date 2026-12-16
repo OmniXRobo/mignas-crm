@@ -149,3 +149,11 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | Consultants' WhatsApp numbers overview (`conversation.assign`)      | A                       | ✗                    | ✗                 | A             | A                          | ✗     |
 
 O = own only. A consultant's number is refused to anyone else (409); the hidden Founder is never offered as a colleague.
+
+## WhatsApp catalogue (ADR 0063)
+
+| Resource · action                                           | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ----------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Catalogue products · add, change, remove (`catalog.manage`) | A                       | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+| Make a new catalogue for a number (`integration.manage`)    | Founder only            | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+| Share a contact card in a chat (`conversation.reply`)       | O                       | O                    | O                 | O             | O                          | O     |
