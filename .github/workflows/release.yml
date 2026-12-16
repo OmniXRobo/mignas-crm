@@ -222,8 +222,26 @@ jobs:
           ssh_() { ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" "$@"; }
           tar -czf - infra | ssh_ "set -e; d=/srv/flydesk/releases/$TAG; rm -rf \"\$d\"; mkdir -p \"\$d\"; tar -xzf - -C \"\$d\""
           printf '%s' "$GHCR_TOKEN" | ssh_ "docker login ghcr.io -u '$ACTOR' --password-stdin"
+          trap 'ssh_ "docker logout ghcr.io" || true' EXIT
           set +e
-          ssh_ "/srv/flydesk/releases/$TAG/infra/scripts/deploy.sh '$TAG'"
-          status=$?
-          ssh_ "docker logout ghcr.io" || true
-          exit "$status"
+          # The server pulls the four app images itself. If its connection to the registry keeps
+          # dropping (on 2026-12-16 it was reset over IPv6 three times), the runner pulls them and
+          # copies them over SSH instead, and deploy.sh skips its own pull.
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          refs=()
+          for i in flydesk-api flydesk-migrate flydesk-web flydesk-worker; do refs+=("ghcr.io/$owner/$i:$TAG"); done
+          skip_pull=1
+          for try in 1 2 3; do
+            if ssh_ "for r in ${refs[*]}; do docker pull --quiet \"\$r\" || exit 1; done"; then skip_pull=0; break; fi
+            echo "the server could not pull the images (try $try of 3)"
+            [ "$try" -lt 3 ] && sleep $((try * 20))
+          done
+          if [ "$skip_pull" = 1 ]; then
+            echo "::warning::The server could not pull from ghcr.io; copying the images from the runner."
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin || exit 1
+            for r in "${refs[@]}"; do docker pull --quiet "$r" || exit 1; done
+            docker save "${refs[@]}" | gzip -1 | ssh_ "gunzip | docker load" || exit 1
+            docker logout ghcr.io || true
+          fi
+          ssh_ "SKIP_PULL=$skip_pull /srv/flydesk/releases/$TAG/infra/scripts/deploy.sh '$TAG'"
+          exit $?
