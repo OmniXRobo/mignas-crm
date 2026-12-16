@@ -25,6 +25,8 @@ export const RESOURCES = {
   refund: ['request', 'approve'],
   broadcast: ['send'],
   template: ['submit'],
+  /** Products in the WhatsApp catalogue (Meta Commerce Manager), ADR 0063. */
+  catalog: ['manage'],
   automation: ['edit', 'publish'],
   report: ['read'],
 
@@ -49,7 +51,7 @@ export const RESOURCES = {
   // Follow-ups and tasks (ADR 0062)
   task: ['read', 'manage'],
 
-  // Company email: each person's own mailbox (ADR 0063)
+  // Company email: each person's own mailbox (ADR 0064)
   email: ['use', 'manage'],
 } as const;
 

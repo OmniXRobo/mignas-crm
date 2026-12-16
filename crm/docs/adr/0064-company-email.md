@@ -1,4 +1,4 @@
-# ADR 0063: Company email for each consultant
+# ADR 0064: Company email for each consultant
 
 Date: 2026-12-16 · Status: accepted
 

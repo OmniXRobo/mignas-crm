@@ -45,7 +45,7 @@ export const MODULES = {
     description:
       'Attendance: staff sign in and out of work with their location; optional live location of field staff',
   },
-  /** Each person's company mailbox (IMAP and SMTP, e.g. Hostinger Email) inside the CRM (ADR 0063). */
+  /** Each person's company mailbox (IMAP and SMTP, e.g. Hostinger Email) inside the CRM (ADR 0064). */
   company_email: {
     resources: ['email'] as const satisfies readonly Resource[],
     defaultEnabled: true,

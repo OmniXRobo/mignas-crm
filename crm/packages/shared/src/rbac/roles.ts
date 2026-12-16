@@ -55,7 +55,7 @@ const STAFF_BASE: Grant[] = [
   // Their own follow-ups and tasks (ADR 0062).
   g('task.read', 'own'),
   g('task.manage', 'own'),
-  // Their own company mailbox: inbox, sent mail, sending and their signature (ADR 0063).
+  // Their own company mailbox: inbox, sent mail, sending and their signature (ADR 0064).
   g('email.use', 'own'),
 ];
 
@@ -133,6 +133,8 @@ const ADMIN_GRANTS: Grant[] = [
   g('user.offboard', 'all'),
   g('role.read', 'all'),
   g('template.submit', 'all'),
+  // Add, change and remove products in the WhatsApp catalogue (ADR 0063).
+  g('catalog.manage', 'all'),
   g('license.issue', 'all'),
   g('payment.verify', 'all'),
   g('trading_account.manage', 'all'),
@@ -144,7 +146,7 @@ const ADMIN_GRANTS: Grant[] = [
   g('attendance.manage', 'all'),
   // Lead automation: mappings, rules, teams and escalation (ADR 0052).
   g('lead_routing.manage', 'all'),
-  // The company mail server and who has connected a mailbox; never anyone's mail (ADR 0063).
+  // The company mail server and who has connected a mailbox; never anyone's mail (ADR 0064).
   g('email.manage', 'all'),
 ];
 

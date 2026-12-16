@@ -28,6 +28,7 @@ import {
   type NoteView,
   type PermissionKey,
   type SendableMediaKind,
+  type SendContactsRequest,
   type SendLocationRequest,
   type sendMediaFieldsSchema,
   WA_MEDIA_RULES,
@@ -469,6 +470,20 @@ export class InboxService {
     });
   }
 
+  /** Contact cards (WhatsApp's "Contact" attachment). */
+  async sendContacts(
+    actor: StaffActor,
+    id: string,
+    input: SendContactsRequest,
+  ): Promise<MessageView> {
+    const contacts = input.contacts.map((c) => ({ name: c.name, phones: c.phones }));
+    return this.send(actor, id, input.clientId, input.replyToMessageId, {
+      type: 'contacts',
+      content: { kind: 'contacts', contacts },
+      payload: () => contactsPayload(contacts),
+    });
+  }
+
   /** A file from staff: photo, video, audio, document, or a voice note recorded in FlyDesk. */
   async sendMedia(
     actor: StaffActor,
@@ -562,6 +577,9 @@ export class InboxService {
         out = { type: 'location', content: c, payload: () => place };
         break;
       }
+      case 'contacts':
+        out = { type: 'contacts', content: c, payload: () => contactsPayload(c.contacts) };
+        break;
       case 'image':
       case 'video':
       case 'audio':
@@ -1564,8 +1582,8 @@ function attachmentView(a: AttachmentRow): AttachmentView {
 export interface Outgoing {
   type: string;
   content: MessageContent;
-  /** The WhatsApp object for `type`; gets the media id once a file is uploaded. */
-  payload: (mediaId: string | null) => Record<string, unknown>;
+  /** The WhatsApp object for `type` (a list for contacts); gets the media id once a file is uploaded. */
+  payload: (mediaId: string | null) => Record<string, unknown> | Record<string, unknown>[];
   /** New bytes to store, or an already stored file (forwarding). */
   file?: {
     kind: string;
@@ -1610,4 +1628,20 @@ function errorText(e: Prisma.JsonValue | null): string | null {
 
 function originOf(v: string | null): MessageView['origin'] {
   return v === 'business_app' || v === 'history' || v === 'export' ? v : null;
+}
+
+/**
+ * Cloud API `contacts` objects: `name.formatted_name` is required. A phone written with its
+ * country code (+…) also carries its digits as `wa_id`, so the customer gets Message and Save
+ * buttons when that number is on WhatsApp; a local number goes as typed (Invite button).
+ */
+export function contactsPayload(
+  contacts: readonly { name: string; phones: readonly string[] }[],
+): Record<string, unknown>[] {
+  return contacts.map((c) => ({
+    name: { formatted_name: c.name, first_name: c.name },
+    phones: c.phones.map((p) =>
+      p.startsWith('+') ? { phone: p, wa_id: p.replace(/\D/g, '') } : { phone: p },
+    ),
+  }));
 }

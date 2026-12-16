@@ -1,6 +1,6 @@
 # Company email (IMAP and SMTP, e.g. Hostinger Email)
 
-ADR 0063. Each person connects their own company mailbox; the business enters the mail server once.
+ADR 0064. Each person connects their own company mailbox; the business enters the mail server once.
 
 ## Hostinger Email settings
 

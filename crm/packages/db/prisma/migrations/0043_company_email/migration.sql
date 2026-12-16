@@ -1,4 +1,4 @@
--- ADR 0063: company email. Each person connects their own company mailbox (e.g. Hostinger Email);
+-- ADR 0064: company email. Each person connects their own company mailbox (e.g. Hostinger Email);
 -- the mail stays on the mail server. Only adds two tables and role grants.
 
 CREATE TABLE mail_servers (

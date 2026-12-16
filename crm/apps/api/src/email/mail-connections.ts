@@ -52,7 +52,7 @@ function isAuthFailure(e: unknown): boolean {
 
 /**
  * IMAP connections, one per person, kept open for two idle minutes so moving between folders
- * and messages does not sign in again each time (ADR 0063). SMTP opens per message.
+ * and messages does not sign in again each time (ADR 0064). SMTP opens per message.
  */
 @Injectable()
 export class MailConnections implements OnModuleDestroy {

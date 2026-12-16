@@ -15,7 +15,7 @@ import { type Agent, applyTestEnv, signInAndEnroll } from './harness.js';
 import { MAIL_USERS } from './mail-users.js';
 
 /**
- * Company email (ADR 0063) against a real IMAP and SMTP server (GreenMail, TLS): an administrator
+ * Company email (ADR 0064) against a real IMAP and SMTP server (GreenMail, TLS): an administrator
  * sets the mail server, consultants connect their own mailboxes, send to each other with
  * attachments, read, reply, search and delete; nobody reaches anyone else's mail.
  */

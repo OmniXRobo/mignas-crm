@@ -64,7 +64,7 @@ function sizeLabel(bytes: number): string {
 }
 
 /**
- * Company email (ADR 0063): the person's own mailbox (e.g. Hostinger) inside the CRM. Folders,
+ * Company email (ADR 0064): the person's own mailbox (e.g. Hostinger) inside the CRM. Folders,
  * the message list and the open message side by side on a computer; one at a time on a phone.
  */
 export function EmailPage() {

@@ -23,6 +23,7 @@ import {
   MessagesSquare,
   type LucideIcon,
   ScrollText,
+  ShoppingBag,
   ServerCog,
   Settings,
   ShieldCheck,
@@ -75,6 +76,7 @@ export interface NavItem {
     | 'attendance'
     | 'files'
     | 'templates'
+    | 'catalogue'
     | 'leads'
     | 'social'
     | 'socialPosts'
@@ -159,6 +161,7 @@ export const NAV: NavItem[] = [
     permission: 'conversation.reply',
   },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
+  { href: '/catalogue', label: 'catalogue', icon: ShoppingBag, permission: 'catalog.manage' },
   { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
   {
     href: '/lead-automation',
@@ -247,6 +250,7 @@ const ADMIN_PATHS = [
   '/lead-automation',
   '/leads',
   '/templates',
+  '/catalogue',
   '/settings/whatsapp',
 ];
 
@@ -287,7 +291,7 @@ function useSocialBadges(permissions: readonly string[]): { threads: number; pos
   return { threads: threads.data?.threads ?? 0, posts: posts.data?.posts ?? 0 };
 }
 
-/** Unread mail in the person's own inbox (ADR 0063); nothing until a mailbox is connected. */
+/** Unread mail in the person's own inbox (ADR 0064); nothing until a mailbox is connected. */
 function useMailBadge(enabled: boolean): number {
   const q = useQuery({
     queryKey: ['email', 'unread'],

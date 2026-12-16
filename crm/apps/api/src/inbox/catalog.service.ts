@@ -31,10 +31,11 @@ interface GraphProduct {
   availability?: string;
 }
 
-type Account = {
+export type CatalogAccount = {
   id: string;
   organizationId: string;
   phoneNumberId: string | null;
+  wabaId: string | null;
   accessTokenEnc: Uint8Array | null;
   catalogId: string | null;
   enabled: boolean;
@@ -55,13 +56,14 @@ export class CatalogService {
     private readonly inbox: InboxService,
   ) {}
 
-  private async account(actor: StaffActor, channelAccountId: string): Promise<Account> {
+  async account(actor: StaffActor, channelAccountId: string): Promise<CatalogAccount> {
     const account = await this.prisma.db.channelAccount.findFirst({
       where: { id: channelAccountId, organizationId: actor.organizationId },
       select: {
         id: true,
         organizationId: true,
         phoneNumberId: true,
+        wabaId: true,
         accessTokenEnc: true,
         catalogId: true,
         enabled: true,
@@ -71,7 +73,7 @@ export class CatalogService {
     return account;
   }
 
-  private token(account: Account): string | null {
+  token(account: CatalogAccount): string | null {
     return account.accessTokenEnc && account.enabled
       ? this.crypto.decrypt(account.accessTokenEnc, TOKEN_CONTEXT)
       : null;

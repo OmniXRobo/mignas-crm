@@ -2619,7 +2619,7 @@ model StaffNotice {
   @@map("staff_notices")
 }
 
-/// The business's company mail server (ADR 0063), e.g. Hostinger Email. One per organization.
+/// The business's company mail server (ADR 0064), e.g. Hostinger Email. One per organization.
 model MailServer {
   organizationId String   @id @map("organization_id") @db.Uuid
   imapHost       String   @map("imap_host")
@@ -2638,7 +2638,7 @@ model MailServer {
   @@map("mail_servers")
 }
 
-/// One person's company mailbox (ADR 0063). The password is encrypted with FieldCrypto; the mail
+/// One person's company mailbox (ADR 0064). The password is encrypted with FieldCrypto; the mail
 /// itself stays on the mail server and is read live over IMAP.
 model MailAccount {
   id             String    @id @default(uuid(7)) @db.Uuid

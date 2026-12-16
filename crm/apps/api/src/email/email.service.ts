@@ -128,7 +128,7 @@ const PROVIDER_ERROR = (e: unknown): Problem => {
 };
 
 /**
- * Company email (ADR 0063): the business's mail server, each person's mailbox, and reading and
+ * Company email (ADR 0064): the business's mail server, each person's mailbox, and reading and
  * sending their mail. Mail is read live over IMAP and never copied into the CRM's database;
  * passwords are encrypted; nobody, administrators included, can open someone else's mailbox.
  */

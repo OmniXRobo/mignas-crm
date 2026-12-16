@@ -61,7 +61,7 @@ const sendFieldsSchema = z.object({
 });
 
 /**
- * Company email (ADR 0063). Everyone works only with their own mailbox; `email.manage` sets the
+ * Company email (ADR 0064). Everyone works only with their own mailbox; `email.manage` sets the
  * mail server and sees who has connected one, never anyone's mail.
  */
 @ApiTags('email')
