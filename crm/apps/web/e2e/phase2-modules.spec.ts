@@ -58,3 +58,21 @@ test('with the store switched off its pages are not found', async ({ page }) => 
     await expect(page.getByText('This page could not be found.')).toHaveCount(0, { timeout: 2000 });
   }).toPass({ timeout: 60_000, intervals: [3000] });
 });
+
+test('the client board opens as a wall screen with big status filters', async ({ page }) => {
+  await signInFounder(page);
+  await page.goto('/board');
+  await page.getByRole('link', { name: 'Wall screen' }).click();
+  await expect(page).toHaveURL(/\/board\/wall$/);
+  await expect(page.getByRole('heading', { name: 'Client status' })).toBeVisible();
+  const filters = page.getByRole('group', { name: 'Filter by status' });
+  await expect(filters.getByRole('button', { name: /^All/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Wall screen settings' }).click();
+  await expect(page.getByText('Client details on the cards')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Back to the client board' }).click();
+  await expect(page).toHaveURL(/\/board$/);
+});

@@ -11,6 +11,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
   Clock,
+  Monitor,
   MessageCircle,
   Phone,
   Search,
@@ -48,6 +49,7 @@ const NO_ONE = 'none';
 export function BoardPage() {
   const t = useTranslations('board');
   const ti = useTranslations('inbox');
+  const tw = useTranslations('boardWall');
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   const [showClosed, setShowClosed] = useState(true);
@@ -114,7 +116,19 @@ export function BoardPage() {
   const cardFields = (board.data?.fields ?? []).filter((f) => f.onCard);
 
   return (
-    <Page title={t('title')} permission="conversation.read">
+    <Page
+      title={t('title')}
+      permission="conversation.read"
+      actions={
+        <Link
+          href="/board/wall"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-sm font-medium hover:bg-surface2"
+        >
+          <Monitor className="size-4" aria-hidden />
+          {tw('open')}
+        </Link>
+      }
+    >
       <p className="-mt-3 text-sm text-muted">{t('help')}</p>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-56 flex-1">
