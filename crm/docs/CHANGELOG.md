@@ -17,6 +17,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Consultant workspace (ADR 0062): a simpler menu for consultants (Dashboard, My Leads, My Customers, My WhatsApp, Follow-ups, Tasks, My Profile and the everyday modules they use); My Leads with answered and not answered, history and follow-ups; Follow-ups and Tasks with due dates, priorities, reminders 15 minutes before, and team views for managers. Admin screens stay with Admins and managers and the API refuses them to consultants.
 - Post types (ADR 0062): Create Post offers Automatic or a format the connected accounts support (photo, several photos, carousel, video, Reel, Story, and by hand LinkedIn video and documents, X video, YouTube, TikTok, Pinterest, Snapchat), with the recommended size per platform and format, previews at that size, a custom AI picture size and the type in Publishing History. Facebook now publishes several photos in one post, Reels and Stories; Instagram carousels and Stories; LinkedIn and X several photos.
 
+### Security
+
+- Vite raised to 8.3.8 for CVE-2026-140097 (critical) and CVE-2026-112942. The release's image scan refused the migration image while it carried 8.3.1.
+
 ### Changed
 
 - Photos are fitted to a format without cutting or stretching: when the shapes differ the whole photo sits on a blurred copy of itself (ADR 0062).

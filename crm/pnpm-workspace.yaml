@@ -21,6 +21,8 @@ blockExoticSubdeps: true
 # multer, qs (Nest/Express), fast-uri, effect (form resolvers), source-map-js (Next's postcss) and
 # mysql2 (Prisma's CLI) are raised past their 2026 advisories; all are same-major fixes.
 # cross-spawn 7.1.0 fixes CVE-2026-137199 and CVE-2026-137198 (Prisma's dev tooling pulls it in).
+# vite 8.3.8 fixes CVE-2026-140097 (critical) and CVE-2026-112942 (Vitest pulls it in, and the
+# migrate image carries the db package's dev dependencies). Pinned exactly: a caret range kept 8.3.1.
 overrides:
   body-parser: '^2.4.0'
   multer: '^2.5.0'
@@ -30,3 +32,4 @@ overrides:
   source-map-js: '^1.2.2'
   mysql2: '^3.23.1'
   cross-spawn: '^7.1.0'
+  vite: '8.3.8'
