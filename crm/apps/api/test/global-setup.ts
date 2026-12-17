@@ -6,6 +6,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
 import type { TestProject } from 'vitest/node';
 import { ObjectStore } from '@flydesk/inbox';
+import { MAIL_USERS } from './mail-users.js';
 
 export const S3_TEST = {
   accessKey: 'flydesk-test',
@@ -22,6 +23,10 @@ declare module 'vitest' {
     mailpitApi: string;
     encryptionKey: string;
     s3Endpoint: string;
+    /** GreenMail: a real IMAP and SMTP server (TLS, self-signed) for company email. */
+    mailHost: string;
+    imapsPort: number;
+    smtpsPort: number;
   }
 }
 
@@ -30,10 +35,11 @@ const dbPackage = resolve(dirname(fileURLToPath(import.meta.url)), '../../../pac
 let pg: StartedPostgreSqlContainer | undefined;
 let mailpit: StartedTestContainer | undefined;
 let minio: StartedTestContainer | undefined;
+let greenmail: StartedTestContainer | undefined;
 
 /** Real Postgres 16 + Mailpit, migrated and seeded exactly as production would be. */
 export async function setup(project: TestProject): Promise<void> {
-  [pg, mailpit, minio] = await Promise.all([
+  [pg, mailpit, minio, greenmail] = await Promise.all([
     new PostgreSqlContainer('postgres:16-alpine').start(),
     new GenericContainer('axllent/mailpit:v1.27')
       .withExposedPorts(1025, 8025)
@@ -47,6 +53,20 @@ export async function setup(project: TestProject): Promise<void> {
       .withCommand(['server', '/data'])
       .withExposedPorts(9000)
       .withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
+      .start(),
+    new GenericContainer('greenmail/standalone:2.1.18')
+      .withEnvironment({
+        GREENMAIL_OPTS: [
+          '-Dgreenmail.setup.test.all',
+          '-Dgreenmail.hostname=0.0.0.0',
+          '-Dgreenmail.users.login=email',
+          `-Dgreenmail.users=${Object.values(MAIL_USERS)
+            .map((u) => `${u.address.split('@')[0] ?? ''}:${u.password}@mignas.test`)
+            .join(',')}`,
+        ].join(' '),
+      })
+      .withExposedPorts(3993, 3465)
+      .withWaitStrategy(Wait.forListeningPorts())
       .start(),
   ]);
   const s3Endpoint = `http://${minio.getHost()}:${String(minio.getMappedPort(9000))}`;
@@ -84,9 +104,12 @@ export async function setup(project: TestProject): Promise<void> {
   project.provide('smtpUrl', `smtp://${mailpit.getHost()}:${mailpit.getMappedPort(1025)}`);
   project.provide('mailpitApi', `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`);
   project.provide('s3Endpoint', s3Endpoint);
+  project.provide('mailHost', greenmail.getHost());
+  project.provide('imapsPort', greenmail.getMappedPort(3993));
+  project.provide('smtpsPort', greenmail.getMappedPort(3465));
   project.provide('encryptionKey', randomBytes(32).toString('base64'));
 }
 
 export async function teardown(): Promise<void> {
-  await Promise.all([pg?.stop(), mailpit?.stop(), minio?.stop()]);
+  await Promise.all([pg?.stop(), mailpit?.stop(), minio?.stop(), greenmail?.stop()]);
 }

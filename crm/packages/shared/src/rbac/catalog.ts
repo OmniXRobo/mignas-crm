@@ -50,6 +50,9 @@ export const RESOURCES = {
 
   // Follow-ups and tasks (ADR 0062)
   task: ['read', 'manage'],
+
+  // Company email: each person's own mailbox (ADR 0065)
+  email: ['use', 'manage'],
 } as const;
 
 export type Resource = keyof typeof RESOURCES;

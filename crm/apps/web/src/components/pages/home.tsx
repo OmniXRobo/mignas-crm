@@ -39,6 +39,7 @@ const CARD_TEXT = {
   myLeads: 'myLeadsCard',
   myCustomers: 'clientsCard',
   myWhatsapp: 'myWhatsappCard',
+  email: 'emailCard',
   followUps: 'followUpsCard',
   tasks: 'tasksCard',
   myProfile: 'settingsCard',

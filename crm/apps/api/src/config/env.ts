@@ -99,6 +99,12 @@ export const envSchema = z.object({
     .transform((v) => v || undefined),
   BSC_RPC_URL: z.url().default('https://bsc-dataseed.bnbchain.org'),
   ETH_RPC_URL: z.url().default('https://ethereum-rpc.publicnode.com'),
+  /**
+   * Company email (ADR 0065). Test-only switches: allow a mail server on a private address, and
+   * accept its self-signed certificate. Both are refused in production.
+   */
+  MAIL_ALLOW_PRIVATE_HOSTS: bool.default(false),
+  MAIL_TLS_REJECT_UNAUTHORIZED: bool.default(true),
   /** Test-only switch. */
   RATE_LIMIT_DISABLED: bool.default(false),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'log', 'debug', 'verbose']).default('log'),
@@ -114,6 +120,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (parsed.data.NODE_ENV === 'production' && parsed.data.RATE_LIMIT_DISABLED) {
     throw new Error('RATE_LIMIT_DISABLED must not be set in production');
+  }
+  if (
+    parsed.data.NODE_ENV === 'production' &&
+    (parsed.data.MAIL_ALLOW_PRIVATE_HOSTS || !parsed.data.MAIL_TLS_REJECT_UNAUTHORIZED)
+  ) {
+    throw new Error(
+      'MAIL_ALLOW_PRIVATE_HOSTS and MAIL_TLS_REJECT_UNAUTHORIZED=false must not be set in production',
+    );
   }
   if (parsed.data.NODE_ENV === 'production' && !parsed.data.COOKIE_SECURE) {
     throw new Error('COOKIE_SECURE must be true in production');

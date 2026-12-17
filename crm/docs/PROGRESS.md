@@ -129,6 +129,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M37 | Catalogue products added, changed, removed in the CRM    | ✅     | ADR 0063; /catalogue; migration 0042; new catalogue for a number       |
 | M38 | Share contact cards in chats                             | ✅     | ADR 0063; attach menu → Contact                                        |
 | M39 | Brokerage stages, client deal, consultant report         | ✅     | ADR 0064; migration 0043; /reports, My performance, new dashboard      |
+| M40 | Company email (Hostinger) for each consultant            | ✅     | ADR 0065; migration 0044; inbox, sent, send, reply, signature          |
 | M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
 
 Not possible with Meta's API: posting WhatsApp Status or Channel updates, receiving live location, sending from a
