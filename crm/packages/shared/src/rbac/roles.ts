@@ -86,6 +86,9 @@ const TEAM_LEADER_GRANTS: Grant[] = [
   g('contact.merge', 'department', { ap: true }),
   g('lead.read', 'department'),
   g('lead.update', 'department'),
+  // Import a lead register for their department's consultants, and export it (ADR 0067).
+  g('lead.import', 'department'),
+  g('lead.export', 'department'),
   g('deal.read', 'department'),
   g('deal.update', 'department'),
   g('refund.request', 'department'),
@@ -109,6 +112,8 @@ const STAFF_GRANTS: Grant[] = [
   g('contact.update', 'own'),
   g('lead.read', 'own'),
   g('lead.update', 'own'),
+  // Download their own leads in the lead register's format (ADR 0067).
+  g('lead.export', 'own'),
   g('deal.read', 'own'),
   g('deal.update', 'own'),
   g('refund.request', 'own'),
@@ -192,6 +197,8 @@ const SALES_MANAGER_GRANTS: Grant[] = [
   g('contact.update', 'all'),
   g('lead.read', 'all'),
   g('lead.update', 'all'),
+  g('lead.import', 'all'),
+  g('lead.export', 'all'),
   g('deal.read', 'all'),
   g('deal.update', 'all'),
   g('user.read', 'all'),

@@ -13,6 +13,7 @@ import { AppointmentsModule } from './appointments/appointments.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { LeadAutomationModule } from './lead-automation/lead-automation.module.js';
+import { LeadRegisterModule } from './lead-register/lead-register.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InboxModule } from './inbox/inbox.module.js';
 import { LiveModule } from './live/live.module.js';
@@ -47,6 +48,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     LibraryModule,
     LeadsModule,
     LeadAutomationModule,
+    LeadRegisterModule,
     AppointmentsModule,
     AttendanceModule,
     PortalModule,

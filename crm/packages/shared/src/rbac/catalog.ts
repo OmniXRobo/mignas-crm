@@ -20,7 +20,7 @@ export const RESOURCES = {
   conversation: ['read', 'reply', 'assign', 'export', 'transfer'],
   note: ['read', 'create'],
   contact: ['read', 'update', 'merge', 'delete'],
-  lead: ['read', 'update'],
+  lead: ['read', 'update', 'import', 'export'],
   deal: ['read', 'update'],
   refund: ['request', 'approve'],
   broadcast: ['send'],

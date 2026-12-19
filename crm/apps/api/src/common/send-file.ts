@@ -48,3 +48,21 @@ export function sendTextFile(res: Response, fileName: string, text: string): voi
   // Windows Notepad reads UTF-8 reliably with a byte-order mark, and Arabic text needs UTF-8.
   res.send(`${BOM}${text.replace(/\r?\n/g, '\r\n')}`);
 }
+
+/** Sends a generated Excel workbook as a download. */
+export function sendXlsx(res: Response, fileName: string, data: Uint8Array): void {
+  const ascii = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+  res.status(200);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+  );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Length', String(data.byteLength));
+  res.end(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+}

@@ -79,6 +79,8 @@ export async function sweepEscalations(
         status: 'assigned',
         firstResponseAt: null,
         assignedAt: { lte: cutoff },
+        // Leads imported from a register were chosen for their consultant by hand (ADR 0067).
+        source: { not: 'import' },
         ...(rule.poolId ? { poolId: rule.poolId } : {}),
         // Once per holder: a lead escalated is not escalated again until its new holder is late.
         OR: [{ lastEscalatedAt: null }, { lastEscalatedAt: { lte: cutoff } }],
