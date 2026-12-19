@@ -27,6 +27,7 @@ import { Field, Input, Select } from '../ui/field';
 import { QueryState } from '../ui/query-state';
 import { TabBar } from '../ui/tabs';
 import { TaskDialog } from '../workspace/task-dialog';
+import { looksLikePhone, maskPhone, waMeLink } from '../ui/masked-phone';
 import { TransferDialog } from '../workspace/transfer';
 import { TEMPLATE_URL, useAed, useRegisterOptions } from './common';
 import { LeadDetailsDialog, NewLeadDialog } from './lead-details';
@@ -314,7 +315,12 @@ function LeadCard({ lead, mine }: { lead: RegisterLeadView; mine: boolean }) {
   const aed = useAed();
   const me = useMe();
   const [dialog, setDialog] = useState<'details' | 'transfer' | 'follow' | null>(null);
-  const name = lead.name ?? lead.mobile ?? lead.email ?? t('unnamed');
+  const name =
+    lead.name && !looksLikePhone(lead.name)
+      ? lead.name
+      : lead.mobile || lead.name
+        ? maskPhone(lead.mobile ?? lead.name ?? '')
+        : (lead.email ?? t('unnamed'));
   const close = (o: boolean) => {
     if (!o) setDialog(null);
   };
@@ -338,7 +344,7 @@ function LeadCard({ lead, mine }: { lead: RegisterLeadView; mine: boolean }) {
             {lead.repeat ? <Badge tone="primary">{t('opportunity')}</Badge> : null}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
-            {lead.mobile ? <span dir="ltr">{lead.mobile}</span> : null}
+            {lead.mobile ? <span dir="ltr">{maskPhone(lead.mobile)}</span> : null}
             {lead.email ? <span dir="ltr">{lead.email}</span> : null}
             {!mine && lead.consultant ? <span>{lead.consultant.name}</span> : null}
             <span>
@@ -370,6 +376,19 @@ function LeadCard({ lead, mine }: { lead: RegisterLeadView; mine: boolean }) {
               className="inline-flex size-8 items-center justify-center rounded-lg border border-line"
             >
               <Phone className="size-4" aria-hidden />
+            </a>
+          ) : null}
+          {lead.mobile ? (
+            <a
+              href={waMeLink(lead.mobile)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t('whatsappApp')}
+              title={t('whatsappApp')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-sm font-medium text-[#128C7E]"
+            >
+              <MessageCircle className="size-4" aria-hidden />
+              {t('whatsappApp')}
             </a>
           ) : null}
           {lead.conversationId ? (

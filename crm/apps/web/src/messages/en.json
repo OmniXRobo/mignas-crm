@@ -24,7 +24,9 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "lightMode": "Light mode",
-    "darkMode": "Dark mode"
+    "darkMode": "Dark mode",
+    "showNumber": "Show number",
+    "hideNumber": "Hide number"
   },
   "auth": {
     "welcome": "Sign in to Mignas CRM",
@@ -1545,7 +1547,10 @@
     "fieldOptions": "Choices",
     "fieldOptionsHint": "One per line, for example New business and Existing business.",
     "onCard": "Show on the card",
-    "onCardHint": "Shown on the client board. Every detail shows when the card is opened."
+    "onCardHint": "Shown on the client board. Every detail shows when the card is opened.",
+    "call": "Call",
+    "whatsappChat": "Chat in CRM",
+    "whatsappApp": "WhatsApp app"
   },
   "boardWall": {
     "title": "Client status",
@@ -4132,6 +4137,7 @@
     "historyLine": "{at} · uploaded by {by} · for {consultant}",
     "historyCounts": "{total} records · {imported} imported · {updated} updated · {skipped} skipped · {failed} failed",
     "seeLeads": "Leads",
-    "failedFile": "Failed records"
+    "failedFile": "Failed records",
+    "whatsappApp": "WhatsApp app"
   }
 }

@@ -24,7 +24,9 @@
     "showPassword": "إظهار كلمة المرور",
     "hidePassword": "إخفاء كلمة المرور",
     "lightMode": "الوضع الفاتح",
-    "darkMode": "الوضع الداكن"
+    "darkMode": "الوضع الداكن",
+    "showNumber": "إظهار الرقم",
+    "hideNumber": "إخفاء الرقم"
   },
   "auth": {
     "welcome": "تسجيل الدخول إلى Mignas CRM",
@@ -1545,7 +1547,10 @@
     "fieldOptions": "الخيارات",
     "fieldOptionsHint": "خيار في كل سطر، مثلاً نشاط جديد ونشاط قائم.",
     "onCard": "إظهار على البطاقة",
-    "onCardHint": "يظهر في لوحة العملاء. كل التفاصيل تظهر عند فتح البطاقة."
+    "onCardHint": "يظهر في لوحة العملاء. كل التفاصيل تظهر عند فتح البطاقة.",
+    "call": "اتصال",
+    "whatsappChat": "المحادثة في النظام",
+    "whatsappApp": "تطبيق واتساب"
   },
   "boardWall": {
     "title": "حالة العملاء",
@@ -4132,6 +4137,7 @@
     "historyLine": "{at} · رفعه {by} · لصالح {consultant}",
     "historyCounts": "{total} سجل · {imported} مستورد · {updated} محدّث · {skipped} متخطى · {failed} فاشل",
     "seeLeads": "العملاء",
-    "failedFile": "السجلات الفاشلة"
+    "failedFile": "السجلات الفاشلة",
+    "whatsappApp": "تطبيق واتساب"
   }
 }
