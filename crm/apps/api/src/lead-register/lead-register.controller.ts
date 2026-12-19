@@ -61,7 +61,7 @@ export class LeadRegisterController {
     private readonly records: LeadRecordsService,
   ) {}
 
-  @Can('lead.read')
+  @Can('conversation.read')
   @Get('options')
   options(@Staff() actor: StaffActor): Promise<RegisterOptions> {
     return this.register.options(actor);
@@ -140,7 +140,7 @@ export class LeadRegisterController {
   }
 
   /** A blank register: the nine columns and the status dropdown. */
-  @Can('lead.read')
+  @Can('conversation.read')
   @Get('template')
   template(@Res() res: Response): void {
     sendXlsx(res, 'Lead Register template.xlsx', writeXlsx([this.records.template()]));
@@ -157,7 +157,7 @@ export class LeadRegisterController {
     sendXlsx(res, `Lead Register ${stamp()}.xlsx`, writeXlsx([sheet]));
   }
 
-  @Can('lead.read')
+  @Can('conversation.read')
   @Get('leads')
   list(
     @Staff() actor: StaffActor,
@@ -176,7 +176,7 @@ export class LeadRegisterController {
     return this.records.create(actor, body);
   }
 
-  @Can('lead.read')
+  @Can('conversation.read')
   @Get('leads/:id')
   detail(
     @Staff() actor: StaffActor,
@@ -196,7 +196,7 @@ export class LeadRegisterController {
     return this.records.update(actor, id, body);
   }
 
-  @Can('lead.read')
+  @Can('conversation.read')
   @Get('leads/:id/activity')
   activity(
     @Staff() actor: StaffActor,

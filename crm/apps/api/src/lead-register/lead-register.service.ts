@@ -181,20 +181,24 @@ export class LeadRegisterService {
 
   /** Digits of the main WhatsApp number's country code (971 for +971 …), for local numbers. */
   async countryCode(organizationId: string): Promise<string | null> {
-    const n = await this.prisma.db.channelAccount.findFirst({
+    // The same number new chats are opened on (mainAccount), else any of the business's numbers.
+    const rows = await this.prisma.db.channelAccount.findMany({
       where: { organizationId, kind: 'wa_number', onBusinessApp: false },
-      orderBy: { createdAt: 'asc' },
-      select: { displayPhone: true },
+      orderBy: [{ enabled: 'desc' }, { createdAt: 'asc' }],
+      select: { displayPhone: true, phoneNumberId: true },
     });
-    const d = (n?.displayPhone ?? '').replace(/\D/g, '');
-    for (const cc of KNOWN_CODES) if (d.startsWith(cc)) return cc;
+    rows.sort((a, b) => Number(b.phoneNumberId !== null) - Number(a.phoneNumberId !== null));
+    for (const n of rows) {
+      const d = (n.displayPhone ?? '').replace(/\D/g, '');
+      for (const cc of KNOWN_CODES) if (d.startsWith(cc)) return cc;
+    }
     return null;
   }
 
   async options(actor: StaffActor): Promise<RegisterOptions> {
     const canImport = scopeFilter(actor, 'lead.import') !== null;
     const exp = scopeFilter(actor, 'lead.export');
-    if (!canImport && !scopeFilter(actor, 'lead.read')) throw Problem.forbidden();
+    if (!canImport && !scopeFilter(actor, 'conversation.read')) throw Problem.forbidden();
     const [consultants, statuses, fields, countryCode] = await Promise.all([
       canImport ? this.consultants(actor) : Promise.resolve([]),
       this.statuses(actor.organizationId),
@@ -732,8 +736,10 @@ export class LeadRegisterService {
           failed.push({ row: a.row.n, reason: a.row.errors.join(' ') });
         } else if (a.state === 'ready') work.push({ a, action: 'new' });
         else {
+          // Duplicates found; the ones not updated or added as an opportunity are skipped.
+          counts.duplicates++;
           const act = body.actions[String(a.row.n)] ?? 'skip';
-          if (act === 'skip' || a.match?.inFile !== null) counts.duplicates++;
+          if (act === 'skip' || a.match?.inFile !== null) counts.skipped++;
           else work.push({ a, action: act });
         }
       }

@@ -65,7 +65,12 @@ export class LeadRecordsService {
     actor: StaffActor,
     key: Extract<PermissionKey, 'lead.read' | 'lead.update' | 'lead.export'>,
   ): Promise<Prisma.LeadIntakeWhereInput> {
-    const f = scopeFilter(actor, key);
+    // Everyone who works chats sees their own leads (My Leads), with or without lead rights.
+    const f =
+      scopeFilter(actor, key) ??
+      (key === 'lead.read'
+        ? scopeFilter(actor, 'conversation.read') && { kind: 'own' as const }
+        : null);
     if (!f) throw Problem.forbidden();
     const base: Prisma.LeadIntakeWhereInput = {
       organizationId: actor.organizationId,

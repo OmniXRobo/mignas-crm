@@ -226,6 +226,16 @@ erDiagram
 - `social_contents.post_type` (`auto` or a format), `ai_image_size`; `social_post_targets.post_type`
   and `extra_image_keys` (the further photos of a multi-photo post or carousel).
 
+### Lead register (ADR 0067, migration 0045)
+
+- `lead_imports`: one uploaded register: file name, kind, sha256 of the file, uploader, chosen
+  consultant, `status` (draft, running, done), settings (column mapping, status mapping), counts
+  (total, imported, updated, separate, duplicates, skipped, failed), the parsed rows and the failed
+  rows encrypted (AES-256-GCM). Drafts older than 24 hours are deleted.
+- `lead_intakes.lead_date` (the date in the file, separate from `received_at`) and `import_id`.
+- `contacts.email_enc` (encrypted) and `email_hash` (sha256 of the lower-cased email, for duplicate
+  checks).
+
 ## 3. Sales and finance
 
 ```mermaid

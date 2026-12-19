@@ -12,6 +12,7 @@ import {
   type RegisterOptions,
   type UploadedImport,
 } from '@flydesk/shared';
+import type { Response } from 'supertest';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -123,6 +124,9 @@ async function myLeads(agent: Agent, q = ''): Promise<RegisterLeadView[]> {
   return (r.body as { rows: RegisterLeadView[] }).rows;
 }
 
+const started = new Date();
+let otherNumbers: string[] = [];
+
 beforeAll(async () => {
   applyTestEnv();
   app = await createApp({ logger: false });
@@ -131,6 +135,16 @@ beforeAll(async () => {
   const org = await db.organization.findFirstOrThrow();
   const branch = await db.branch.findFirstOrThrow();
   const sales = await db.department.findFirstOrThrow({ where: { key: 'sales' } });
+  // Numbers other test files left behind would otherwise be this business's main number.
+  const others = await db.channelAccount.findMany({
+    where: { kind: 'wa_number', enabled: true },
+    select: { id: true },
+  });
+  otherNumbers = others.map((a) => a.id);
+  await db.channelAccount.updateMany({
+    where: { id: { in: otherNumbers } },
+    data: { enabled: false },
+  });
   await db.channelAccount.create({
     data: {
       organizationId: org.id,
@@ -154,6 +168,17 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Other test files count the business's statuses and fields: take ours away again.
+  const gone = {
+    where: { createdAt: { gte: started }, deletedAt: null },
+    data: { deletedAt: new Date() },
+  };
+  await db.clientStatus.updateMany(gone);
+  await db.clientField.updateMany(gone);
+  await db.channelAccount.updateMany({
+    where: { id: { in: otherNumbers } },
+    data: { enabled: true },
+  });
   await db.$disconnect();
   await app.close();
 });
@@ -426,7 +451,7 @@ describe('duplicates', () => {
         )
         .expect(200)
     ).body as ImportSummary;
-    expect(c).toMatchObject({ imported: 1, updated: 1, separate: 1, duplicates: 1 });
+    expect(c).toMatchObject({ imported: 1, updated: 1, separate: 1, duplicates: 3, skipped: 1 });
 
     const g1 = (await myLeads(gulf)).find((l) => l.mobile === '050 777 0001');
     expect(g1).toMatchObject({
@@ -464,7 +489,7 @@ describe('duplicates', () => {
         .send(settings(u, gulfId))
         .expect(200)
     ).body as ImportSummary;
-    expect(c).toMatchObject({ imported: 0, duplicates: 2 });
+    expect(c).toMatchObject({ imported: 0, duplicates: 2, skipped: 2 });
     expect(await db.leadIntake.count()).toBe(before);
     await admin
       .post(`/api/v1/lead-register/imports/${u.id}/commit`)
@@ -585,13 +610,11 @@ describe('working the leads', () => {
   });
 });
 
-function binary(
-  res: NodeJS.ReadableStream & { setEncoding: (e: string) => void },
-  cb: (err: Error | null, body: Buffer) => void,
-): void {
+function binary(res: Response, cb: (err: Error | null, body: Buffer) => void): void {
   const chunks: Buffer[] = [];
-  res.on('data', (c: Buffer) => chunks.push(c));
-  res.on('end', () => {
+  const stream = res as unknown as NodeJS.ReadableStream;
+  stream.on('data', (c: Buffer) => chunks.push(c));
+  stream.on('end', () => {
     cb(null, Buffer.concat(chunks));
   });
 }

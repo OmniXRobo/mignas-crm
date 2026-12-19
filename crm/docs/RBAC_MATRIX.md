@@ -166,3 +166,12 @@ O = own only. A consultant's number is refused to anyone else (409); the hidden 
 | Catalogue products · add, change, remove (`catalog.manage`) | A                       | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
 | Make a new catalogue for a number (`integration.manage`)    | Founder only            | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
 | Share a contact card in a chat (`conversation.reply`)       | O                       | O                    | O                 | O             | O                          | O     |
+
+## Lead register import and export (ADR 0067)
+
+| Resource · action                                                   | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Import leads for a consultant, history, failed rows (`lead.import`) | A                       | ✗                    | ✗                 | A             | D                          | ✗     |
+| Export the lead register (`lead.export`)                            | A                       | ✗                    | ✗                 | A             | D                          | O     |
+| Lead list, details, activity (`conversation.read`, `lead.read`)     | A                       | O                    | O                 | A             | D                          | O     |
+| Edit a lead, new lead by hand (`lead.update`)                       | A                       | ✗                    | ✗                 | A             | D                          | O     |
