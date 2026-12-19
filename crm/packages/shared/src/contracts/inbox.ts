@@ -702,8 +702,13 @@ export const clientBoardQuerySchema = z.object({
 });
 
 export interface ClientCard {
-  /** The client's latest chat the viewer can see; opening the card opens its details. */
-  conversationId: string;
+  /**
+   * The client's latest chat the viewer can see; opening the card opens its details. Null for a
+   * lead that has no WhatsApp chat yet (ADR 0067), which opens the lead instead.
+   */
+  conversationId: string | null;
+  /** The lead behind a card without a chat. */
+  leadId?: string | null;
   contactId: string;
   name: string;
   phone: string | null;

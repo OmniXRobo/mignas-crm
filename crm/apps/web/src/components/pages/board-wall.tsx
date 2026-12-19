@@ -1,12 +1,12 @@
 'use client';
 
-import type { ClientBoard, ClientCard, ClientFieldView, ClientStatusView } from '@flydesk/shared';
+import type { ClientCard, ClientFieldView, ClientStatusView } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Maximize, Minimize, Play, Pause, Settings2, Trophy, UserRound, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { clientBoardWithLeads } from '../lead-register/common';
 import { useDates } from '@/lib/format';
 import { LABEL_SWATCH } from '../inbox/labels';
 import { initials } from '../inbox/hooks';
@@ -93,10 +93,7 @@ export function BoardWallPage() {
 
   const board = useQuery({
     queryKey: ['inbox', 'board', { search: '', showClosed: prefs.showClosed }],
-    queryFn: () =>
-      api<ClientBoard>(
-        `/inbox/client-board?${new URLSearchParams({ closed: String(prefs.showClosed) }).toString()}`,
-      ),
+    queryFn: () => clientBoardWithLeads(new URLSearchParams({ closed: String(prefs.showClosed) })),
     enabled: allowed,
     refetchInterval: REFRESH_MS,
     refetchIntervalInBackground: true,

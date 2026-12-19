@@ -56,7 +56,11 @@ other lead.
 
 - One list for imported, Meta form and manual leads, with filters by consultant, status, dates,
   name, mobile, current business, investment interest, budget and follow-up date.
-- Leads with an email but no valid mobile have no WhatsApp chat and no client board card; they show
-  in the lead list and exports.
+- Leads that have no WhatsApp chat (no number connected yet, or an email only) still show on the
+  client board and wall screen (`GET /lead-register/board-cards`, cards without a chat open the
+  lead) and under the Clients page's chats ("Leads without a WhatsApp chat yet",
+  `?chat=none`), in the same scopes. Once a WhatsApp number is connected, a background job
+  (start-up and every ten minutes) opens the chat of each imported or hand-typed lead with a
+  mobile on that number, held by the lead's consultant; email-only leads stay chat-less.
 - Meetings and notes stay in the client's chat and follow-ups (ADR 0062); the lead shows the next
   follow-up and links to the chat.

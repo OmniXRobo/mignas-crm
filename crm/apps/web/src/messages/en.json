@@ -766,8 +766,10 @@
     "closed": "Closed",
     "loading": "Loading clients…",
     "more": "Show more",
-    "empty": "No clients yet. They appear here when they write on WhatsApp or are copied from Respond.io.",
-    "noMatches": "No clients match."
+    "empty": "No WhatsApp chats yet. Clients appear here when they write on WhatsApp or are copied from Respond.io.",
+    "noMatches": "No clients match.",
+    "noChatTitle": "Leads without a WhatsApp chat yet ({count})",
+    "noChatHelp": "Imported and new leads that have no chat yet. Their chat opens here once a WhatsApp number is connected; leads with only an email stay in this list. Click a name to open the lead."
   },
   "privacy": {
     "title": "Privacy policy",
