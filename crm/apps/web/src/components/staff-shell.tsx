@@ -155,6 +155,7 @@ export const NAV: NavItem[] = [
   },
   { href: '/files', label: 'files', icon: FolderOpen, permission: 'conversation.read' },
   { href: '/my-leads', label: 'myLeads', icon: UserRoundSearch, permission: 'conversation.read' },
+  { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
   { href: '/email', label: 'email', icon: Mail, permission: 'email.use' },
   { href: '/follow-ups', label: 'followUps', icon: CalendarCheck, permission: 'task.read' },
   { href: '/tasks', label: 'tasks', icon: SquareCheckBig, permission: 'task.read' },
@@ -166,7 +167,6 @@ export const NAV: NavItem[] = [
   },
   { href: '/templates', label: 'templates', icon: LayoutTemplate, permission: 'template.submit' },
   { href: '/catalogue', label: 'catalogue', icon: ShoppingBag, permission: 'catalog.manage' },
-  { href: '/leads', label: 'leads', icon: ClipboardList, permission: 'conversation.assign' },
   {
     href: '/lead-automation',
     label: 'leadAutomation',

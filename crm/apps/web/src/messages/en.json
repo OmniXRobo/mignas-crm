@@ -75,7 +75,7 @@
     "accounts": "MT5 accounts",
     "files": "Files",
     "templates": "Templates",
-    "leads": "Lead forms",
+    "leads": "Leads",
     "board": "Client board",
     "appointments": "Appointments",
     "social": "Social inbox",
@@ -1407,7 +1407,7 @@
     "reviewNote": "After you send it, the template shows as “Waiting for approval”. It changes on its own when Meta decides."
   },
   "leads": {
-    "title": "Lead forms",
+    "title": "Leads",
     "help": "Leads from your Facebook and Instagram Instant Forms open a WhatsApp chat in the CRM and go straight to the consultants you choose for each form.",
     "loading": "Loading lead forms…",
     "pagesTitle": "Facebook Pages",
