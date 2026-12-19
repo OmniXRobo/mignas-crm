@@ -21,6 +21,7 @@ import { ProblemNote } from '../../ui/problem';
 import { QueryState } from '../../ui/query-state';
 import { AiSettingsCard } from '../ai-settings';
 import { PLATFORM_LABEL, PlatformIcon } from '../platform';
+import { RulesCard } from './accounts';
 import { PlatformCard } from '../settings';
 import { DestinationsCard } from './accounts';
 import { GroupsCard } from './groups-simple';
@@ -120,6 +121,7 @@ export function ConnectedAccountsTab({ options }: { options: SocialLibraryOption
           </Button>
         </Card>
       ) : null}
+      {options.can.manage ? <RulesCard settings={options.settings} /> : null}
       {aiOpen ? (
         <Dialog
           open
