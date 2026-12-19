@@ -568,7 +568,8 @@ function DestinationDialog({
   );
 }
 
-function RulesCard({ settings }: { settings: SocialPublishingSettings }) {
+/** Posting rules: gap between posts, posts per day, repeats, catch-up and approval. */
+export function RulesCard({ settings }: { settings: SocialPublishingSettings }) {
   const t = useTranslations('socialManage');
   const qc = useQueryClient();
   const toast = useToast();
