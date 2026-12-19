@@ -53,6 +53,7 @@ model Organization {
   leadRoutingRules    LeadRoutingRule[]
   leadPools           LeadPool[]
   leadIntakes         LeadIntake[]
+  leadImports         LeadImport[]
   attendanceSettings  AttendanceSettings?
   shifts              AttendanceShift[]
 
@@ -560,6 +561,10 @@ model Contact {
   dealValueMinor    BigInt?     @map("deal_value_minor")
   dealCurrency      String?     @map("deal_currency") @db.Char(3)
   commissionMinor   BigInt?     @map("commission_minor")
+  /// The client's email (ADR 0067), AES-256-GCM (context `contact.email`), and the sha256 of it
+  /// in lower case for finding the same person again.
+  emailEnc          Bytes?      @map("email_enc")
+  emailHash         String?     @map("email_hash")
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(3)
@@ -575,6 +580,7 @@ model Contact {
 
   @@index([organizationId, displayName])
   @@index([statusId])
+  @@index([organizationId, emailHash])
   @@map("contacts")
 }
 
@@ -2490,6 +2496,10 @@ model LeadIntake {
   lastEscalatedAt  DateTime? @map("last_escalated_at") @db.Timestamptz(3)
   /// Everyone who held it (for not giving it back to someone who did not answer).
   pastAssigneeIds  String[]  @default([]) @map("past_assignee_ids") @db.Uuid
+  /// The lead's own date from an imported register (ADR 0067), apart from when it came in.
+  leadDate         DateTime? @map("lead_date") @db.Date
+  /// The register import that brought it in.
+  importId         String?   @map("import_id") @db.Uuid
   /// People to tell on their phones (the consultant, the rule's people, supervisors), what about
   /// (new, escalated, unanswered) and when it was sent.
   notifyUserIds    String[]  @default([]) @map("notify_user_ids") @db.Uuid
@@ -2508,6 +2518,8 @@ model LeadIntake {
   @@index([organizationId, phoneHash])
   @@index([organizationId, emailHash])
   @@index([notifiedAt])
+  @@index([importId])
+  @@index([organizationId, leadDate])
   @@map("lead_intakes")
 }
 
@@ -2695,4 +2707,43 @@ model MailAccount {
 
   @@index([organizationId])
   @@map("mail_accounts")
+}
+
+/// One upload of a lead register (ADR 0067): a spreadsheet of existing leads for one consultant.
+/// The parsed rows are kept encrypted while it is a draft; once imported only the failed rows
+/// (with their reasons) are kept, for downloading.
+model LeadImport {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  fileName       String    @map("file_name")
+  /// xlsx, xls or csv.
+  fileKind       String    @map("file_kind")
+  /// sha256 of the file, for "this file was imported before".
+  fileHash       String    @map("file_hash")
+  uploadedBy     String    @map("uploaded_by") @db.Uuid
+  consultantId   String?   @map("consultant_id") @db.Uuid
+  /// draft, done.
+  status         String    @default("draft")
+  /// { headings, rows, date1904 } as JSON, AES-256-GCM (context `lead_import.rows`); cleared when done.
+  rowsEnc        Bytes?    @map("rows_enc")
+  /// The column mapping and choices used.
+  settings       Json      @default("{}")
+  total          Int       @default(0)
+  imported       Int       @default(0)
+  updated        Int       @default(0)
+  separate       Int       @default(0)
+  duplicates     Int       @default(0)
+  skipped        Int       @default(0)
+  failed         Int       @default(0)
+  /// [{ row, cells, reason }] as JSON, AES-256-GCM (context `lead_import.failed`).
+  failedEnc      Bytes?    @map("failed_enc")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, fileHash])
+  @@map("lead_imports")
 }

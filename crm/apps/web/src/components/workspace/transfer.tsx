@@ -64,6 +64,7 @@ export function TransferDialog({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['inbox'] }),
         qc.invalidateQueries({ queryKey: ['workspace', 'leads'] }),
+        qc.invalidateQueries({ queryKey: ['lead-register'] }),
       ]);
       onDone?.(r);
     },

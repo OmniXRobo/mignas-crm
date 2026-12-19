@@ -4,11 +4,16 @@ import type { LeadFormView, LeadSetup, LeadView, StaffOption } from '@flydesk/sh
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardList, Link2Off, Megaphone, MessageCircle, Plus } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { SharingEditor } from '../inbox/auto-assign';
+import { useRegisterOptions } from '../lead-register/common';
+import { ImportHistory } from '../lead-register/history';
+import { LeadRegisterList } from '../lead-register/lead-list';
 import { Page } from '../staff-shell';
+import { TabBar } from '../ui/tabs';
 import { useToast } from '../toast';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -32,6 +37,42 @@ function fieldError(error: unknown, path: string): string | undefined {
  */
 export function LeadsPage() {
   const t = useTranslations('leads');
+  const tr = useTranslations('leadRegister');
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const options = useRegisterOptions();
+  const raw = params.get('tab');
+  const tabs = [
+    'register',
+    ...(options.data?.can.history ? (['imports'] as const) : []),
+    'forms',
+  ] as const;
+  const tab = (tabs as readonly string[]).includes(raw ?? '') ? (raw as LeadsTab) : 'register';
+  return (
+    <Page title={t('title')} permission="conversation.assign">
+      <TabBar
+        label={t('title')}
+        value={tab}
+        onChange={(k) => {
+          router.replace(`${pathname}?tab=${k}`, { scroll: false });
+        }}
+        tabs={tabs.map((k) => ({ key: k, label: tr(`tab.${k}`) }))}
+      />
+      {tab === 'register' ? (
+        <LeadRegisterList mine={false} importId={params.get('import') ?? undefined} />
+      ) : null}
+      {tab === 'imports' ? <ImportHistory /> : null}
+      {tab === 'forms' ? <MetaLeadForms /> : null}
+    </Page>
+  );
+}
+
+type LeadsTab = 'register' | 'imports' | 'forms';
+
+/** Meta lead forms (ADR 0041), as before. */
+function MetaLeadForms() {
+  const t = useTranslations('leads');
   const setup = useQuery({
     queryKey: SETUP_KEY,
     queryFn: () => api<LeadSetup>('/leads/setup'),
@@ -42,8 +83,8 @@ export function LeadsPage() {
   });
 
   return (
-    <Page title={t('title')} permission="conversation.assign">
-      <p className="-mt-3 text-sm text-muted">{t('help')}</p>
+    <>
+      <p className="text-sm text-muted">{t('help')}</p>
       {setup.isPending ? (
         <Spinner label={t('loading')} />
       ) : setup.error ? (
@@ -55,7 +96,7 @@ export function LeadsPage() {
           <RecentLeads forms={setup.data.forms} />
         </>
       )}
-    </Page>
+    </>
   );
 }
 

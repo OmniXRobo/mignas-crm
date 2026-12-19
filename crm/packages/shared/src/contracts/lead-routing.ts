@@ -22,6 +22,7 @@ export const LEAD_SOURCES = [
   'linkedin',
   'email',
   'manual',
+  'import',
   'api',
   'other',
 ] as const;

@@ -598,7 +598,7 @@ export const updateChatContactSchema = z
     statusId: z.uuid().nullable().optional(),
     /** Client details by field id (ADR 0044); null or an empty text clears one. Others are kept. */
     fields: z
-      .record(z.uuid(), z.string().trim().max(200).nullable())
+      .record(z.uuid(), z.string().trim().max(500).nullable())
       .refine((v) => Object.keys(v).length <= 50, 'Too many fields')
       .optional(),
     /** The client's deal (ADR 0064); only the parts sent change. */
