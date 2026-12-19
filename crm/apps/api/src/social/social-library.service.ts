@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@flydesk/db';
 import {
+  complianceBlock,
   distribute,
   existingGroupTimes,
+  openHolds,
   firstRun,
   loadProtectionSettings,
   loadPublishingSettings,
@@ -1573,10 +1575,26 @@ export class SocialLibraryService {
       include: { post: true },
     });
     if (!t) throw Problem.notFound();
-    if (t.status !== 'failed')
-      throw Problem.conflict('Only failed publications can be tried again.');
+    if (t.status !== 'failed' && t.status !== 'skipped')
+      throw Problem.conflict('Only failed or skipped publications can be tried again.');
     if (!this.canApprove(actor) && t.post.decidedBy === null)
       throw Problem.forbidden('An approver must approve this post first.');
+    // A skipped post was held back by a pause or the posting rules: tried again now, it must
+    // pass them as they are now, so changing the rules is enough to send it.
+    const held = (await openHolds(this.prisma.db, actor.organizationId)).accounts.get(t.accountId);
+    if (held) throw Problem.conflict(`Publishing on this account is paused: ${held}`);
+    if (t.status === 'skipped' && t.post.contentId) {
+      const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+      const block = await complianceBlock(this.prisma.db, {
+        accountId: t.accountId,
+        contentId: t.post.contentId,
+        slot: new Date(),
+        settings,
+        scheduleId: t.post.scheduleId,
+        excludePostId: t.postId,
+      });
+      if (block) throw Problem.conflict(block);
+    }
     await this.prisma.db.$transaction(async (tx) => {
       await tx.socialPostTarget.update({
         where: { id: t.id },
@@ -2114,7 +2132,7 @@ export class SocialLibraryService {
                 : t.status === 'failed'
                   ? t.error
                   : null,
-          canRetry: t.status === 'failed',
+          canRetry: t.status === 'failed' || t.status === 'skipped',
           caption: null,
           media: [],
         };

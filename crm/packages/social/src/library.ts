@@ -168,6 +168,9 @@ function localDay(at: Date, timeZone: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+/** Post statuses whose targets never reach the account: they do not count for the rules. */
+const GONE_POST_STATUSES = ['rejected', 'failed', 'draft_failed'];
+
 /**
  * Why this account may not get the post at `slot` under the business's posting rules, or null.
  * Checks the minimum gap between posts, the daily limit and repeats of the same content.
@@ -181,10 +184,16 @@ export async function complianceBlock(
     settings: SocialPublishingSettings;
     /** The run's schedule: its own earlier runs are wanted repeats, not duplicates (ADR 0061). */
     scheduleId?: string | null;
+    /** A post tried again is not its own neighbour. */
+    excludePostId?: string | null;
   },
 ): Promise<string | null> {
   const { accountId, contentId, slot, settings } = input;
   const live = { in: ['pending', 'published'] };
+  // Only posts that went out or still will: a rejected, failed or never-drafted post leaves
+  // nothing on the account, so it must not hold the next one back.
+  const going = { notIn: GONE_POST_STATUSES };
+  const others = input.excludePostId ? { id: { not: input.excludePostId } } : {};
   if (settings.minIntervalMinutes > 0) {
     const gap = settings.minIntervalMinutes * 60_000;
     const near = await db.socialPostTarget.count({
@@ -196,23 +205,24 @@ export async function complianceBlock(
             gt: new Date(slot.getTime() - gap),
             lt: new Date(slot.getTime() + gap),
           },
-          status: { notIn: ['rejected'] },
+          ...others,
+          status: going,
         },
       },
     });
     if (near > 0)
-      return `Another post goes to this account within ${String(settings.minIntervalMinutes)} minutes (posting rules).`;
+      return `Another post goes to this account within ${String(settings.minIntervalMinutes)} minutes (posting rules). Change "Minutes between posts" under Connected accounts → Publishing rules.`;
   }
   const day = localDay(slot, settings.timeZone);
   const today = await db.socialPostTarget.count({
     where: {
       accountId,
       status: live,
-      post: { scheduledFor: { gte: day.start, lt: day.end }, status: { notIn: ['rejected'] } },
+      post: { ...others, scheduledFor: { gte: day.start, lt: day.end }, status: going },
     },
   });
   if (today >= settings.maxPostsPerDay)
-    return `This account already has ${String(settings.maxPostsPerDay)} posts that day (posting rules).`;
+    return `This account already has ${String(settings.maxPostsPerDay)} posts that day (posting rules). Change "Most posts per day" under Connected accounts → Publishing rules.`;
   if (settings.duplicateWindowHours > 0) {
     const window = settings.duplicateWindowHours * 3_600_000;
     const same = await db.socialPostTarget.count({
@@ -228,7 +238,8 @@ export async function complianceBlock(
             gt: new Date(slot.getTime() - window),
             lt: new Date(slot.getTime() + window),
           },
-          status: { notIn: ['rejected'] },
+          ...others,
+          status: going,
         },
       },
     });

@@ -432,6 +432,95 @@ describe('publishing', () => {
     expect(skipped?.error).toBeTruthy();
   });
 
+  it('lets a person try a skipped post again once the posting rules allow it', async () => {
+    const skipped = (
+      (await manager.get('/api/v1/social/library/history').expect(200)).body as {
+        rows: SocialHistoryRow[];
+      }
+    ).rows.find((r) => r.status === 'skipped');
+    expect(skipped).toBeTruthy();
+    const results = (
+      (await manager.get('/api/v1/social/library/results?status=failed').expect(200)).body as {
+        rows: { id: string; canRetry: boolean }[];
+      }
+    ).rows;
+    expect(results.find((r) => r.id === `t:${skipped?.targetId ?? ''}`)?.canRetry).toBe(true);
+    // Still inside the duplicate window: tried again, it is refused with the reason.
+    const refused = await manager
+      .post(`/api/v1/social/library/history/${skipped?.targetId ?? ''}/retry`)
+      .expect(409);
+    expect(JSON.stringify(refused.body)).toContain('duplicate prevention');
+    // With the rule switched off, the same post goes out.
+    await manager
+      .put('/api/v1/social/library/settings')
+      .send({ minIntervalMinutes: 0, maxPostsPerDay: 100, duplicateWindowHours: 0 })
+      .expect(204);
+    try {
+      await manager
+        .post(`/api/v1/social/library/history/${skipped?.targetId ?? ''}/retry`)
+        .expect(204);
+      const before = published.length;
+      await sweepPublish(deps());
+      expect(published.length).toBe(before + 1);
+      const target = await db.socialPostTarget.findUniqueOrThrow({
+        where: { id: skipped?.targetId ?? '' },
+      });
+      expect(target.status).toBe('published');
+    } finally {
+      await manager
+        .put('/api/v1/social/library/settings')
+        .send({ minIntervalMinutes: 0, maxPostsPerDay: 100 })
+        .expect(204);
+    }
+  });
+
+  it('does not let a post that never went out hold back the next one', async () => {
+    await manager
+      .put('/api/v1/social/library/settings')
+      .send({ minIntervalMinutes: 30, maxPostsPerDay: 100 })
+      .expect(204);
+    // Three days ahead, clear of the posts made above.
+    const at = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000);
+    const { organizationId } = await db.socialAccount.findUniqueOrThrow({
+      where: { id: accountId },
+    });
+    const gone = await newContent('Never went out', 'A post that failed.');
+    const post = await db.socialPost.create({
+      data: {
+        organizationId,
+        status: 'failed',
+        source: 'library',
+        brief: 'Never went out',
+        scheduledFor: new Date(at.getTime() - 5 * 60_000),
+        contentId: gone.id,
+        targets: { create: { organizationId, accountId, platform: 'facebook', status: 'pending' } },
+      },
+    });
+    try {
+      const c = await newContent('Right after', 'Goes out anyway.');
+      await schedule({
+        contentId: c.id,
+        kind: 'once',
+        startAt: at.toISOString(),
+        accountIds: [accountId],
+      });
+      const later = new Date(at.getTime() + 1000);
+      await sweepSchedules(deps(), later);
+      const run = await db.socialPost.findFirstOrThrow({
+        where: { contentId: c.id },
+        include: { targets: true },
+      });
+      expect(run.targets.map((t) => [t.status, t.error])).toEqual([['pending', null]]);
+      await db.socialPost.delete({ where: { id: run.id } });
+    } finally {
+      await db.socialPost.delete({ where: { id: post.id } });
+      await manager
+        .put('/api/v1/social/library/settings')
+        .send({ minIntervalMinutes: 0, maxPostsPerDay: 100 })
+        .expect(204);
+    }
+  });
+
   it('retries a failed post, then lets a person try again', async () => {
     const c = await newContent('Failing post', 'FAIL on purpose');
     await schedule({ contentId: c.id, kind: 'now', accountIds: [accountId] });

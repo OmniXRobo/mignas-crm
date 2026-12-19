@@ -31,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Social media: posts held back by the posting rules (minutes between posts, posts per day, duplicate prevention) or a pause can be tried again from Publishing history; the retry checks the rules as they are now, so changing them in Publishing rules is enough to send the post, and a refusal says which rule and where to change it. Posts that never went out (failed, rejected or never drafted) no longer count against the next post on the same account.
 - Approving a post in Create Post emptied its caption, hashtags, links and settings; turning a lead team off reset its other settings. Changes now touch only what was changed (ADR 0062).
 
 ### Changed
