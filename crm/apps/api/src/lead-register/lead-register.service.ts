@@ -838,7 +838,8 @@ export class LeadRegisterService {
   }
 
   /** The number new chats open on: the main number of the consultant's department, or the oldest. */
-  private async mainAccount(organizationId: string, departmentId: string | null) {
+  /** The number new lead chats are opened on, by the consultant's department first. */
+  async mainAccount(organizationId: string, departmentId: string | null) {
     const rows = await this.prisma.db.channelAccount.findMany({
       where: {
         organizationId,

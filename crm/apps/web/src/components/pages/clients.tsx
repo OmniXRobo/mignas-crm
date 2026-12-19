@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
 import { Avatar } from '../inbox/chat-list';
+import { LeadsWithoutChat } from '../lead-register/leads-without-chat';
 import { StatusChip, useClientStatuses } from '../inbox/client-status';
 import { Page } from '../staff-shell';
 import { Button } from '../ui/button';
@@ -215,6 +216,9 @@ export function ClientsPage() {
           </Button>
         </div>
       ) : null}
+      {kind || status === 'resolved' ? null : (
+        <LeadsWithoutChat search={search} statusId={clientStatus} />
+      )}
     </Page>
   );
 }

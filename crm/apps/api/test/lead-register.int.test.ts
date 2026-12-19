@@ -8,11 +8,13 @@ import {
   type ImportSummary,
   matchColumns,
   type RegisterActivityView,
+  type ClientCard,
   type RegisterLeadView,
   type RegisterOptions,
   type UploadedImport,
 } from '@flydesk/shared';
 import type { Response } from 'supertest';
+import { LeadChatsService } from '../src/lead-register/lead-chats.service.js';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -126,6 +128,8 @@ async function myLeads(agent: Agent, q = ''): Promise<RegisterLeadView[]> {
 
 const started = new Date();
 let otherNumbers: string[] = [];
+let mainNumberId = '';
+let orgId = '';
 
 beforeAll(async () => {
   applyTestEnv();
@@ -145,7 +149,8 @@ beforeAll(async () => {
     where: { id: { in: otherNumbers } },
     data: { enabled: false },
   });
-  await db.channelAccount.create({
+  orgId = org.id;
+  const main = await db.channelAccount.create({
     data: {
       organizationId: org.id,
       branchId: branch.id,
@@ -156,6 +161,7 @@ beforeAll(async () => {
       departmentId: sales.id,
     },
   });
+  mainNumberId = main.id;
   admin = (await staff('lr.admin@demo.test', 'admin', 'management')).agent;
   const g = await staff('lr.gulf@demo.test', 'staff', 'sales', 'Gulf Consultant');
   gulf = g.agent;
@@ -607,6 +613,52 @@ describe('working the leads', () => {
       .post('/api/v1/lead-register/leads')
       .send({ name: 'Walk In', mobile: '+971 50 777 0099' })
       .expect(409);
+  });
+
+  it('shows leads without a chat on the client board, then opens their chat once a number is connected', async () => {
+    await db.channelAccount.update({ where: { id: mainNumberId }, data: { enabled: false } });
+    let lead: RegisterLeadView;
+    try {
+      lead = (
+        await nawaz
+          .post('/api/v1/lead-register/leads')
+          .send({ name: 'No Number Yet', mobile: '0507770088', budget: 90000 })
+          .expect(201)
+      ).body as RegisterLeadView;
+      expect(lead.conversationId).toBeNull();
+      const cards = (await nawaz.get('/api/v1/lead-register/board-cards').expect(200))
+        .body as ClientCard[];
+      expect(cards.find((c) => c.name === 'No Number Yet')).toMatchObject({
+        conversationId: null,
+        leadId: lead.id,
+        consultant: { id: nawazId },
+        deal: { valueMinor: 9_000_000, currency: 'AED' },
+      });
+      const others = (await gulf.get('/api/v1/lead-register/board-cards').expect(200))
+        .body as ClientCard[];
+      expect(others.map((c) => c.name)).not.toContain('No Number Yet');
+      const noChat = (await admin.get('/api/v1/lead-register/leads?chat=none').expect(200))
+        .body as { rows: RegisterLeadView[] };
+      expect(noChat.rows.map((l) => l.name)).toContain('No Number Yet');
+      expect(noChat.rows.every((l) => l.conversationId === null)).toBe(true);
+    } finally {
+      await db.channelAccount.update({ where: { id: mainNumberId }, data: { enabled: true } });
+    }
+    await app.get(LeadChatsService).attach(orgId);
+    const after = (await nawaz.get(`/api/v1/lead-register/leads/${lead.id}`).expect(200))
+      .body as RegisterLeadView;
+    expect(after.conversationId).not.toBeNull();
+    const chat = await db.conversation.findUniqueOrThrow({
+      where: { id: after.conversationId ?? '' },
+    });
+    expect(chat).toMatchObject({ channelAccountId: mainNumberId, assigneeId: nawazId });
+    const cards = (await nawaz.get('/api/v1/lead-register/board-cards').expect(200))
+      .body as ClientCard[];
+    expect(cards.map((c) => c.name)).not.toContain('No Number Yet');
+    const board = (await nawaz.get('/api/v1/inbox/client-board').expect(200)).body as {
+      cards: ClientCard[];
+    };
+    expect(board.cards.find((c) => c.name === 'No Number Yet')?.conversationId).toBe(chat.id);
   });
 });
 

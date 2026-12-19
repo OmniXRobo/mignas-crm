@@ -1,6 +1,6 @@
 'use client';
 
-import type { RegisterOptions } from '@flydesk/shared';
+import type { ClientBoard, ClientCard, RegisterOptions } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale } from 'next-intl';
 import { api } from '@/lib/api';
@@ -36,3 +36,16 @@ export function amount(v: string): number | null | undefined {
 }
 
 export const TEMPLATE_URL = '/api/v1/lead-register/template';
+
+/**
+ * The client board with the leads that have no WhatsApp chat yet (ADR 0067), so imported and
+ * hand-typed leads show on the board and the wall screen like every other client.
+ */
+export async function clientBoardWithLeads(query: URLSearchParams): Promise<ClientBoard> {
+  const qs = query.toString();
+  const [board, leads] = await Promise.all([
+    api<ClientBoard>(`/inbox/client-board?${qs}`),
+    api<ClientCard[]>(`/lead-register/board-cards?${qs}`),
+  ]);
+  return { ...board, cards: [...board.cards, ...leads] };
+}

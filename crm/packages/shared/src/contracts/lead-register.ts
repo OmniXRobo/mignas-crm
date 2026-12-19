@@ -459,6 +459,8 @@ export const registerLeadQuerySchema = z.object({
   followUpTo: z.iso.date().optional(),
   source: z.string().trim().max(40).optional(),
   importId: z.uuid().optional(),
+  /** "none": only leads without a WhatsApp chat yet. */
+  chat: z.enum(['none']).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });
 export type RegisterLeadQuery = z.output<typeof registerLeadQuerySchema>;
