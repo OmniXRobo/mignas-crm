@@ -2,13 +2,12 @@
 
 import {
   PIPELINE_STAGES,
-  type ClientBoard,
   type ClientCard,
   type ClientFieldView,
   type ClientStatusView,
   type ConversationDetail,
 } from '@flydesk/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Clock,
   Monitor,
@@ -24,6 +23,8 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
+import { clientBoardWithLeads } from '../lead-register/common';
+import { LeadDetailsDialog } from '../lead-register/lead-details';
 import { useDates } from '@/lib/format';
 import { ClientDetails } from '../inbox/client-fields';
 import { ChatClientStatus, StatusChip } from '../inbox/client-status';
@@ -70,14 +71,15 @@ export function BoardPage() {
     };
   }, [typed]);
 
+  const qc = useQueryClient();
   const board = useQuery({
     queryKey: ['inbox', 'board', { search, showClosed }],
     queryFn: () =>
-      api<ClientBoard>(
-        `/inbox/client-board?${new URLSearchParams({
+      clientBoardWithLeads(
+        new URLSearchParams({
           closed: String(showClosed),
           ...(search ? { search } : {}),
-        }).toString()}`,
+        }),
       ),
     placeholderData: (prev) => prev,
   });
@@ -245,12 +247,20 @@ export function BoardPage() {
           )}
         </>
       )}
-      {open ? (
+      {open?.conversationId ? (
         <CardDetails
           card={open}
           fields={board.data?.fields ?? []}
           onClose={() => {
             setOpen(null);
+          }}
+        />
+      ) : open?.leadId ? (
+        <LeadDetailsDialog
+          id={open.leadId}
+          onClose={() => {
+            setOpen(null);
+            void qc.invalidateQueries({ queryKey: ['inbox', 'board'] });
           }}
         />
       ) : null}

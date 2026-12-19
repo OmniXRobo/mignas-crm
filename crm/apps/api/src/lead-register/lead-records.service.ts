@@ -18,6 +18,10 @@ import {
   type RegisterLeadQuery,
   type RegisterLeadView,
   registerStatusFor,
+  type ClientCard,
+  type clientBoardQuerySchema,
+  type DealSide,
+  toStage,
   scopeFilter,
   zonedParts,
   zonedTimeToUtc,
@@ -35,10 +39,13 @@ import {
   type RowContext,
   sha256,
 } from './lead-register.service.js';
+import { fieldValues } from '../inbox/client-fields.js';
+import { hiddenUserIds } from '../users/founder-privacy.js';
 import type { ParsedRow } from './rows.js';
 import type { WriteSheet } from './sheets.js';
 
 const PAGE = 50;
+const BOARD_LIMIT = 500;
 const EXPORT_LIMIT = 20_000;
 const ZONE = 'Asia/Dubai';
 
@@ -147,6 +154,7 @@ export class LeadRecordsService {
     if (q.consultantId) and.push({ assigneeId: q.consultantId });
     if (q.source) and.push({ source: q.source });
     if (q.importId) and.push({ importId: q.importId });
+    if (q.chat === 'none') and.push({ conversationId: null, contactId: { not: null } });
     if (q.filter === 'waiting') and.push({ firstResponseAt: null });
     if (q.filter === 'answered') and.push({ firstResponseAt: { not: null } });
     if (q.from || q.to) {
@@ -227,6 +235,124 @@ export class LeadRecordsService {
       });
     }
     return and;
+  }
+
+  // ───────────── Client board ─────────────
+
+  /**
+   * Leads with no WhatsApp chat yet (no number connected, or an email only), as client board
+   * cards, so imported and hand-typed leads show on the board like every other client. Cards with
+   * a chat come from the inbox's board; a customer with any chat is left to it.
+   */
+  async boardCards(
+    actor: StaffActor,
+    q: z.output<typeof clientBoardQuerySchema>,
+  ): Promise<ClientCard[]> {
+    const and: Prisma.LeadIntakeWhereInput[] = [
+      await this.scope(actor, 'lead.read'),
+      { conversationId: null, contactId: { not: null } },
+    ];
+    if (q.assigneeId === 'none') and.push({ assigneeId: null });
+    else if (q.assigneeId) and.push({ assigneeId: q.assigneeId });
+    const intakes = await this.prisma.db.leadIntake.findMany({
+      where: { AND: and },
+      distinct: ['contactId'],
+      orderBy: [{ contactId: 'asc' }, { createdAt: 'desc' }],
+      select: { id: true, contactId: true, assigneeId: true },
+      take: BOARD_LIMIT,
+    });
+    const byContact = new Map(intakes.map((i) => [i.contactId ?? '', i]));
+    const cAnd: Prisma.ContactWhereInput[] = [
+      { id: { in: [...byContact.keys()] } },
+      { deletedAt: null, mergedIntoId: null, conversations: { none: {} } },
+    ];
+    if (q.closed === 'false')
+      cAnd.push({ OR: [{ statusId: null }, { status: { closed: false } }] });
+    if (q.search) {
+      const digits = q.search.replace(/[^\d]/g, '');
+      cAnd.push({
+        OR: [
+          { displayName: { contains: q.search, mode: 'insensitive' } },
+          ...(digits.length >= 4 ? [{ identities: { some: { waId: { contains: digits } } } }] : []),
+        ],
+      });
+    }
+    const [contacts, names, hidden, org] = await Promise.all([
+      this.prisma.db.contact.findMany({
+        where: { AND: cAnd },
+        select: {
+          id: true,
+          displayName: true,
+          fields: true,
+          statusChangedAt: true,
+          createdAt: true,
+          dealSide: true,
+          dealValueMinor: true,
+          dealCurrency: true,
+          commissionMinor: true,
+          status: {
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              closed: true,
+              stage: true,
+              deletedAt: true,
+            },
+          },
+          identities: { where: { channel: 'whatsapp' }, select: { phoneE164: true }, take: 1 },
+        },
+      }),
+      this.register.names(
+        actor,
+        intakes.map((i) => i.assigneeId),
+      ),
+      hiddenUserIds(this.prisma, actor),
+      this.prisma.db.organization.findUnique({
+        where: { id: actor.organizationId },
+        select: { baseCurrency: true },
+      }),
+    ]);
+    const base = org?.baseCurrency ?? 'AED';
+    return contacts.flatMap((c) => {
+      const lead = byContact.get(c.id);
+      if (!lead) return [];
+      const st = c.status && !c.status.deletedAt ? c.status : null;
+      const held = lead.assigneeId !== null && hidden.includes(lead.assigneeId);
+      const name = lead.assigneeId ? names.get(lead.assigneeId) : undefined;
+      const card: ClientCard = {
+        conversationId: null,
+        leadId: lead.id,
+        contactId: c.id,
+        name: c.displayName,
+        phone: c.identities[0]?.phoneE164 ?? null,
+        status: st
+          ? {
+              id: st.id,
+              name: st.name,
+              color: st.color as LabelColor,
+              closed: st.closed,
+              stage: toStage(st.stage),
+            }
+          : null,
+        statusChangedAt: (c.statusChangedAt ?? c.createdAt).toISOString(),
+        deal:
+          c.dealSide !== null || c.dealValueMinor !== null || c.commissionMinor !== null
+            ? {
+                side: (c.dealSide as DealSide | null) ?? null,
+                valueMinor: c.dealValueMinor === null ? null : Number(c.dealValueMinor),
+                currency: c.dealCurrency ?? base,
+                commissionMinor: c.commissionMinor === null ? null : Number(c.commissionMinor),
+              }
+            : null,
+        consultant:
+          lead.assigneeId && name !== undefined && !held ? { id: lead.assigneeId, name } : null,
+        heldByManagement: held,
+        fields: fieldValues(c.fields),
+        lastMessageAt: null,
+      };
+      return [card];
+    });
   }
 
   // ───────────── List ─────────────

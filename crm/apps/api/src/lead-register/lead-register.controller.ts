@@ -15,6 +15,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   IMPORT_MAX_BYTES,
+  clientBoardQuerySchema,
+  type ClientCard,
   importCommitSchema,
   type ImportPreview,
   importSettingsSchema,
@@ -155,6 +157,16 @@ export class LeadRegisterController {
   ): Promise<void> {
     const sheet = await this.records.export(actor, q);
     sendXlsx(res, `Lead Register ${stamp()}.xlsx`, writeXlsx([sheet]));
+  }
+
+  /** Leads without a WhatsApp chat yet, as client board cards (ADR 0067). */
+  @Can('conversation.read')
+  @Get('board-cards')
+  boardCards(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(clientBoardQuerySchema)) q: z.output<typeof clientBoardQuerySchema>,
+  ): Promise<ClientCard[]> {
+    return this.records.boardCards(actor, q);
   }
 
   @Can('conversation.read')
