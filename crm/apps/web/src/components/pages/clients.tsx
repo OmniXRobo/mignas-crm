@@ -12,6 +12,7 @@ import { Avatar } from '../inbox/chat-list';
 import { LeadsWithoutChat } from '../lead-register/leads-without-chat';
 import { StatusChip, useClientStatuses } from '../inbox/client-status';
 import { Page } from '../staff-shell';
+import { looksLikePhone, MaskedPhone, maskPhone } from '../ui/masked-phone';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Select } from '../ui/field';
@@ -175,11 +176,15 @@ export function ClientsPage() {
                       className="flex items-center gap-3 font-medium text-link hover:underline"
                     >
                       <Avatar name={c.contact.displayName} />
-                      <span dir="auto">{c.contact.displayName}</span>
+                      <span dir="auto">
+                        {looksLikePhone(c.contact.displayName)
+                          ? maskPhone(c.contact.displayName)
+                          : c.contact.displayName}
+                      </span>
                     </Link>
                   </td>
-                  <td className="px-4 py-2 whitespace-nowrap" dir="ltr">
-                    {c.contact.phone ?? '—'}
+                  <td className="px-4 py-2 whitespace-nowrap">
+                    {c.contact.phone ? <MaskedPhone phone={c.contact.phone} /> : '—'}
                   </td>
                   <td className="px-4 py-2">
                     {(CONTACT_TYPES as readonly string[]).includes(c.contact.type)

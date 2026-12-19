@@ -9,6 +9,7 @@ import { useDates } from '@/lib/format';
 import { Avatar } from '../inbox/chat-list';
 import { StatusChip } from '../inbox/client-status';
 import { Button } from '../ui/button';
+import { looksLikePhone, MaskedPhone, maskPhone } from '../ui/masked-phone';
 import { Card } from '../ui/card';
 import { ProblemNote } from '../ui/problem';
 import { LeadDetailsDialog } from './lead-details';
@@ -65,7 +66,8 @@ export function LeadsWithoutChat({ search, statusId }: { search: string; statusI
             </thead>
             <tbody>
               {rows.map((l) => {
-                const name = l.name ?? l.mobile ?? l.email ?? '—';
+                const raw = l.name ?? l.mobile ?? l.email ?? '—';
+                const name = looksLikePhone(raw) ? maskPhone(raw) : raw;
                 return (
                   <tr key={l.id} className="border-t border-line hover:bg-surface2/60">
                     <td className="px-4 py-2">
@@ -80,8 +82,8 @@ export function LeadsWithoutChat({ search, statusId }: { search: string; statusI
                         <span dir="auto">{name}</span>
                       </button>
                     </td>
-                    <td className="px-4 py-2 whitespace-nowrap" dir="ltr">
-                      {l.mobile ?? l.email ?? '—'}
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {l.mobile ? <MaskedPhone phone={l.mobile} /> : (l.email ?? '—')}
                     </td>
                     <td className="px-4 py-2">
                       {l.status ? <StatusChip status={l.status} /> : '—'}
