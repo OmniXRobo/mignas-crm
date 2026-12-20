@@ -14,6 +14,7 @@ import {
   type SocialContentView,
   type SocialLibraryOptions,
   type SocialScheduleView,
+  SOCIAL_PLATFORM_INFO,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, Plus, Send, Sparkles, X } from 'lucide-react';
@@ -585,7 +586,10 @@ export function CreateTab({
               variant="secondary"
               onClick={() => {
                 setTargets({
-                  accountIds: options.accounts.filter((a) => a.publish).map((a) => a.id),
+                  // Video-only platforms (YouTube) are ticked by hand: photo posts cannot go there.
+                  accountIds: options.accounts
+                    .filter((a) => a.publish && SOCIAL_PLATFORM_INFO[a.platform].publish)
+                    .map((a) => a.id),
                   destinationIds: options.destinations.filter((d) => d.enabled).map((d) => d.id),
                   groupIds: [],
                 });

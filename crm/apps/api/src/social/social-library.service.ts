@@ -316,7 +316,11 @@ export class SocialLibraryService {
         id: a.id,
         name: a.name,
         platform: a.platform,
-        publish: a.enabled && SOCIAL_PLATFORM_INFO[a.platform].publish,
+        // YouTube publishes videos only (ADR 0068); the Create Post screen checks the format.
+        publish:
+          a.enabled &&
+          (SOCIAL_PLATFORM_INFO[a.platform].publish ||
+            Boolean(SOCIAL_PLATFORM_INFO[a.platform].publishVideo)),
       })),
       destinations: destinations.map((d) => this.destinationView(d)),
       groups: groups.map((g) => this.groupView(g)),
@@ -2129,7 +2133,7 @@ export class SocialLibraryService {
               ? `Not published: ${t.error ?? 'skipped.'}`
               : t.status === 'pending' && t.error
                 ? `Trying again: ${t.error}`
-                : t.status === 'failed'
+                : t.status === 'failed' || t.status === 'published'
                   ? t.error
                   : null,
           canRetry: t.status === 'failed' || t.status === 'skipped',

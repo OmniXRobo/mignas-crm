@@ -523,6 +523,7 @@ export interface SocialDashboardView {
 }
 
 export interface SocialLibraryOptions {
+  /** `publish`: the CRM publishes there by itself (YouTube: videos only, ADR 0068). */
   accounts: { id: string; name: string; platform: SocialPlatform; publish: boolean }[];
   destinations: ManualDestinationView[];
   groups: PublishingGroupView[];

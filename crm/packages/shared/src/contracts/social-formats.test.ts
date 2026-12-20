@@ -20,7 +20,7 @@ describe('post formats per platform (ADR 0062)', () => {
     expect(formatSpec('facebook', 'reel')?.support).toBe('auto');
     expect(formatSpec('instagram', 'carousel')?.maxPhotos).toBe(10);
     expect(formatSpec('x', 'multi_photo')?.maxPhotos).toBe(4);
-    expect(formatSpec('youtube', 'short')?.support).toBe('assisted');
+    expect(formatSpec('youtube', 'short')?.support).toBe('auto');
   });
 
   it('lists the formats of the connected platforms only', () => {

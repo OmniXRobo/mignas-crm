@@ -29,6 +29,11 @@ export interface SocialPlatformInfo {
   comments: boolean;
   /** Approved posts with an image publish automatically. */
   publish: boolean;
+  /**
+   * Library videos publish automatically, though text and photo posts cannot (YouTube, whose API
+   * uploads videos only; ADR 0068).
+   */
+  publishVideo?: boolean;
   /** The image size the AI cuts for this platform (the platform's recommended feed size). */
   image: { width: number; height: number };
   /** Longest caption the platform takes. */
@@ -88,6 +93,7 @@ export const SOCIAL_PLATFORM_INFO: Record<SocialPlatform, SocialPlatformInfo> = 
     dms: false,
     comments: true,
     publish: false,
+    publishVideo: true,
     image: { width: 1280, height: 720 },
     captionMax: 5000,
     limitKey: 'youtube',

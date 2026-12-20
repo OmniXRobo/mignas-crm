@@ -26,11 +26,15 @@ export interface PublishInput {
   postType?: PostType | null;
   /** The second and later photos of a multi-photo post or carousel, in order. */
   extraImages?: { bytes: Uint8Array; publicUrl: string | null }[];
+  /** The post's title (the content's title), for platforms that need one (YouTube). */
+  title?: string | null;
 }
 
 export interface PublishResult {
   externalId: string;
   url: string | null;
+  /** Published, but with something staff should know (say YouTube kept a video private). */
+  note?: string | null;
 }
 
 export interface PollResult {
@@ -52,7 +56,7 @@ export interface SocialAdapter {
     text: string,
   ): Promise<{ externalId: string }>;
   publish?(ctx: AdapterContext, input: PublishInput): Promise<PublishResult>;
-  /** The adapter publishes videos too (Facebook Page videos, Instagram Reels). */
+  /** The adapter publishes videos too (Facebook Page videos, Instagram Reels, YouTube). */
   publishesVideo?: boolean;
   poll?(ctx: AdapterContext): Promise<PollResult>;
   /** Minutes between polls. */

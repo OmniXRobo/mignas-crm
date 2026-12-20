@@ -128,8 +128,12 @@ export function PlatformCard({
             <Badge tone={info.comments ? 'success' : 'neutral'}>
               {info.comments ? t('can.comments') : t('cannot.comments')}
             </Badge>
-            <Badge tone={info.publish ? 'success' : 'neutral'}>
-              {info.publish ? t('can.publish') : t('cannot.publish')}
+            <Badge tone={info.publish || info.publishVideo ? 'success' : 'neutral'}>
+              {info.publish
+                ? t('can.publish')
+                : info.publishVideo
+                  ? t('can.publishVideo')
+                  : t('cannot.publish')}
             </Badge>
           </div>
         </div>

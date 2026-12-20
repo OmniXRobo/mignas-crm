@@ -198,7 +198,13 @@ function ResultLine({ row: r }: { row: SocialResultRow }) {
       <td className="p-2 whitespace-nowrap">{r.publishedAt ? d.dateTime(r.publishedAt) : '—'}</td>
       <td className="p-2">
         <Badge tone={TONE[r.status]}>{t(`history.status.${r.status}`)}</Badge>
-        {r.error ? <p className="mt-1 max-w-[260px] text-xs text-danger">{r.error}</p> : null}
+        {r.error ? (
+          <p
+            className={`mt-1 max-w-[260px] text-xs ${r.status === 'published' ? 'text-muted' : 'text-danger'}`}
+          >
+            {r.error}
+          </p>
+        ) : null}
         <ProblemNote error={retry.error} />
       </td>
       <td className="p-2">

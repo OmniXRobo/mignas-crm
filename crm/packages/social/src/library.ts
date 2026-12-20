@@ -456,7 +456,7 @@ export async function planRun(
       manual(spec.note ?? `${info.label} ${POST_TYPE_LABEL[type]}: posted by hand.`);
       continue;
     }
-    if (!info.publish || !adapter?.publish) {
+    if ((!info.publish && !info.publishVideo) || !adapter?.publish) {
       manual(`${info.label} does not allow publishing through its API for this account yet.`);
       continue;
     }
@@ -474,7 +474,7 @@ export async function planRun(
       (type === 'video' || type === 'reel' || type === 'short' || type === 'story');
     if (usesVideo && !adapter.publishesVideo) {
       manual(
-        `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook and Instagram).`,
+        `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook, Instagram and YouTube).`,
       );
       continue;
     }

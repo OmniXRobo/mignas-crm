@@ -1857,7 +1857,8 @@
     "can": {
       "dms": "Messages",
       "comments": "Comments",
-      "publish": "Auto-posting"
+      "publish": "Auto-posting",
+      "publishVideo": "Video auto-posting"
     },
     "cannot": {
       "dms": "No messages",
@@ -1869,7 +1870,7 @@
       "instagram": "Connected through its Facebook Page. Message replies within 24 hours; posts need a picture and the server's public address.",
       "linkedin": "Posts and comment replies on company pages. LinkedIn has no API for page messages. Needs LinkedIn's approval of the Community Management API.",
       "x": "Posts, replies, mentions and messages. X charges per call (pay per use), so mentions and messages are read every 15 minutes.",
-      "youtube": "Comments on your videos come in and can be answered. YouTube has no messages, and its API only uploads videos, so picture posts cannot go there.",
+      "youtube": "Comments on your videos come in and can be answered, and videos and Shorts from the library are uploaded automatically. YouTube has no messages, and its API only uploads videos, so text and picture posts cannot go there. Uploads count against your Google Cloud project's daily upload limit.",
       "tiktok": "Not available yet. TikTok's messaging API needs TikTok's approval and does not work for accounts registered in the EU, UK or Switzerland; posting needs an audit, and TikTok asks the person to confirm each post in the app.",
       "snapchat": "Not available yet. Snapchat has no API for messages with customers; publishing to a Public Profile needs access from Snap."
     },

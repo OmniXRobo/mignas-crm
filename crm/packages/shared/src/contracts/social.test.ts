@@ -45,6 +45,7 @@ describe('social platforms', () => {
 
   it('does not publish picture posts to YouTube, nor offer DMs on LinkedIn or YouTube', () => {
     expect(PUBLISH_PLATFORMS).not.toContain('youtube');
+    expect(SOCIAL_PLATFORM_INFO.youtube.publishVideo).toBe(true);
     expect(SOCIAL_PLATFORM_INFO.linkedin.dms).toBe(false);
     expect(SOCIAL_PLATFORM_INFO.youtube.dms).toBe(false);
     expect(OAUTH_PLATFORMS).toEqual(['youtube', 'linkedin', 'x']);
