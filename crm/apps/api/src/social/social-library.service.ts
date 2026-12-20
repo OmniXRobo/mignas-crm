@@ -2142,6 +2142,11 @@ export class SocialLibraryService {
         };
       }),
       ...tasks.map((t): SocialResultRow => {
+        // The files meant for this place: a video-only platform (YouTube) gets only the videos.
+        const all = (t.post.content?.media ?? [])
+          .filter((m) => !m.platforms.length || m.platforms.includes(t.kind))
+          .map((m) => this.fileView(m));
+        const files = t.kind === 'youtube' ? all.filter((m) => m.kind === 'video') : all;
         const status: ResultStatus =
           t.status === 'done'
             ? 'published'
@@ -2161,7 +2166,7 @@ export class SocialLibraryService {
           platform: t.kind,
           destination: t.destinationName,
           destinationUrl: t.destinationUrl,
-          postType: null,
+          postType: files.some((m) => m.kind === 'video') ? 'video' : files.length ? 'photo' : null,
           scheduledAt: t.dueAt.toISOString(),
           publishedAt: t.status === 'done' ? (t.doneAt?.toISOString() ?? null) : null,
           status,
@@ -2176,7 +2181,7 @@ export class SocialLibraryService {
                   : null,
           canRetry: false,
           caption: t.caption,
-          media: (t.post.content?.media ?? []).map((m) => this.fileView(m)),
+          media: files,
         };
       }),
     ];

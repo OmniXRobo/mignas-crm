@@ -248,7 +248,13 @@ function ResultLine({ row: r }: { row: SocialResultRow }) {
                   className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-primary hover:bg-surface2"
                 >
                   <Download className="size-4" aria-hidden />
-                  {t('history.download', { n: i + 1 })}
+                  {m.kind === 'video'
+                    ? t('history.downloadVideo', {
+                        n: r.media.slice(0, i + 1).filter((x) => x.kind === 'video').length,
+                      })
+                    : t('history.download', {
+                        n: r.media.slice(0, i + 1).filter((x) => x.kind !== 'video').length,
+                      })}
                 </a>
               ))}
             </>
