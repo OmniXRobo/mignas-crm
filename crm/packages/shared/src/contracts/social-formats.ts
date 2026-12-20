@@ -167,6 +167,13 @@ export const PLATFORM_FORMATS: Record<FormatTarget, Partial<Record<PostType, For
   },
 };
 
+/** Video formats that stand in for each other where a platform lacks the one chosen. */
+const VIDEO_ALIASES: Partial<Record<PostType, PostType[]>> = {
+  video: ['reel', 'short'],
+  reel: ['short', 'video'],
+  short: ['reel', 'video'],
+};
+
 /** How a platform takes this format, or null when it does not offer it. */
 export function formatSpec(target: FormatTarget, type: PostType): FormatSpec | null {
   return PLATFORM_FORMATS[target][type] ?? null;
@@ -186,7 +193,12 @@ export function resolvePostType(
   target: FormatTarget,
   media: { photos: number; videos: number },
 ): PostType {
-  if (type !== 'auto') return type;
+  if (type !== 'auto') {
+    if (formatSpec(target, type)) return type;
+    // Platforms name their video formats differently: a video post goes to Instagram as a Reel,
+    // a Reel goes to YouTube as a Short, and so on.
+    return VIDEO_ALIASES[type]?.find((t) => formatSpec(target, t)) ?? type;
+  }
   if (media.videos) return target === 'instagram' ? 'reel' : 'video';
   if (media.photos > 1 && formatSpec(target, 'multi_photo')) return 'multi_photo';
   if (media.photos > 1 && formatSpec(target, 'carousel')) return 'carousel';
