@@ -555,6 +555,32 @@ describe('publishing', () => {
 });
 
 describe('schedules', () => {
+  it('still posts a run picked up seconds late when catch-up is 0', async () => {
+    await manager
+      .put('/api/v1/social/library/settings')
+      .send({ minIntervalMinutes: 0, maxPostsPerDay: 100, catchUpMinutes: 0 })
+      .expect(204);
+    try {
+      const c = await newContent('On time', 'Posted at its time.');
+      const at = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 5 * 86_400_000);
+      const s = await schedule({
+        contentId: c.id,
+        kind: 'once',
+        startAt: at.toISOString(),
+        accountIds: [accountId],
+      });
+      // The sweep runs every 15 seconds, so a run is always found a little after its time.
+      await sweepSchedules(deps(), new Date(at.getTime() + 20_000));
+      expect(await db.socialPost.count({ where: { scheduleId: s.id } })).toBe(1);
+      await db.socialPost.deleteMany({ where: { scheduleId: s.id } });
+    } finally {
+      await manager
+        .put('/api/v1/social/library/settings')
+        .send({ minIntervalMinutes: 0, maxPostsPerDay: 100 })
+        .expect(204);
+    }
+  });
+
   it('runs a recurring schedule once per slot, even if the sweep repeats', async () => {
     const c = await newContent('Daily tip', 'Tip of the day.');
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());

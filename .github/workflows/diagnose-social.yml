@@ -1,0 +1,82 @@
+name: Diagnose social publishing
+
+# Read-only look at production when social posts stop going out: the worker's state, the social
+# job queue, and counts of schedules, posts and publishing pauses. It changes nothing on the
+# server. Started by hand (Actions → Diagnose social publishing → Run workflow) and, like a
+# deploy, waits for the production approval.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagnose-social
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    name: Social publishing on production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+    steps:
+      - name: SSH setup
+        env:
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+      - name: Read the worker, queue and database
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          SSH_USER: ${{ secrets.PRODUCTION_USER }}
+        run: |
+          ssh_() { ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" "$@"; }
+          ssh_ 'bash -s' <<'REMOTE'
+          set -uo pipefail
+          fd() { /srv/flydesk/current/infra/scripts/fd "$@"; }
+          section() { printf '\n===== %s =====\n' "$1"; }
+          sql() { fd exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=0 -P pager=off' <<< "$1"; }
+
+          section 'Containers'
+          fd ps --format 'table {{.Service}}\t{{.Status}}\t{{.Image}}'
+
+          section 'Worker log: social lines and errors, last 72 hours'
+          fd logs --no-color --since 72h worker 2>&1 | grep -iE 'social|error|warn|started|shutting' | tail -n 300
+
+          section 'Social job queue (BullMQ)'
+          fd exec -T redis sh -c '
+            for k in wait paused active prioritized; do printf "%s: " "$k"; redis-cli --no-auth-warning LLEN "bull:social:$k" 2>/dev/null || redis-cli --no-auth-warning ZCARD "bull:social:$k"; done
+            for k in delayed completed failed stalled-check; do printf "%s: " "$k"; redis-cli --no-auth-warning ZCARD "bull:social:$k" 2>/dev/null; done
+            printf "schedulers: "; redis-cli --no-auth-warning ZRANGE bull:social:repeat 0 -1 WITHSCORES | paste -sd " "
+            echo "active jobs:"; for id in $(redis-cli --no-auth-warning LRANGE bull:social:active 0 -1); do redis-cli --no-auth-warning HMGET "bull:social:$id" name timestamp processedOn attemptsMade failedReason | paste -sd "|"; done
+            echo "last failed:"; for id in $(redis-cli --no-auth-warning ZREVRANGE bull:social:failed 0 9); do redis-cli --no-auth-warning HMGET "bull:social:$id" name finishedOn failedReason | paste -sd "|"; done
+          '
+
+          section 'Database: schedules, posts, targets and pauses'
+          sql "
+          SELECT now() AS db_now;
+          SELECT kind, status, count(*) AS n, count(*) FILTER (WHERE next_run_at <= now()) AS overdue,
+                 min(next_run_at) AS oldest_next_run
+            FROM social_schedules GROUP BY 1, 2 ORDER BY 1, 2;
+          SELECT kind, status, next_run_at, last_run_at, run_count, left(last_error, 200) AS last_error
+            FROM social_schedules WHERE status IN ('active', 'awaiting_approval')
+            ORDER BY next_run_at NULLS LAST LIMIT 20;
+          SELECT status, count(*) AS n, max(scheduled_for) AS latest FROM social_posts GROUP BY 1 ORDER BY 1;
+          SELECT t.platform, t.status, count(*) AS n, max(t.updated_at) AS last_change
+            FROM social_post_targets t GROUP BY 1, 2 ORDER BY 1, 2;
+          SELECT p.status AS post_status, t.platform, t.status, t.attempts, p.scheduled_for, t.updated_at,
+                 left(t.error, 300) AS error
+            FROM social_post_targets t JOIN social_posts p ON p.id = t.post_id
+            ORDER BY t.updated_at DESC LIMIT 25;
+          SELECT scope, kind, platform, created_at, left(message, 200) AS message
+            FROM social_publishing_holds WHERE resolved_at IS NULL ORDER BY created_at;
+          SELECT action, outcome, count(*) AS n, max(created_at) AS latest
+            FROM audit_logs WHERE action LIKE 'social%' AND created_at > now() - interval '4 days'
+            GROUP BY 1, 2 ORDER BY latest DESC;
+          "
+          REMOTE
