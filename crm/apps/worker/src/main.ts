@@ -4,6 +4,7 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { LIVE_CHANNEL, type LiveEvent, type LiveTopic } from '@flydesk/shared';
 import { loadEnv } from './env.js';
+import { JOB_RETENTION, pruneFinishedJobs } from './queue-hygiene.js';
 import {
   downloadPendingMedia,
   fileLeads,
@@ -160,8 +161,28 @@ function live(topics: LiveTopic[]): void {
 const MAINTENANCE = 'maintenance';
 const DOMAIN_EVENTS = 'domain-events';
 
-const maintenance = new Queue(MAINTENANCE, { connection: redis });
-const domainEvents = new Queue(DOMAIN_EVENTS, { connection: redis });
+// A full Redis refuses every queue command; clear old finished jobs before anything else.
+try {
+  const removed = await pruneFinishedJobs(
+    {
+      zcard: (k) => redis.zcard(k),
+      zrange: (k, a, b) => redis.zrange(k, String(a), String(b)),
+      unlink: (...keys) => redis.unlink(...keys),
+      zrem: (k, ...members) => redis.zrem(k, ...members),
+    },
+    [MAINTENANCE, DOMAIN_EVENTS, 'media', 'leads', 'store', 'push', 'social'],
+  );
+  if (Object.values(removed).some(Boolean))
+    log.warn('old finished jobs removed from Redis', removed);
+} catch (e) {
+  log.error('finished jobs not cleaned', { error: String(e) });
+}
+
+const maintenance = new Queue(MAINTENANCE, { connection: redis, defaultJobOptions: JOB_RETENTION });
+const domainEvents = new Queue(DOMAIN_EVENTS, {
+  connection: redis,
+  defaultJobOptions: JOB_RETENTION,
+});
 
 // Schedules are upserted on every start, so changing them here is enough.
 await maintenance.upsertJobScheduler(
@@ -189,10 +210,10 @@ await maintenance.upsertJobScheduler('webhook-sweep', { every: 60_000 }, { name:
 // Follow-ups and tasks due soon go under the person's bell (ADR 0062).
 await maintenance.upsertJobScheduler('task-reminders', { every: 60_000 }, { name: 'tasks.remind' });
 // Media has its own queue so a large download never delays the outbox or webhooks.
-const mediaQueue = new Queue('media', { connection: redis });
+const mediaQueue = new Queue('media', { connection: redis, defaultJobOptions: JOB_RETENTION });
 await mediaQueue.upsertJobScheduler('media-sweep', { every: 3000 }, { name: 'media.sweep' });
 // Leads call Meta for each lead's answers, so they wait on their own queue too.
-const leadsQueue = new Queue('leads', { connection: redis });
+const leadsQueue = new Queue('leads', { connection: redis, defaultJobOptions: JOB_RETENTION });
 await leadsQueue.upsertJobScheduler('leads-sweep', { every: 5000 }, { name: 'leads.sweep' });
 // Lead automation (ADR 0052): first replies and escalation every minute, Meta campaigns nightly.
 await leadsQueue.upsertJobScheduler(
@@ -206,7 +227,7 @@ await leadsQueue.upsertJobScheduler(
   { name: 'leads.meta-sync' },
 );
 // Payment checks call public blockchain APIs, so they get their own queue as well.
-const storeQueue = new Queue('store', { connection: redis });
+const storeQueue = new Queue('store', { connection: redis, defaultJobOptions: JOB_RETENTION });
 await storeQueue.upsertJobScheduler(
   'payments-sweep',
   { every: 15_000 },
@@ -218,7 +239,7 @@ await storeQueue.upsertJobScheduler(
   { name: 'licences.expire' },
 );
 // Notifications too, so a slow Firebase call never delays anything else.
-const pushQueue = new Queue('push', { connection: redis });
+const pushQueue = new Queue('push', { connection: redis, defaultJobOptions: JOB_RETENTION });
 await pushQueue.upsertJobScheduler('push-sweep', { every: 2000 }, { name: 'push.sweep' });
 await pushQueue.upsertJobScheduler(
   'appointment-alerts',
@@ -239,7 +260,7 @@ await pushQueue.upsertJobScheduler(
 );
 
 // Social media calls platforms and AI models, which can be slow, so it has its own queue.
-const socialQueue = new Queue('social', { connection: redis });
+const socialQueue = new Queue('social', { connection: redis, defaultJobOptions: JOB_RETENTION });
 await socialQueue.upsertJobScheduler('social-plans', { every: 60_000 }, { name: 'social.plans' });
 await socialQueue.upsertJobScheduler('social-drafts', { every: 15_000 }, { name: 'social.drafts' });
 await socialQueue.upsertJobScheduler(
