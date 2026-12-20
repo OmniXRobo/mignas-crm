@@ -161,19 +161,75 @@ function live(topics: LiveTopic[]): void {
 const MAINTENANCE = 'maintenance';
 const DOMAIN_EVENTS = 'domain-events';
 
-// A full Redis refuses every queue command; clear old finished jobs before anything else.
+/** False until every queue and worker is set up (the start-up clean-up can take a while). */
+let ready = false;
+const health = createServer((req, res) => {
+  if (req.url !== '/health') {
+    res.writeHead(404).end();
+    return;
+  }
+  Promise.all([redis.ping(), prisma.$queryRaw`SELECT 1`])
+    .then(() => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (!ready) {
+        res.end(JSON.stringify({ status: 'starting', redis: 'ok', database: 'ok' }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          status: 'ok',
+          redis: 'ok',
+          database: 'ok',
+          running:
+            worker.isRunning() &&
+            events.isRunning() &&
+            mediaWorker.isRunning() &&
+            leadsWorker.isRunning() &&
+            pushWorker.isRunning() &&
+            storeWorker.isRunning() &&
+            socialWorker.isRunning(),
+        }),
+      );
+    })
+    .catch((e: unknown) => {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', error: String(e) }));
+    });
+});
+
+// A full Redis refuses every queue command; clear old finished jobs before anything else. A
+// large backlog takes a while, so the health check answers "starting" meanwhile.
+health.listen(env.WORKER_HEALTH_PORT, () => {
+  log.info('worker starting', { healthPort: env.WORKER_HEALTH_PORT });
+});
 try {
+  const memory = /used_memory_human:(\S+)/.exec(await redis.info('memory'))?.[1];
+  log.info('cleaning finished jobs', { redisMemory: memory, keys: await redis.dbsize() });
   const removed = await pruneFinishedJobs(
     {
       zcard: (k) => redis.zcard(k),
       zrange: (k, a, b) => redis.zrange(k, String(a), String(b)),
-      unlink: (...keys) => redis.unlink(...keys),
-      zrem: (k, ...members) => redis.zrem(k, ...members),
+      remove: async (k, ids, keys) => {
+        const replies = await redis
+          .pipeline()
+          .unlink(...keys)
+          .zrem(k, ...ids)
+          .exec();
+        const failed = replies?.find(([err]) => err);
+        if (failed?.[0]) throw failed[0];
+      },
     },
     [MAINTENANCE, DOMAIN_EVENTS, 'media', 'leads', 'store', 'push', 'social'],
+    {
+      progress: (queue, n) => {
+        log.info('removing old finished jobs', { queue, removed: n });
+      },
+    },
   );
-  if (Object.values(removed).some(Boolean))
-    log.warn('old finished jobs removed from Redis', removed);
+  log.info('finished jobs cleaned', {
+    removed,
+    redisMemory: /used_memory_human:(\S+)/.exec(await redis.info('memory'))?.[1],
+  });
 } catch (e) {
   log.error('finished jobs not cleaned', { error: String(e) });
 }
@@ -551,38 +607,8 @@ await ensureAuditPartitions(prisma).catch((e: unknown) => {
   log.error('ensure partitions on boot failed', { error: String(e) });
 });
 
-const health = createServer((req, res) => {
-  if (req.url !== '/health') {
-    res.writeHead(404).end();
-    return;
-  }
-  Promise.all([redis.ping(), prisma.$queryRaw`SELECT 1`])
-    .then(() => {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          status: 'ok',
-          redis: 'ok',
-          database: 'ok',
-          running:
-            worker.isRunning() &&
-            events.isRunning() &&
-            mediaWorker.isRunning() &&
-            leadsWorker.isRunning() &&
-            pushWorker.isRunning() &&
-            storeWorker.isRunning() &&
-            socialWorker.isRunning(),
-        }),
-      );
-    })
-    .catch((e: unknown) => {
-      res.writeHead(503, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ status: 'error', error: String(e) }));
-    });
-});
-health.listen(env.WORKER_HEALTH_PORT, () => {
-  log.info('worker started', { healthPort: env.WORKER_HEALTH_PORT });
-});
+ready = true;
+log.info('worker started', { healthPort: env.WORKER_HEALTH_PORT });
 
 async function shutdown(signal: string): Promise<void> {
   log.info('shutting down', { signal });

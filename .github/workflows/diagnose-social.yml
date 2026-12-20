@@ -45,11 +45,18 @@ jobs:
           section 'Containers'
           fd ps --format 'table {{.Service}}\t{{.Status}}\t{{.Image}}'
 
+          section 'Worker log since its last start'
+          fd logs --no-color --since 2h worker 2>&1 | grep -vE '^\s+at ' | tail -n 80
+
           section 'Worker log: social lines and errors, last 72 hours'
-          fd logs --no-color --since 72h worker 2>&1 | grep -iE 'social|error|warn|started|shutting' | tail -n 300
+          fd logs --no-color --since 72h worker 2>&1 | grep -iE 'social|error|warn|started|shutting' | grep -v OOM | tail -n 150
 
           section 'Social job queue (BullMQ)'
           fd exec -T redis sh -c '
+            redis-cli --no-auth-warning INFO memory | grep -E "used_memory_human|maxmemory_human|maxmemory_policy"
+            redis-cli --no-auth-warning INFO keyspace
+            echo "keys by prefix (sample of 20000):"
+            redis-cli --no-auth-warning --scan --count 1000 | head -n 20000 | cut -d: -f1-2 | sort | uniq -c | sort -rn | head -n 20
             for k in wait paused active prioritized; do printf "%s: " "$k"; redis-cli --no-auth-warning LLEN "bull:social:$k" 2>/dev/null || redis-cli --no-auth-warning ZCARD "bull:social:$k"; done
             for k in delayed completed failed stalled-check; do printf "%s: " "$k"; redis-cli --no-auth-warning ZCARD "bull:social:$k" 2>/dev/null; done
             printf "schedulers: "; redis-cli --no-auth-warning ZRANGE bull:social:repeat 0 -1 WITHSCORES | paste -sd " "

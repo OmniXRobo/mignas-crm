@@ -6,15 +6,10 @@ function fakeRedis(sets: Record<string, string[]>, keys: Set<string>): PruneRedi
   return {
     zcard: (k) => Promise.resolve(sets[k]?.length ?? 0),
     zrange: (k, a, b) => Promise.resolve((sets[k] ?? []).slice(a, b + 1)),
-    unlink: (...ks) => {
-      let n = 0;
-      for (const k of ks) if (keys.delete(k)) n++;
-      return Promise.resolve(n);
-    },
-    zrem: (k, ...ms) => {
-      const before = sets[k]?.length ?? 0;
-      sets[k] = (sets[k] ?? []).filter((m) => !ms.includes(m));
-      return Promise.resolve(before - sets[k].length);
+    remove: (k, ids, ks) => {
+      for (const key of ks) keys.delete(key);
+      sets[k] = (sets[k] ?? []).filter((m) => !ids.includes(m));
+      return Promise.resolve();
     },
   };
 }
@@ -25,7 +20,9 @@ describe('pruneFinishedJobs', () => {
     const failed = Array.from({ length: 1010 }, (_, i) => `f${String(i)}`);
     const keys = new Set([...done, ...failed].map((id) => `bull:social:${id}`));
     const sets = { 'bull:social:completed': [...done], 'bull:social:failed': [...failed] };
-    const removed = await pruneFinishedJobs(fakeRedis(sets, keys), ['social', 'push'], 'bull', 500);
+    const removed = await pruneFinishedJobs(fakeRedis(sets, keys), ['social', 'push'], {
+      batch: 500,
+    });
     expect(removed).toEqual({
       social: 2500 - KEEP_FINISHED.completed + 1010 - KEEP_FINISHED.failed,
       push: 0,

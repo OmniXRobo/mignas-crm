@@ -31,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Worker start-up: the clean-up of old finished jobs runs with the health check already answering ("starting"), deletes in pipelined batches of 5,000 and logs its progress and Redis memory, so a large backlog no longer makes a deploy roll back.
 - Background jobs stopped on 18 December (social posts, scheduled runs, pushes and sweeps): BullMQ kept every finished job of the repeating sweeps until Redis reached its memory limit and refused every queue command. Queues now keep only the last 200 completed and 1,000 failed jobs, and the worker deletes older finished jobs on start with commands Redis still allows when full.
 - Social media: with "Catch up after downtime" at 0, every scheduled run was recorded as missed (the sweep always finds it a few seconds late) and nothing was posted. Runs up to 5 minutes late now always go out; the setting only limits catching up after real downtime. A read-only "Diagnose social publishing" workflow shows the worker, its job queue and publishing state on production.
 - Social media: a post whose type is Video now goes to Instagram as a Reel (and a Reel to YouTube as a Short) instead of leaving Instagram out as "Not offered for this post type".
