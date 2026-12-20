@@ -62,7 +62,7 @@ jobs:
             printf "schedulers: "; redis-cli --no-auth-warning ZRANGE bull:social:repeat 0 -1 WITHSCORES | paste -sd " "
             echo "active jobs:"; for id in $(redis-cli --no-auth-warning LRANGE bull:social:active 0 -1); do redis-cli --no-auth-warning HMGET "bull:social:$id" name timestamp processedOn attemptsMade failedReason | paste -sd "|"; done
             echo "last failed:"; for id in $(redis-cli --no-auth-warning ZREVRANGE bull:social:failed 0 9); do redis-cli --no-auth-warning HMGET "bull:social:$id" name finishedOn failedReason | paste -sd "|"; done
-          '
+          ' </dev/null
 
           section 'Database: schedules, posts, targets and pauses'
           sql "
