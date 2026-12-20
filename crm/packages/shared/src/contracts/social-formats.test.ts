@@ -45,6 +45,15 @@ describe('post formats per platform (ADR 0062)', () => {
     expect(resolvePostType('story', 'facebook', { photos: 1, videos: 0 })).toBe('story');
   });
 
+  it("sends a chosen video format as the platform's own video format", () => {
+    expect(resolvePostType('video', 'instagram', { photos: 0, videos: 1 })).toBe('reel');
+    expect(resolvePostType('video', 'facebook', { photos: 0, videos: 1 })).toBe('video');
+    expect(resolvePostType('reel', 'youtube', { photos: 0, videos: 1 })).toBe('short');
+    expect(resolvePostType('short', 'facebook', { photos: 0, videos: 1 })).toBe('reel');
+    expect(resolvePostType('video', 'linkedin', { photos: 0, videos: 1 })).toBe('video');
+    expect(resolvePostType('story', 'linkedin', { photos: 1, videos: 0 })).toBe('story');
+  });
+
   it('says what files are missing', () => {
     expect(mediaProblem('photo', { photos: 0, videos: 0 })).toBe('Add a photo.');
     expect(mediaProblem('carousel', { photos: 1, videos: 0 })).toMatch(/two photos/);
