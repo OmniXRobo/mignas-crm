@@ -413,6 +413,7 @@ export async function sweepPublish(
             video,
             postType: (t.postType as PostType | null) ?? null,
             extraImages,
+            title: post.brief,
           },
         );
         await deps.prisma.socialPostTarget.update({
@@ -421,7 +422,7 @@ export async function sweepPublish(
             status: 'published',
             externalId: r.externalId,
             url: r.url,
-            error: null,
+            error: r.note ?? null,
             publishedAt: new Date(),
             publicToken: null,
             attempts: { increment: 1 },

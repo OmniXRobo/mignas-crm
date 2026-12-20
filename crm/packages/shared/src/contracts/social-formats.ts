@@ -98,7 +98,8 @@ const APPROVAL = 'Needs the platform to approve the business’s app; until then
  * with up to 10 children, `REELS`, `STORIES`). LinkedIn: Posts API with Images API and
  * MultiImage (2 to 20 images); videos and documents need their own upload APIs, prepared for a
  * person for now. X: `POST /2/tweets` with up to 4 photos; videos prepared for a person.
- * YouTube, TikTok, Pinterest and Snapchat: app approvals the business does not have yet.
+ * YouTube: videos and Shorts uploaded with `videos.insert` (ADR 0068). TikTok, Pinterest and
+ * Snapchat: app approvals the business does not have yet.
  */
 export const PLATFORM_FORMATS: Record<FormatTarget, Partial<Record<PostType, FormatSpec>>> = {
   facebook: {
@@ -144,8 +145,8 @@ export const PLATFORM_FORMATS: Record<FormatTarget, Partial<Record<PostType, For
     },
   },
   youtube: {
-    video: { support: 'assisted', ...LANDSCAPE, note: APPROVAL },
-    short: { support: 'assisted', ...VERTICAL, maxSeconds: 180, note: APPROVAL },
+    video: { support: 'auto', ...LANDSCAPE },
+    short: { support: 'auto', ...VERTICAL, maxSeconds: 180 },
   },
   tiktok: {
     photo: { support: 'assisted', ...VERTICAL, note: APPROVAL },
