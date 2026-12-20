@@ -17,21 +17,27 @@ export const KEEP_FINISHED = { completed: 200, failed: 1000 } as const;
 export interface PruneRedis {
   zcard(key: string): Promise<number>;
   zrange(key: string, start: number, stop: number): Promise<string[]>;
-  unlink(...keys: string[]): Promise<number>;
-  zrem(key: string, ...members: string[]): Promise<number>;
+  /** Deletes the job keys and their entries in the set in one round trip. */
+  remove(setKey: string, ids: string[], keys: string[]): Promise<void>;
 }
 
 /**
  * Deletes the oldest finished jobs beyond what is kept, with plain UNLINK and ZREM. Those are
  * allowed even when Redis is out of memory, unlike BullMQ's own clean scripts, so a full Redis
- * recovers on the next start. Returns how many jobs were removed per queue.
+ * recovers on the next start. Returns how many jobs were removed per queue; `progress` hears
+ * about long runs (hundreds of thousands of jobs take a while).
  */
 export async function pruneFinishedJobs(
   redis: PruneRedis,
   queues: readonly string[],
-  prefix = 'bull',
-  batch = 1000,
+  opts: {
+    prefix?: string;
+    batch?: number;
+    progress?: (queue: string, removed: number) => void;
+  } = {},
 ): Promise<Record<string, number>> {
+  const prefix = opts.prefix ?? 'bull';
+  const batch = opts.batch ?? 5000;
   const removed: Record<string, number> = {};
   for (const queue of queues) {
     let n = 0;
@@ -43,11 +49,14 @@ export async function pruneFinishedJobs(
         // Oldest first: the set is scored by the time each job finished.
         const ids = await redis.zrange(key, 0, Math.min(extra, batch) - 1);
         if (!ids.length) break;
-        await redis.unlink(
-          ...ids.flatMap((id) => [`${prefix}:${queue}:${id}`, `${prefix}:${queue}:${id}:logs`]),
+        await redis.remove(
+          key,
+          ids,
+          ids.flatMap((id) => [`${prefix}:${queue}:${id}`, `${prefix}:${queue}:${id}:logs`]),
         );
-        await redis.zrem(key, ...ids);
+        const before = n;
         n += ids.length;
+        if (Math.floor(n / 100_000) > Math.floor(before / 100_000)) opts.progress?.(queue, n);
       }
     }
     removed[queue] = n;
