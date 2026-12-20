@@ -776,6 +776,17 @@ export async function rotationContent(
   return schedule.content;
 }
 
+/** A run is never missed for being a few minutes late: the sweep itself takes that long. */
+export const MIN_CATCH_UP_MINUTES = 5;
+
+/**
+ * How late a run may still go out. "Catch up after downtime" is about downtime; even at 0 a
+ * run picked up by the next sweep, seconds after its time, still goes out.
+ */
+export function catchUpWindow(settings: Pick<SocialPublishingSettings, 'catchUpMinutes'>): number {
+  return Math.max(settings.catchUpMinutes, MIN_CATCH_UP_MINUTES) * 60_000;
+}
+
 export async function sweepSchedules(
   deps: Pick<SocialDeps, 'prisma' | 'store' | 'keyring' | 'fetch'>,
   now = new Date(),
@@ -822,7 +833,7 @@ export async function sweepSchedules(
           let runs = fresh.runCount;
           let made = 0;
           let missed = 0;
-          const catchUp = settings.catchUpMinutes * 60_000;
+          const catchUp = catchUpWindow(settings);
           // Catch up at most the runs inside the catch-up window; older ones are skipped.
           while (slot && slot.getTime() <= now.getTime()) {
             /** A slot already recorded (a replay after a restart) does not count again. */
@@ -912,7 +923,7 @@ async function scheduleRunFailed(
   if (!s?.nextRunAt || s.status !== 'active') return;
   const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
   const settings = await loadPublishingSettings(deps.prisma, s.organizationId);
-  const tooOld = now.getTime() - s.nextRunAt.getTime() > settings.catchUpMinutes * 60_000;
+  const tooOld = now.getTime() - s.nextRunAt.getTime() > catchUpWindow(settings);
   if (!tooOld) {
     if (s.lastError !== message)
       await deps.prisma.socialSchedule.update({ where: { id }, data: { lastError: message } });

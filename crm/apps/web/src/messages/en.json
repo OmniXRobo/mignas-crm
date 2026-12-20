@@ -2495,7 +2495,7 @@
       "duplicateWindowHours": "No repeats within (hours)",
       "duplicateWindowHoursHint": "The same content on the same account.",
       "catchUpMinutes": "Catch up after downtime (minutes)",
-      "catchUpMinutesHint": "Runs missed for longer are skipped and logged.",
+      "catchUpMinutesHint": "Runs missed for longer are skipped and logged. Runs up to 5 minutes late always go out.",
       "requireApproval": "Posts from people without approval rights wait for an approver"
     },
     "weekday": {

@@ -31,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 
+- Social media: with "Catch up after downtime" at 0, every scheduled run was recorded as missed (the sweep always finds it a few seconds late) and nothing was posted. Runs up to 5 minutes late now always go out; the setting only limits catching up after real downtime. A read-only "Diagnose social publishing" workflow shows the worker, its job queue and publishing state on production.
 - Social media: posts held back by the posting rules (minutes between posts, posts per day, duplicate prevention) or a pause can be tried again from Publishing history; the retry checks the rules as they are now, so changing them in Publishing rules is enough to send the post, and a refusal says which rule and where to change it. Posts that never went out (failed, rejected or never drafted) no longer count against the next post on the same account.
 - Approving a post in Create Post emptied its caption, hashtags, links and settings; turning a lead team off reset its other settings. Changes now touch only what was changed (ADR 0062).
 
