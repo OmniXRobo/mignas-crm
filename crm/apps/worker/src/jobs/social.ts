@@ -5,6 +5,7 @@ import {
   claimFailureAlerts,
   claimHoldAlerts,
   claimManualReminders,
+  claimBufferAlerts,
 } from '@flydesk/social';
 import type { PushSender } from '../fcm.js';
 
@@ -111,6 +112,7 @@ export async function sweepPublishingAlerts(
   const failures = await claimFailureAlerts({ prisma }, now);
   const reminders = await claimManualReminders({ prisma }, now);
   const holds = await claimHoldAlerts({ prisma }, now);
+  const buffer = await claimBufferAlerts({ prisma }, now);
   const r = await pushAll(
     prisma,
     sender,
@@ -137,6 +139,8 @@ export async function sweepPublishingAlerts(
         url: `/social/manage?tab=grouplib`,
         userIds: h.userIds,
       })),
+      // X through Buffer (ADR 0070): key expiry and API usage warnings for administrators.
+      ...buffer.map((b) => ({ ...b, url: '/social/buffer' })),
     ],
     now,
   );

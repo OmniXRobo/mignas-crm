@@ -3,6 +3,7 @@
 import type { ManualTaskView, SocialLibraryOptions, SocialScheduleView } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, Pause, Pencil, Play, X } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { api } from '@/lib/api';
@@ -43,8 +44,17 @@ export function ScheduledPostsTab({ options }: { options: SocialLibraryOptions }
   const list = (schedules.data ?? []).filter((s) => showEnded || LIVE.has(s.status));
   const ended =
     (schedules.data ?? []).length - (schedules.data ?? []).filter((s) => LIVE.has(s.status)).length;
+  const viaBuffer = options.accounts.some((a) => a.via === 'buffer');
   return (
     <div className="flex flex-col gap-4">
+      {viaBuffer ? (
+        <p className="rounded-lg border border-line bg-surface2 p-3 text-sm">
+          {t('scheduled.bufferNote')}{' '}
+          <Link href="/social/buffer" className="text-link hover:underline">
+            {t('scheduled.bufferOpen')}
+          </Link>
+        </p>
+      ) : null}
       <Card className="flex flex-col gap-3">
         <h2 className="flex items-center gap-2 font-semibold">
           <BellRing className="size-5" aria-hidden />

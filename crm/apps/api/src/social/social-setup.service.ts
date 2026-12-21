@@ -107,6 +107,7 @@ export function accountView(a: AccountRow, parent: AccountRow | null = null): So
     lastError: a.lastError,
     lastErrorAt: a.lastErrorAt?.toISOString() ?? null,
     connectedAt: a.createdAt.toISOString(),
+    publishVia: a.platform === 'x' && a.publishVia === 'buffer' ? 'buffer' : 'direct',
   };
 }
 

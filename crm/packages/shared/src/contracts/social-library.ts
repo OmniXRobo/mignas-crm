@@ -5,6 +5,7 @@ import {
 } from './social-formats.js';
 import { z } from 'zod';
 import { patchShape } from './patch.js';
+import { bufferProviderOptionsSchema, type BufferProviderOptions } from './social-buffer.js';
 import { isTimeZone } from './appointments.js';
 import { recurrenceSchema, type RecurrenceRule } from './recurrence.js';
 import {
@@ -276,6 +277,8 @@ export const socialScheduleInputSchema = z
      * one per run. Only for recurring schedules.
      */
     rotationContentIds: z.array(z.uuid()).max(100).default([]),
+    /** X accounts that publish through Buffer (ADR 0070): mode and thread. */
+    providerOptions: bufferProviderOptionsSchema.nullable().default(null),
   })
   .superRefine((s, ctx) => {
     if (s.rotationContentIds.length && s.kind !== 'recurring')
@@ -313,6 +316,7 @@ export const socialSchedulePatchSchema = z.object({
   groupIds: z.array(z.uuid()).max(50).optional(),
   groupOptions: groupOptionsSchema.nullable().optional(),
   rotationContentIds: z.array(z.uuid()).max(100).optional(),
+  providerOptions: bufferProviderOptionsSchema.nullable().optional(),
   timeZone: timeZone.optional(),
   startAt: z.iso.datetime({ offset: true }).nullable().optional(),
   recurrence: recurrenceSchema.nullable().optional(),
@@ -331,6 +335,8 @@ export interface SocialScheduleView {
   groupOptions: GroupOptions | null;
   /** Library posts posted in turn after the first (ADR 0056), with their titles. */
   rotation: { id: string; title: string }[];
+  /** X through Buffer (ADR 0070). */
+  providerOptions: BufferProviderOptions | null;
   timeZone: string;
   startAt: string | null;
   recurrence: RecurrenceRule | null;
@@ -477,6 +483,8 @@ export interface SocialHistoryRow {
   attempts: number;
   /** The platform's id for the published post. */
   externalId: string | null;
+  /** X through Buffer (ADR 0070): where the post is in the CRM's Buffer queue. */
+  buffer: { status: string; note: string | null } | null;
 }
 
 // ───────────── Publishing rules (compliance) ─────────────
@@ -524,7 +532,14 @@ export interface SocialDashboardView {
 
 export interface SocialLibraryOptions {
   /** `publish`: the CRM publishes there by itself (YouTube: videos only, ADR 0068). */
-  accounts: { id: string; name: string; platform: SocialPlatform; publish: boolean }[];
+  accounts: {
+    id: string;
+    name: string;
+    platform: SocialPlatform;
+    publish: boolean;
+    /** X only: `buffer` when the account publishes through Buffer (ADR 0070). */
+    via: 'direct' | 'buffer';
+  }[];
   destinations: ManualDestinationView[];
   groups: PublishingGroupView[];
   departments: { id: string; name: string }[];
@@ -594,6 +609,8 @@ export interface SocialResultRow {
   /** Manual: the caption to copy and the files to download. */
   caption: string | null;
   media: SocialMediaFileView[];
+  /** X through Buffer (ADR 0070): where the post stands in the Buffer queue. */
+  buffer: { status: string; note: string | null } | null;
 }
 
 export const socialAiPostSchema = z.object({

@@ -276,6 +276,8 @@ export interface SocialAccountView {
   lastError: string | null;
   lastErrorAt: string | null;
   connectedAt: string;
+  /** X only (ADR 0070): `buffer` when the account publishes through Buffer. */
+  publishVia: 'direct' | 'buffer';
 }
 
 export interface SocialSetupView {

@@ -16,6 +16,7 @@ import {
   SOCIAL_PUBLISHING_SETTINGS_KEY,
   type SocialPlatform,
   type SocialPublishingSettings,
+  xWeightedLength,
   socialPublishingSettingsSchema,
   zonedParts,
   zonedTimeToUtc,
@@ -388,8 +389,23 @@ export async function planRun(
       enabled: true,
       credentialsEnc: true,
       parentId: true,
+      publishVia: true,
     },
   });
+  // X accounts that publish through Buffer (ADR 0070) have no X token of their own: they are
+  // ready while their Buffer channel is authorised; the Buffer queue says why when it is not.
+  const bufferLinked = new Set(
+    (
+      await deps.prisma.socialBufferChannel.findMany({
+        where: {
+          organizationId: schedule.organizationId,
+          authorized: true,
+          accountId: { in: accounts.filter((a) => a.publishVia === 'buffer').map((a) => a.id) },
+        },
+        select: { accountId: true },
+      })
+    ).flatMap((c) => (c.accountId ? [c.accountId] : [])),
+  );
   // An Instagram account has no token of its own: it publishes with its Facebook Page's token
   // (ADR 0057), so it can publish while that Page is connected and switched on.
   const parentIds = [...new Set(accounts.flatMap((a) => (a.parentId ? [a.parentId] : [])))];
@@ -427,7 +443,12 @@ export async function planRun(
         reason,
         caption,
       });
-    const connected = a.parentId ? (parents.get(a.parentId) ?? false) : Boolean(a.credentialsEnc);
+    const viaBuffer = a.platform === 'x' && a.publishVia === 'buffer';
+    const connected = viaBuffer
+      ? bufferLinked.has(a.id)
+      : a.parentId
+        ? (parents.get(a.parentId) ?? false)
+        : Boolean(a.credentialsEnc);
     if (!a.enabled || !connected) {
       manual(
         a.parentId
@@ -440,7 +461,7 @@ export async function planRun(
       photos: photos.length,
       videos: video ? 1 : 0,
     });
-    const spec = formatSpec(a.platform, type);
+    const spec = formatSpec(a.platform, type, viaBuffer ? 'buffer' : 'direct');
     if (!spec && contentType === 'auto' && type === 'text') {
       // Automatic post with no files, on a platform without text posts (Instagram).
       manual(`${info.label} needs a photo or a video; this content has neither.`);
@@ -472,13 +493,14 @@ export async function planRun(
     const usesVideo =
       Boolean(video) &&
       (type === 'video' || type === 'reel' || type === 'short' || type === 'story');
-    if (usesVideo && !adapter.publishesVideo) {
+    if (usesVideo && !adapter.publishesVideo && !viaBuffer) {
       manual(
         `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook, Instagram and YouTube).`,
       );
       continue;
     }
-    if (caption.length > info.captionMax) {
+    // X counts every link as 23 characters (xWeightedLength); Buffer checks the same way.
+    if ((viaBuffer ? xWeightedLength(caption) : caption.length) > info.captionMax) {
       manual(
         `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
       );
@@ -581,6 +603,8 @@ export async function recordRun(
       whatsappUrl: string | null;
     };
     groups?: PreparedGroups | null;
+    /** X through Buffer (ADR 0070): the schedule's mode and thread, kept on the post. */
+    providerOptions?: Prisma.JsonValue | null;
   },
 ): Promise<{ postId: string; targets: number; skipped: number; manual: number } | null> {
   if (input.scheduleId) {
@@ -626,6 +650,7 @@ export async function recordRun(
       contentId: input.contentId,
       scheduleId: input.scheduleId,
       slotAt: input.scheduleId ? input.slot : null,
+      ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
       createdBy: input.createdBy,
       decidedBy: input.approvedBy,
       decidedAt: input.approvedBy ? new Date() : null,
@@ -862,6 +887,7 @@ export async function sweepSchedules(
                 approvedBy: fresh.approvedBy,
                 content,
                 groups,
+                providerOptions: fresh.providerOptions,
               });
               if (!r) counted = false;
               else {

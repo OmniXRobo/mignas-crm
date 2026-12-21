@@ -35,6 +35,7 @@ import { sendStoredFile } from '../common/send-file.js';
 import { MediaService } from '../media/media.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MANAGEMENT, hiddenUserIds } from '../users/founder-privacy.js';
+import { SocialBufferService } from './social-buffer.service.js';
 
 const include = {
   targets: { include: { account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } },
@@ -74,6 +75,7 @@ export class SocialPostsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly media: MediaService,
+    private readonly buffer: SocialBufferService,
   ) {}
 
   private canCreate(actor: StaffActor): boolean {
@@ -194,6 +196,8 @@ export class SocialPostsService {
     input: z.output<typeof socialPostInputSchema>,
   ): Promise<SocialPostView> {
     if (!this.canCreate(actor)) throw Problem.forbidden();
+    // X channels through Buffer can be kept to the people assigned to them (ADR 0070).
+    await this.buffer.assertMayPublish(actor, input.accountIds);
     const accounts = await publishableAccounts(
       this.prisma.db,
       actor.organizationId,
@@ -584,6 +588,7 @@ export class SocialPostsService {
   ): Promise<SocialPlanView> {
     if (!this.canCreate(actor)) throw Problem.forbidden();
     const org = actor.organizationId;
+    await this.buffer.assertMayPublish(actor, input.accountIds);
     const accounts = await publishableAccounts(this.prisma.db, org, input.accountIds);
     if (accounts.length !== new Set(input.accountIds).size)
       throw Problem.validation([

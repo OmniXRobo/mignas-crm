@@ -175,8 +175,22 @@ const VIDEO_ALIASES: Partial<Record<PostType, PostType[]>> = {
   short: ['reel', 'video'],
 };
 
-/** How a platform takes this format, or null when it does not offer it. */
-export function formatSpec(target: FormatTarget, type: PostType): FormatSpec | null {
+/**
+ * X through Buffer (ADR 0070): Buffer uploads videos itself, so X videos are published
+ * automatically there instead of being prepared for a person.
+ */
+const X_BUFFER_VIDEO: FormatSpec = { support: 'auto', width: 1280, height: 720, maxSeconds: 140 };
+
+/**
+ * How a platform takes this format, or null when it does not offer it. `via` is how the account
+ * publishes (only X accounts can publish through Buffer).
+ */
+export function formatSpec(
+  target: FormatTarget,
+  type: PostType,
+  via: 'direct' | 'buffer' = 'direct',
+): FormatSpec | null {
+  if (via === 'buffer' && target === 'x' && type === 'video') return X_BUFFER_VIDEO;
   return PLATFORM_FORMATS[target][type] ?? null;
 }
 

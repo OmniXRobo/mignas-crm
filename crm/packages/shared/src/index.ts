@@ -22,3 +22,4 @@ export * from './contracts/patch.js';
 export * from './contracts/pipeline.js';
 export * from './contracts/email.js';
 export * from './contracts/lead-register.js';
+export * from './contracts/social-buffer.js';
