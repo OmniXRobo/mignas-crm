@@ -238,7 +238,7 @@ function startFake(): Promise<string> {
         return;
       }
       if (op === 'CrmDeletePost') {
-        const id = String((variables.input as { id: string }).id);
+        const id = (variables.input as { id: string }).id;
         posts.delete(id);
         send(200, { data: { deletePost: { __typename: 'DeletePostSuccess', id } } });
         return;
