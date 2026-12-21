@@ -48,6 +48,13 @@ filename <base64>,organizationId <base64>`. `201` returns the asset id. 30 uploa
 Not verified: Buffer's exact video limits for X (the CRM checks X's 512 MB, 140 s) and whether
 `externalLink` is filled for every sent post (the CRM shows it when present).
 
+## Long captions
+
+A caption longer than one X post (280 weighted characters, links count 23) is sent as a thread:
+cut between paragraphs, then lines, sentences and words, with paragraphs repeated word for word
+(the hashtags and links a caption can carry twice) kept once. Only a caption that would need
+more than 25 posts goes to a person. A thread written in the composer is used as it is.
+
 ## Configuration
 
 `.env` (both optional; the defaults are Buffer's addresses, change them only for a test server):

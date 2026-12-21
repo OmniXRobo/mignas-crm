@@ -11,6 +11,7 @@ import {
   protectedLimits,
   usageLevel,
   xPostProblems,
+  xThread,
 } from '@flydesk/shared';
 import { loadPublishingSettings } from '../library.js';
 import { settlePost } from '../posts.js';
@@ -307,6 +308,9 @@ export async function enqueueBufferJobs(
     });
     const opts = bufferProviderOptionsSchema.safeParse(t.post.providerOptions ?? {});
     const o = opts.success ? opts.data : { bufferMode: 'exact' as const, thread: [] };
+    // A caption longer than one X post goes out as a thread, unless one was written by hand.
+    const [text = t.caption, ...more] = o.thread.length ? [t.caption] : xThread(t.caption);
+    const thread = o.thread.length ? o.thread : more;
     const media = [t.imageKey, ...t.extraImageKeys, t.videoKey].filter((k): k is string =>
       Boolean(k),
     );
@@ -322,9 +326,9 @@ export async function enqueueBufferJobs(
           note: channel ? null : 'No authorised Buffer X channel is linked to this account.',
           mode: o.bufferMode,
           dueAt: t.post.scheduledFor,
-          text: t.caption,
-          thread: o.thread,
-          contentHash: contentHash(t.caption, o.thread, media),
+          text,
+          thread,
+          contentHash: contentHash(text, thread, media),
           nextAttemptAt: now,
         },
       });

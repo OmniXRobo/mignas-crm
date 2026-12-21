@@ -4332,7 +4332,8 @@
       "first": "First post (the caption)",
       "post": "Post {n}",
       "remove": "Remove post {n}",
-      "add": "Add a post to the thread"
+      "add": "Add a post to the thread",
+      "autoThread": "The caption is longer than one X post, so it goes out as a thread of {n} posts."
     }
   }
 }
