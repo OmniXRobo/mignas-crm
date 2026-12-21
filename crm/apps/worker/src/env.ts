@@ -17,6 +17,12 @@ const schema = z.object({
     .regex(/^v\d+\.\d$/)
     .default('v25.0'),
   META_GRAPH_BASE_URL: z.url().default('https://graph.facebook.com'),
+  /**
+   * Buffer's GraphQL API and upload service for X posts (ADR 0070). The key is entered per
+   * business in Settings; only tests point these addresses elsewhere.
+   */
+  BUFFER_API_URL: z.url().default('https://api.buffer.com'),
+  BUFFER_UPLOADS_URL: z.url().default('https://uploads.buffer.com/uploads'),
   /** Chat files (MinIO). Without these, inbound media stays "not saved yet". */
   S3_ENDPOINT: z.url().optional(),
   S3_REGION: z.string().default('us-east-1'),

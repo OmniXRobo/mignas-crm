@@ -9,6 +9,8 @@ import {
   SocialPostsController,
   SocialSetupController,
 } from './social.controller.js';
+import { SocialBufferController } from './social-buffer.controller.js';
+import { SocialBufferService } from './social-buffer.service.js';
 import { SocialDepsService } from './social-deps.service.js';
 import { SocialGroupsController } from './social-groups.controller.js';
 import { SocialGroupsService } from './social-groups.service.js';
@@ -19,7 +21,10 @@ import { SocialLiveInterceptor } from './social-live.interceptor.js';
 import { SocialPostsService } from './social-posts.service.js';
 import { SocialSetupService } from './social-setup.service.js';
 
-/** Social media accounts, inbox and AI posts (ADR 0047), library (0051) and groups (0054). */
+/**
+ * Social media accounts, inbox and AI posts (ADR 0047), library (0051), groups (0054) and X
+ * publishing through Buffer (0070).
+ */
 @Module({
   imports: [AuthModule, MediaModule, LiveModule],
   controllers: [
@@ -30,6 +35,7 @@ import { SocialSetupService } from './social-setup.service.js';
     SocialMediaController,
     SocialLibraryController,
     SocialGroupsController,
+    SocialBufferController,
   ],
   providers: [
     SocialDepsService,
@@ -39,6 +45,8 @@ import { SocialSetupService } from './social-setup.service.js';
     SocialLiveInterceptor,
     SocialLibraryService,
     SocialGroupsService,
+    SocialBufferService,
   ],
+  exports: [SocialBufferService],
 })
 export class SocialModule {}

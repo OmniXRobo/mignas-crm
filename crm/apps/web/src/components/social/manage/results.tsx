@@ -152,6 +152,7 @@ export function PublishingHistoryTab() {
 
 function ResultLine({ row: r }: { row: SocialResultRow }) {
   const t = useTranslations('socialSimple');
+  const tb = useTranslations('socialBuffer');
   const d = useDates();
   const qc = useQueryClient();
   const toast = useToast();
@@ -198,6 +199,12 @@ function ResultLine({ row: r }: { row: SocialResultRow }) {
       <td className="p-2 whitespace-nowrap">{r.publishedAt ? d.dateTime(r.publishedAt) : '—'}</td>
       <td className="p-2">
         <Badge tone={TONE[r.status]}>{t(`history.status.${r.status}`)}</Badge>
+        {r.buffer ? (
+          <p className="mt-1 text-xs text-muted">
+            {tb('viaBufferStatus', { status: tb(`status.${r.buffer.status}`) })}
+            {r.buffer.note ? <span dir="auto"> · {r.buffer.note}</span> : null}
+          </p>
+        ) : null}
         {r.error ? (
           <p
             className={`mt-1 max-w-[260px] text-xs ${r.status === 'published' ? 'text-muted' : 'text-danger'}`}

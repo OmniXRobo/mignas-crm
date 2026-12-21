@@ -21,6 +21,9 @@ export interface SocialDeps {
    * it Instagram posts fail with a clear reason.
    */
   publicApiUrl: string | null;
+  /** Buffer's GraphQL endpoint and tus upload address (ADR 0070); defaults are Buffer's own. */
+  bufferApiUrl?: string;
+  bufferUploadsUrl?: string;
   fetch?: Fetch;
 }
 

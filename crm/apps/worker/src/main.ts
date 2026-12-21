@@ -28,6 +28,8 @@ import {
   recoverStuckPublishing,
   sweepProtection,
   sweepSchedules,
+  pruneBufferRequests,
+  sweepBuffer,
 } from '@flydesk/social';
 import { FcmClient, parseServiceAccount, type PushSender } from './fcm.js';
 import { attendanceHousekeeping, markAbsences, sweepAttendanceNotices } from './jobs/attendance.js';
@@ -130,6 +132,8 @@ const social: SocialDeps | null =
         graphVersion: env.META_GRAPH_VERSION,
         linkedinVersion: env.LINKEDIN_API_VERSION,
         publicApiUrl: env.PUBLIC_API_URL ?? null,
+        bufferApiUrl: env.BUFFER_API_URL,
+        bufferUploadsUrl: env.BUFFER_UPLOADS_URL,
       }
     : null;
 if (!social) log.warn('social media off: FIELD_ENCRYPTION_* not set');
@@ -336,6 +340,14 @@ await socialQueue.upsertJobScheduler(
   'social-recover',
   { every: 300_000 },
   { name: 'social.recover' },
+);
+// X through Buffer (ADR 0070): the CRM's own queue. It runs every minute but calls Buffer only for
+// work that is due (posts to send, posts past their time, a daily channel refresh).
+await socialQueue.upsertJobScheduler('social-buffer', { every: 60_000 }, { name: 'social.buffer' });
+await socialQueue.upsertJobScheduler(
+  'social-buffer-prune',
+  { every: 3_600_000 },
+  { name: 'social.buffer-prune' },
 );
 // Account protection (ADR 0054): accounts whose sign-in expired are paused before posting.
 await socialQueue.upsertJobScheduler(
@@ -552,6 +564,18 @@ const socialWorker = new Worker(
           live(['social']);
         }
         return r;
+      }
+      case 'social.buffer': {
+        const r = await sweepBuffer(social);
+        if (r.queued || r.submitted || r.published || r.failed || r.cancelled || r.recovered) {
+          log.info('x posts through buffer', r);
+          live(['social']);
+        }
+        return r;
+      }
+      case 'social.buffer-prune': {
+        const removed = await pruneBufferRequests(social);
+        return { removed };
       }
       default:
         throw new Error(`Unknown social job ${job.name}`);

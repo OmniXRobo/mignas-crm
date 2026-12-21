@@ -329,7 +329,13 @@ export async function sweepPublish(
       status: 'scheduled',
       scheduledFor: { lte: now },
       // Accounts with an open publishing hold (ADR 0054) wait; their posts are not picked up.
-      targets: { some: { status: 'pending', account: { holds: { none: { resolvedAt: null } } } } },
+      // X accounts that publish through Buffer (ADR 0070) are sent by the Buffer queue, never here.
+      targets: {
+        some: {
+          status: 'pending',
+          account: { publishVia: 'direct', holds: { none: { resolvedAt: null } } },
+        },
+      },
     },
     select: { id: true },
     orderBy: { scheduledFor: 'asc' },
@@ -346,8 +352,17 @@ export async function sweepPublish(
       include: { targets: true },
     });
     const holds = await openHolds(deps.prisma, post.organizationId);
+    const viaBuffer = new Set(
+      (
+        await deps.prisma.socialAccount.findMany({
+          where: { id: { in: post.targets.map((t) => t.accountId) }, publishVia: 'buffer' },
+          select: { id: true },
+        })
+      ).map((a) => a.id),
+    );
     for (const t of post.targets) {
       if (t.status !== 'pending') continue;
+      if (viaBuffer.has(t.accountId)) continue;
       if (holds.accounts.has(t.accountId)) continue;
       if (t.attempts > 0 && now.getTime() - t.updatedAt.getTime() < t.attempts * 60_000) continue;
       try {
@@ -486,41 +501,57 @@ export async function sweepPublish(
         }
       }
     }
-    const targets = await deps.prisma.socialPostTarget.findMany({
-      where: { postId: id },
-      select: { status: true },
-    });
-    const pending = targets.some((t) => t.status === 'pending');
-    const done = targets.filter((t) => t.status === 'published').length;
-    const status = pending
-      ? 'scheduled'
-      : done === targets.length
-        ? 'published'
-        : done > 0
-          ? 'partly_published'
-          : 'failed';
-    await deps.prisma.$transaction(async (tx) => {
-      await tx.socialPost.update({
-        where: { id },
-        data: {
-          status,
-          ...(pending ? {} : { version: { increment: 1 } }),
-          // A failure is told to the people who publish (claimFailureAlerts).
-          ...(status === 'failed' || status === 'partly_published' ? { notifiedAt: null } : {}),
-        },
-      });
-      if (!pending)
-        await appendAudit(tx, {
-          organizationId: post.organizationId,
-          actorType: 'system',
-          action: `social_post.${status}`,
-          entityType: 'social_post',
-          entityId: id,
-          outcome: status === 'failed' ? 'failure' : 'success',
-        });
-    });
+    await settlePost(deps.prisma, id);
   }
   return result;
+}
+
+/**
+ * Sets a post's status from its targets once something changed: still `scheduled` while any
+ * target waits (on the direct sweep or in the Buffer queue, ADR 0070), else published, partly
+ * published or failed, with the audit entry and the failure alert.
+ */
+export async function settlePost(prisma: SocialDeps['prisma'], id: string): Promise<string> {
+  const targets = await prisma.socialPostTarget.findMany({
+    where: { postId: id },
+    select: { status: true },
+  });
+  const post = await prisma.socialPost.findUniqueOrThrow({
+    where: { id },
+    select: { organizationId: true, status: true },
+  });
+  // A post someone rejected or cancelled stays so.
+  if (post.status === 'rejected') return post.status;
+  const pending = targets.some((t) => t.status === 'pending');
+  const done = targets.filter((t) => t.status === 'published').length;
+  const status = pending
+    ? 'scheduled'
+    : done === targets.length
+      ? 'published'
+      : done > 0
+        ? 'partly_published'
+        : 'failed';
+  await prisma.$transaction(async (tx) => {
+    await tx.socialPost.update({
+      where: { id },
+      data: {
+        status,
+        ...(pending ? {} : { version: { increment: 1 } }),
+        // A failure is told to the people who publish (claimFailureAlerts).
+        ...(status === 'failed' || status === 'partly_published' ? { notifiedAt: null } : {}),
+      },
+    });
+    if (!pending)
+      await appendAudit(tx, {
+        organizationId: post.organizationId,
+        actorType: 'system',
+        action: `social_post.${status}`,
+        entityType: 'social_post',
+        entityId: id,
+        outcome: status === 'failed' ? 'failure' : 'success',
+      });
+  });
+  return status;
 }
 
 /** Too many failed publications on one account in 24 hours pause it (ADR 0054). */

@@ -28,6 +28,12 @@ export const envSchema = z.object({
     .default('v25.0'),
   META_GRAPH_BASE_URL: z.url().default('https://graph.facebook.com'),
   /**
+   * Buffer's GraphQL API and upload service for X posts (ADR 0070). The key is entered per
+   * business in Settings; only tests point these addresses elsewhere.
+   */
+  BUFFER_API_URL: z.url().default('https://api.buffer.com'),
+  BUFFER_UPLOADS_URL: z.url().default('https://uploads.buffer.com/uploads'),
+  /**
    * Zoom and Google Meet links (docs/integrations/meeting-links.md). Each business enters its own
    * account in Settings; only tests point these addresses elsewhere.
    */

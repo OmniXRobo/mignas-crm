@@ -37,6 +37,7 @@ import {
   LIBRARY_VIDEO_MAX_BYTES,
   type ManualDestinationKind,
   type manualDestinationInputSchema,
+  bufferProviderOptionsSchema,
   type ManualDestinationView,
   type manualTaskPatchSchema,
   type manualTaskRescheduleSchema,
@@ -106,6 +107,7 @@ import { MediaService } from '../media/media.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { hiddenUserIds, MANAGEMENT } from '../users/founder-privacy.js';
 import { SocialDepsService } from './social-deps.service.js';
+import { SocialBufferService } from './social-buffer.service.js';
 import { SocialGroupsService } from './social-groups.service.js';
 
 export interface UploadedLibraryFile {
@@ -160,6 +162,7 @@ export class SocialLibraryService {
     private readonly media: MediaService,
     private readonly social: SocialDepsService,
     private readonly groups: SocialGroupsService,
+    private readonly buffer: SocialBufferService,
   ) {}
 
   private canCreate(a: StaffActor) {
@@ -262,7 +265,7 @@ export class SocialLibraryService {
     const [accounts, destinations, groups, departments, facets, settings] = await Promise.all([
       this.prisma.db.socialAccount.findMany({
         where: { organizationId: org },
-        select: { id: true, name: true, platform: true, enabled: true },
+        select: { id: true, name: true, platform: true, enabled: true, publishVia: true },
         orderBy: { name: 'asc' },
       }),
       // Facebook and LinkedIn groups live in the group library (ADR 0054), not in this list.
@@ -321,6 +324,10 @@ export class SocialLibraryService {
           a.enabled &&
           (SOCIAL_PLATFORM_INFO[a.platform].publish ||
             Boolean(SOCIAL_PLATFORM_INFO[a.platform].publishVideo)),
+        via:
+          a.platform === 'x' && a.publishVia === 'buffer'
+            ? ('buffer' as const)
+            : ('direct' as const),
       })),
       destinations: destinations.map((d) => this.destinationView(d)),
       groups: groups.map((g) => this.groupView(g)),
@@ -495,6 +502,8 @@ export class SocialLibraryService {
     groupIds: string[] = [],
   ): Promise<void> {
     const org = actor.organizationId;
+    // X channels through Buffer can be kept to the people assigned to them (ADR 0070).
+    await this.buffer.assertMayPublish(actor, accountIds);
     const [a, d, g] = await Promise.all([
       this.prisma.db.socialAccount.count({
         where: { id: { in: accountIds }, organizationId: org },
@@ -1047,6 +1056,9 @@ export class SocialLibraryService {
         destinationIds: s.destinationIds,
         groupIds: s.groupIds,
         groupOptions: (s.groupOptions as GroupOptions | null) ?? null,
+        providerOptions: s.providerOptions
+          ? (bufferProviderOptionsSchema.safeParse(s.providerOptions).data ?? null)
+          : null,
         rotation: s.rotationContentIds.map((cid) => ({
           id: cid,
           title: titles.get(cid) ?? '',
@@ -1174,6 +1186,7 @@ export class SocialLibraryService {
           captions: body.captions,
           groupOptions: body.groupOptions ?? undefined,
           rotationContentIds: body.rotationContentIds,
+          ...(body.providerOptions ? { providerOptions: body.providerOptions } : {}),
           nextRunAt: next,
           approvedBy: approved && status === 'active' ? actor.userId : null,
           approvedAt: approved && status === 'active' ? now : null,
@@ -1307,6 +1320,9 @@ export class SocialLibraryService {
             ? { groupOptions: fields.groupOptions ?? Prisma.DbNull }
             : {}),
           ...(fields.rotationContentIds ? { rotationContentIds: fields.rotationContentIds } : {}),
+          ...(fields.providerOptions !== undefined
+            ? { providerOptions: fields.providerOptions ?? Prisma.DbNull }
+            : {}),
           ...(fields.timeZone ? { timeZone: fields.timeZone } : {}),
           ...(fields.startAt !== undefined ? { startAt } : {}),
           ...(fields.recurrence !== undefined
@@ -1534,6 +1550,7 @@ export class SocialLibraryService {
       },
       include: {
         account: { select: { name: true } },
+        bufferJob: { select: { status: true, note: true, lastError: true } },
         post: {
           select: {
             scheduledFor: true,
@@ -1566,6 +1583,9 @@ export class SocialLibraryService {
         error: t.error,
         attempts: t.attempts,
         externalId: t.externalId,
+        buffer: t.bufferJob
+          ? { status: t.bufferJob.status, note: t.bufferJob.lastError ?? t.bufferJob.note }
+          : null,
       })),
       more: rows.length > take,
     };
@@ -1603,6 +1623,22 @@ export class SocialLibraryService {
       await tx.socialPostTarget.update({
         where: { id: t.id },
         data: { status: 'pending', attempts: 0, error: null },
+      });
+      // A post that went to X through Buffer (ADR 0070) is tried again in the Buffer queue.
+      await tx.socialBufferJob.updateMany({
+        where: { targetId: t.id, status: { in: ['failed', 'cancelled'] } },
+        data: {
+          status: 'waiting_for_buffer',
+          nextAttemptAt: new Date(),
+          attempts: 0,
+          lastError: null,
+          errorCode: null,
+          note: null,
+          delayed: false,
+          bufferPostId: null,
+          nextCheckAt: null,
+          version: { increment: 1 },
+        },
       });
       await tx.socialPost.update({
         where: { id: t.postId },
@@ -2074,6 +2110,7 @@ export class SocialLibraryService {
         where: { organizationId: org, post: { status: { notIn: ['rejected', 'draft_failed'] } } },
         include: {
           account: { select: { name: true } },
+          bufferJob: { select: { status: true, note: true, lastError: true } },
           post: {
             select: {
               id: true,
@@ -2139,6 +2176,9 @@ export class SocialLibraryService {
           canRetry: t.status === 'failed' || t.status === 'skipped',
           caption: null,
           media: [],
+          buffer: t.bufferJob
+            ? { status: t.bufferJob.status, note: t.bufferJob.lastError ?? t.bufferJob.note }
+            : null,
         };
       }),
       ...tasks.map((t): SocialResultRow => {
@@ -2182,6 +2222,7 @@ export class SocialLibraryService {
           canRetry: false,
           caption: t.caption,
           media: files,
+          buffer: null,
         };
       }),
     ];

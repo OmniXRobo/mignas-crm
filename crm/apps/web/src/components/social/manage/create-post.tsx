@@ -20,6 +20,7 @@ import {
   type SocialPlatform,
   type SocialScheduleView,
   isNameOnlyGroupUrl,
+  type BufferMode,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -45,6 +46,7 @@ import { QueryState } from '../../ui/query-state';
 import { Check } from '../../ui/tabs';
 import { useToast } from '../../toast';
 import { PLATFORM_LABEL, PlatformIcon } from '../platform';
+import { BufferOptions } from '../buffer-compose';
 import { OPTIONS_KEY, fieldError, mediaUrl } from './common';
 import { useAllGroups } from './groups-simple';
 
@@ -579,9 +581,10 @@ function mediaCount(content: SocialContentView): { photos: number; videos: numbe
 function platformFormat(
   content: SocialContentView,
   p: SocialPlatform,
+  via: 'direct' | 'buffer' = 'direct',
 ): { type: PostType; width: number; height: number; support: 'auto' | 'assisted' } | null {
   const type = resolvePostType(content.postType, p, mediaCount(content));
-  const spec = formatSpec(p, type);
+  const spec = formatSpec(p, type, via);
   if (!spec) return null;
   const fallback = SOCIAL_PLATFORM_INFO[p].image;
   return {
@@ -1025,7 +1028,8 @@ function PublishCard({
   const qc = useQueryClient();
   const zone = options.settings.timeZone;
   const groups = useAllGroups();
-  const fits = (a: SocialLibraryOptions['accounts'][number]) => platformFormat(content, a.platform);
+  const fits = (a: SocialLibraryOptions['accounts'][number]) =>
+    platformFormat(content, a.platform, a.via);
   const [accountIds, setAccountIds] = useState<string[]>(() =>
     options.accounts.filter((a) => a.publish && fits(a)).map((a) => a.id),
   );
@@ -1034,7 +1038,7 @@ function PublishCard({
     setAccountIds((ids) =>
       ids.filter((id) => {
         const a = options.accounts.find((x) => x.id === id);
-        return a ? Boolean(platformFormat(content, a.platform)) : false;
+        return a ? Boolean(platformFormat(content, a.platform, a.via)) : false;
       }),
     );
   }, [content, options.accounts]);
@@ -1046,6 +1050,12 @@ function PublishCard({
   const [date, setDate] = useState(todayIn(zone));
   const [toDate, setToDate] = useState(todayIn(zone));
   const [time, setTime] = useState('10:00');
+  // X through Buffer (ADR 0070): how Buffer places the post, and the thread's later posts.
+  const [bufferMode, setBufferMode] = useState<BufferMode>('exact');
+  const [thread, setThread] = useState<string[]>([]);
+  const viaBuffer = accountIds.some(
+    (id) => options.accounts.find((a) => a.id === id)?.via === 'buffer',
+  );
   const usable = useMemo(
     () => (groups.data ?? []).filter((g) => g.enabled && !g.blacklisted),
     [groups.data],
@@ -1105,6 +1115,9 @@ function PublishCard({
                   maxRuns: null,
                 }
               : null,
+          providerOptions: viaBuffer
+            ? { bufferMode, thread: thread.map((x) => x.trim()).filter(Boolean) }
+            : null,
           groupOptions: groupIds.length
             ? {
                 mode: groupMode,
@@ -1192,6 +1205,16 @@ function PublishCard({
           </>
         ) : null}
       </section>
+
+      {viaBuffer ? (
+        <BufferOptions
+          caption={content.caption}
+          mode={bufferMode}
+          onMode={setBufferMode}
+          thread={thread}
+          onThread={setThread}
+        />
+      ) : null}
 
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">{t('publish.groups')}</h3>

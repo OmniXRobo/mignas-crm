@@ -570,10 +570,10 @@ model Contact {
   deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(3)
   version           Int         @default(1)
 
-  organization  Organization      @relation(fields: [organizationId], references: [id])
-  branch        Branch            @relation(fields: [branchId], references: [id])
-  owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
-  status        ClientStatus?     @relation(fields: [statusId], references: [id])
+  organization  Organization         @relation(fields: [organizationId], references: [id])
+  branch        Branch               @relation(fields: [branchId], references: [id])
+  owner         User?                @relation("ContactOwner", fields: [ownerId], references: [id])
+  status        ClientStatus?        @relation(fields: [statusId], references: [id])
   identities    ContactIdentity[]
   conversations Conversation[]
   statusChanges ClientStatusChange[]
@@ -1726,6 +1726,9 @@ model SocialAccount {
   /// When Check connection (or a reconnect) last passed with the token the account uses (ADR 0057).
   verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(3)
   connectedBy    String?        @map("connected_by") @db.Uuid
+  /// X only (ADR 0070): `direct` publishes with the account's own X API token; `buffer` routes
+  /// every publication through the business's Buffer integration. Never both for one post.
+  publishVia     String         @default("direct") @map("publish_via")
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1801,36 +1804,38 @@ model SocialMessage {
 
 /// A post the AI drafts, people approve, and the worker publishes at its time.
 model SocialPost {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
   /// generating, draft_failed, awaiting_approval, scheduled, publishing, published,
   /// partly_published, failed or rejected.
-  status         String    @default("generating")
+  status          String    @default("generating")
   /// manual or plan.
-  source         String    @default("manual")
-  planId         String?   @map("plan_id") @db.Uuid
-  brief          String
-  caption        String?
-  imagePrompt    String?   @map("image_prompt")
+  source          String    @default("manual")
+  planId          String?   @map("plan_id") @db.Uuid
+  brief           String
+  caption         String?
+  imagePrompt     String?   @map("image_prompt")
   /// With an image (AI-made) or text only.
-  withImage      Boolean   @default(true) @map("with_image")
-  scheduledFor   DateTime  @map("scheduled_for") @db.Timestamptz(3)
-  attempts       Int       @default(0)
-  error          String?
+  withImage       Boolean   @default(true) @map("with_image")
+  scheduledFor    DateTime  @map("scheduled_for") @db.Timestamptz(3)
+  attempts        Int       @default(0)
+  error           String?
   /// Approvers were told it is ready (phone notification).
-  notifiedAt     DateTime? @map("notified_at") @db.Timestamptz(3)
-  decidedBy      String?   @map("decided_by") @db.Uuid
-  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(3)
-  rejectReason   String?   @map("reject_reason")
-  createdBy      String?   @map("created_by") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  version        Int       @default(1)
+  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz(3)
+  decidedBy       String?   @map("decided_by") @db.Uuid
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(3)
+  rejectReason    String?   @map("reject_reason")
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version         Int       @default(1)
   /// Library content this post was made from (ADR 0051); null for AI posts.
-  contentId      String?   @map("content_id") @db.Uuid
+  contentId       String?   @map("content_id") @db.Uuid
   /// The schedule (once or recurring) that made it, and the run it is for: one post per run.
-  scheduleId     String?   @map("schedule_id") @db.Uuid
-  slotAt         DateTime? @map("slot_at") @db.Timestamptz(3)
+  scheduleId      String?   @map("schedule_id") @db.Uuid
+  slotAt          DateTime? @map("slot_at") @db.Timestamptz(3)
+  /// X through Buffer (ADR 0070): `{ bufferMode: exact|queue|next, thread: string[] }`.
+  providerOptions Json?     @map("provider_options")
 
   organization Organization       @relation(fields: [organizationId], references: [id])
   plan         SocialPlan?        @relation(fields: [planId], references: [id])
@@ -1876,8 +1881,9 @@ model SocialPostTarget {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  post    SocialPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
-  account SocialAccount @relation(fields: [accountId], references: [id])
+  post      SocialPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account   SocialAccount    @relation(fields: [accountId], references: [id])
+  bufferJob SocialBufferJob?
 
   @@unique([postId, accountId])
   @@map("social_post_targets")
@@ -2231,6 +2237,8 @@ model SocialSchedule {
   /// Library auto-schedule (ADR 0056): more library posts, posted in turn, one per run after
   /// `content_id` (run n uses item n mod length of [content_id, ...rotation]).
   rotationContentIds String[]  @default([]) @map("rotation_content_ids") @db.Uuid
+  /// X through Buffer (ADR 0070), copied to each run's post: `{ bufferMode, thread }`.
+  providerOptions    Json?     @map("provider_options")
   runCount           Int       @default(0) @map("run_count")
   nextRunAt          DateTime? @map("next_run_at") @db.Timestamptz(3)
   lastRunAt          DateTime? @map("last_run_at") @db.Timestamptz(3)
@@ -2606,6 +2614,150 @@ model SocialAiUsage {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("social_ai_usage")
+}
+
+// ───────────── X publishing through Buffer (ADR 0070) ─────────────
+
+/// One Buffer API connection per business (X only). The API key is AES-256-GCM (context
+/// `social_buffer.api_key`) and never leaves the server.
+model SocialBufferIntegration {
+  organizationId     String    @id @map("organization_id") @db.Uuid
+  enabled            Boolean   @default(false)
+  apiKeyEnc          Bytes?    @map("api_key_enc")
+  /// Last four characters of the key, to recognise it on screen.
+  keyHint            String?   @map("key_hint")
+  /// When the key stops working (Buffer shows it when the key is created); entered by the admin.
+  keyExpiresAt       DateTime? @map("key_expires_at") @db.Timestamptz(3)
+  bufferAccountId    String?   @map("buffer_account_id")
+  bufferAccountName  String?   @map("buffer_account_name")
+  bufferOrgId        String?   @map("buffer_org_id")
+  bufferOrgName      String?   @map("buffer_org_name")
+  /// not_configured, connected, invalid_key, expired or error.
+  status             String    @default("not_configured")
+  statusMessage      String?   @map("status_message")
+  lastTestedAt       DateTime? @map("last_tested_at") @db.Timestamptz(3)
+  channelsFetchedAt  DateTime? @map("channels_fetched_at") @db.Timestamptz(3)
+  /// An administrator paused publishing through Buffer.
+  paused             Boolean   @default(false)
+  pausedReason       String?   @map("paused_reason")
+  /// Buffer refused for its rate limit: nothing is sent before this time.
+  blockedUntil       DateTime? @map("blocked_until") @db.Timestamptz(3)
+  blockedReason      String?   @map("blocked_reason")
+  /// Limits the CRM keeps to (socialBufferLimitsSchema).
+  limits             Json      @default("{}")
+  freePlanProtection Boolean   @default(true) @map("free_plan_protection")
+  /// What Buffer last reported in its RateLimit headers: { windows: { "15m": {...} }, at }.
+  providerLimits     Json      @default("{}") @map("provider_limits")
+  /// Usage warning levels (70/85/95) already told to administrators, per 30-day window start.
+  alertState         Json      @default("{}") @map("alert_state")
+  updatedBy          String?   @map("updated_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version            Int       @default(1)
+
+  @@map("social_buffer_integrations")
+}
+
+/// A channel of the Buffer organization. Only X channels (service `twitter`) can be authorised.
+model SocialBufferChannel {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  channelId       String    @map("channel_id")
+  service         String
+  name            String
+  displayName     String?   @map("display_name")
+  avatar          String?
+  isDisconnected  Boolean   @default(false) @map("is_disconnected")
+  isLocked        Boolean   @default(false) @map("is_locked")
+  isQueuePaused   Boolean   @default(false) @map("is_queue_paused")
+  /// The administrator chose this channel for the CRM.
+  authorized      Boolean   @default(false)
+  /// The X account in Social media that publishes through this channel.
+  accountId       String?   @unique @map("account_id") @db.Uuid
+  /// Staff who may publish through it; empty = everyone allowed to create posts.
+  allowedUserIds  String[]  @default([]) @map("allowed_user_ids") @db.Uuid
+  /// Scheduled posts in Buffer for this channel at the last count (the CRM's and others').
+  remotePending   Int?      @map("remote_pending")
+  remoteCountedAt DateTime? @map("remote_counted_at") @db.Timestamptz(3)
+  fetchedAt       DateTime  @default(now()) @map("fetched_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([organizationId, channelId])
+  @@map("social_buffer_channels")
+}
+
+/// The CRM's own queue for one post target sent through Buffer: kept in the database so it
+/// survives restarts, and sent to Buffer only when Buffer has room and the allowance allows.
+model SocialBufferJob {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  targetId         String    @unique @map("target_id") @db.Uuid
+  postId           String    @map("post_id") @db.Uuid
+  accountId        String    @map("account_id") @db.Uuid
+  channelId        String    @map("channel_id")
+  /// waiting_for_buffer, scheduled, publishing, published, failed, paused, cancelled,
+  /// connection_expired, rate_limited or requires_review.
+  status           String    @default("waiting_for_buffer")
+  /// exact (customScheduled, or shareNow when due), now, queue (addToQueue) or next (shareNext).
+  mode             String    @default("exact")
+  /// The publication time chosen in the CRM (UTC).
+  dueAt            DateTime  @map("due_at") @db.Timestamptz(3)
+  /// The time Buffer gave the post (queue modes decide it in Buffer).
+  bufferDueAt      DateTime? @map("buffer_due_at") @db.Timestamptz(3)
+  /// sha256 of the normalised text and media, for duplicate checks.
+  contentHash      String    @map("content_hash")
+  /// Text of the post (and the thread's other posts) as sent.
+  text             String
+  thread           String[]  @default([])
+  /// Buffer asset ids already uploaded for this job (reused on retries).
+  assetIds         Json      @default("[]") @map("asset_ids")
+  bufferPostId     String?   @unique @map("buffer_post_id")
+  externalUrl      String?   @map("external_url")
+  attempts         Int       @default(0)
+  checks           Int       @default(0)
+  nextAttemptAt    DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  nextCheckAt      DateTime? @map("next_check_at") @db.Timestamptz(3)
+  /// A createPost whose answer was lost: Buffer's queue is read before trying again.
+  reconcile        Boolean   @default(false)
+  attemptStartedAt DateTime? @map("attempt_started_at") @db.Timestamptz(3)
+  submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(3)
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(3)
+  /// Why it waits (daily limit, queue full, allowance), shown as a delay warning.
+  note             String?
+  delayed          Boolean   @default(false)
+  lastError        String?   @map("last_error")
+  errorCode        String?   @map("error_code")
+  reviewedBy       String?   @map("reviewed_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version          Int       @default(1)
+
+  target SocialPostTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, nextAttemptAt])
+  @@index([status, nextCheckAt])
+  @@index([channelId, contentHash])
+  @@index([organizationId, dueAt])
+  @@map("social_buffer_jobs")
+}
+
+/// Every request the CRM made to Buffer, for the usage counters (kept 45 days).
+model SocialBufferRequest {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  operation      String
+  essential      Boolean  @default(true)
+  /// ok, graphql_error, rate_limited, unauthorized, network or server_error.
+  outcome        String
+  httpStatus     Int?     @map("http_status")
+  durationMs     Int      @default(0) @map("duration_ms")
+  error          String?
+  jobId          String?  @map("job_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("social_buffer_requests")
 }
 
 // ───────────── Consultant workspace (ADR 0062) ─────────────

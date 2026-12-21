@@ -38,6 +38,7 @@ import { ProblemNote } from '../ui/problem';
 import { Spinner } from '../ui/spinner';
 import { Switch } from '../ui/switch';
 import { AiSettingsCard } from './ai-settings';
+import { BufferSettingsCard } from './buffer-settings';
 import { PLATFORM_LABEL, PlatformIcon } from './platform';
 
 const KEY = ['social', 'setup'] as const;
@@ -88,6 +89,7 @@ export function SocialSettingsPage() {
               <PlatformCard key={p} platform={p} setup={setup.data} />
             ))}
           </div>
+          <BufferSettingsCard />
           <AiSettingsCard ai={setup.data.ai} />
         </>
       )}

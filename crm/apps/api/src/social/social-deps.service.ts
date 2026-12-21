@@ -24,6 +24,8 @@ export class SocialDepsService {
       graphVersion: this.env.META_GRAPH_VERSION,
       linkedinVersion: this.env.LINKEDIN_API_VERSION,
       publicApiUrl: null,
+      bufferApiUrl: this.env.BUFFER_API_URL,
+      bufferUploadsUrl: this.env.BUFFER_UPLOADS_URL,
     };
   }
 
