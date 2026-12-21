@@ -1682,13 +1682,16 @@ enum SocialPlatform {
 model SocialOAuthApp {
   organizationId String         @map("organization_id") @db.Uuid
   platform       SocialPlatform
+  /// `default`, or `profile` for LinkedIn's second app that posts to the person's own profile
+  /// (Share on LinkedIn, ADR 0069). LinkedIn keeps Community Management API alone on its app.
+  kind           String         @default("default")
   clientId       String         @map("client_id")
-  /// Client secret, AES-256-GCM (context `social_app.<platform>`).
+  /// Client secret, AES-256-GCM (context `social_app.<platform>`, or `social_app.linkedin_profile`).
   secretEnc      Bytes          @map("secret_enc")
   updatedBy      String?        @map("updated_by") @db.Uuid
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@id([organizationId, platform])
+  @@id([organizationId, platform, kind])
   @@map("social_oauth_apps")
 }
 
@@ -1709,7 +1712,8 @@ model SocialAccount {
   /// (context `social_account.credentials`). Null once disconnected.
   credentialsEnc Bytes?         @map("credentials_enc")
   tokenExpiresAt DateTime?      @map("token_expires_at") @db.Timestamptz(3)
-  /// Non-secret platform details (e.g. LinkedIn organization URN).
+  /// Non-secret platform details. LinkedIn: `{ kind: "profile" }` for a personal profile (the
+  /// external id is then the member id), otherwise a company page.
   settings       Json           @default("{}")
   enabled        Boolean        @default(true)
   /// The platform sends this account's messages and comments to our webhook.

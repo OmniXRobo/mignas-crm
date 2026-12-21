@@ -1900,7 +1900,8 @@
     "appHelp": {
       "linkedin": "Create an app at developer.linkedin.com, add the Community Management API, and enter the address below as its redirect URL.",
       "x": "Create a project and app at developer.x.com with OAuth 2.0 (confidential client), and enter the address below as its callback URL.",
-      "youtube": "Create an OAuth client (web application) in Google Cloud with the YouTube Data API v3 enabled, and enter the address below as its redirect URI."
+      "youtube": "Create an OAuth client (web application) in Google Cloud with the YouTube Data API v3 enabled, and enter the address below as its redirect URI.",
+      "linkedinProfile": "Create a second app at developer.linkedin.com (keep the company-page app as it is). Add the products Share on LinkedIn and Sign In with LinkedIn using OpenID Connect, and enter the address below as its redirect URL. LinkedIn asks you to sign in again every 60 days."
     },
     "redirectUrl": "Redirect address to enter in the app",
     "copy": "Copy",
@@ -2001,7 +2002,16 @@
     "reconnected": "Reconnected. Page and Instagram checked with the saved Page token.",
     "holdsLifted": "{count, plural, one {# publishing pause lifted.} other {# publishing pauses lifted.}}",
     "igAuthHint": "Meta refused the token used for this Instagram account. Press Check connection to test the Facebook Page's current token; it uses no separate Instagram token.",
-    "instagramCheck": "Instagram"
+    "instagramCheck": "Instagram",
+    "linkedinPagesTitle": "Company page",
+    "linkedinProfileTitle": "Personal profile",
+    "linkedinProfileHelp": "Post to your own LinkedIn profile with a second developer app. Use it when your company page cannot be verified.",
+    "addProfileApp": "Add profile app",
+    "editProfileApp": "Profile app",
+    "connectProfile": "Connect my profile",
+    "profileAppTitle": "LinkedIn personal-profile app",
+    "personalProfile": "Personal profile",
+    "postingOnly": "Posting"
   },
   "attendance": {
     "title": "Attendance",

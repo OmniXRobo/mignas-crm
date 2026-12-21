@@ -524,6 +524,39 @@ describe('social accounts', () => {
       .expect(403);
     expect(cb.status).toBe(403);
   });
+
+  it('keeps LinkedIn’s personal-profile app apart from the company-page app (ADR 0069)', async () => {
+    await manager
+      .put('/api/v1/social/setup/apps')
+      .send({ platform: 'x', kind: 'profile', clientId: 'x-client-id' })
+      .expect(400);
+    await manager
+      .put('/api/v1/social/setup/apps')
+      .send({
+        platform: 'linkedin',
+        kind: 'profile',
+        clientId: 'li-profile-id',
+        clientSecret: 'li-profile-secret',
+      })
+      .expect(204);
+    // The company-page app is still missing: its sign-in is refused, the profile's is not.
+    await manager.post('/api/v1/social/oauth/linkedin/start').expect(503);
+    const start = (await manager.post('/api/v1/social/oauth/linkedin_profile/start').expect(201))
+      .body as { url: string };
+    const url = new URL(start.url);
+    expect(url.searchParams.get('client_id')).toBe('li-profile-id');
+    expect(url.searchParams.get('scope')).toBe('openid profile w_member_social');
+    expect(url.searchParams.get('redirect_uri')).toBe(
+      'http://crm.demo.test/api/v1/social/oauth/linkedin_profile/callback',
+    );
+    const setup = (await manager.get('/api/v1/social/setup').expect(200)).body as SocialSetupView;
+    expect(setup.apps).toContainEqual(
+      expect.objectContaining({ platform: 'linkedin', kind: 'profile', clientId: 'li-profile-id' }),
+    );
+    expect(setup.redirectUrls.linkedin_profile).toBe(
+      'http://crm.demo.test/api/v1/social/oauth/linkedin_profile/callback',
+    );
+  });
 });
 
 describe('social inbox', () => {

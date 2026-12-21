@@ -1900,7 +1900,8 @@
     "appHelp": {
       "linkedin": "أنشئ تطبيقًا على developer.linkedin.com وأضف Community Management API، وأدخل العنوان أدناه كعنوان إعادة التوجيه.",
       "x": "أنشئ مشروعًا وتطبيقًا على developer.x.com مع OAuth 2.0 (عميل سري)، وأدخل العنوان أدناه كعنوان الاستدعاء.",
-      "youtube": "أنشئ عميل OAuth (تطبيق ويب) في Google Cloud مع تفعيل YouTube Data API v3، وأدخل العنوان أدناه كعنوان إعادة التوجيه."
+      "youtube": "أنشئ عميل OAuth (تطبيق ويب) في Google Cloud مع تفعيل YouTube Data API v3، وأدخل العنوان أدناه كعنوان إعادة التوجيه.",
+      "linkedinProfile": "أنشئ تطبيقًا ثانيًا في developer.linkedin.com (واترك تطبيق صفحة الشركة كما هو). أضف المنتجين Share on LinkedIn و Sign In with LinkedIn using OpenID Connect، وأدخل العنوان أدناه كعنوان إعادة التوجيه. يطلب LinkedIn تسجيل الدخول من جديد كل 60 يومًا."
     },
     "redirectUrl": "عنوان إعادة التوجيه لإدخاله في التطبيق",
     "copy": "نسخ",
@@ -2001,7 +2002,16 @@
     "reconnected": "تمت إعادة الربط. فُحصت الصفحة وإنستغرام برمز الصفحة المحفوظ.",
     "holdsLifted": "{count, plural, one {رُفع إيقاف نشر واحد.} other {رُفعت # من إيقافات النشر.}}",
     "igAuthHint": "رفضت Meta الرمز المستخدم لحساب إنستغرام هذا. اضغط فحص الاتصال لاختبار رمز صفحة فيسبوك الحالي؛ لا يستخدم رمزًا منفصلًا لإنستغرام.",
-    "instagramCheck": "إنستغرام"
+    "instagramCheck": "إنستغرام",
+    "linkedinPagesTitle": "صفحة الشركة",
+    "linkedinProfileTitle": "الملف الشخصي",
+    "linkedinProfileHelp": "انشر على ملفك الشخصي في LinkedIn باستخدام تطبيق مطوّر ثانٍ. استخدمه عندما لا يمكن توثيق صفحة شركتك.",
+    "addProfileApp": "إضافة تطبيق الملف الشخصي",
+    "editProfileApp": "تطبيق الملف الشخصي",
+    "connectProfile": "ربط ملفي الشخصي",
+    "profileAppTitle": "تطبيق LinkedIn للملف الشخصي",
+    "personalProfile": "ملف شخصي",
+    "postingOnly": "ينشر"
   },
   "attendance": {
     "title": "الحضور",

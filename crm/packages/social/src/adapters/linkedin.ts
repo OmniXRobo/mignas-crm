@@ -1,4 +1,5 @@
 import { call, SocialApiError } from '../http.js';
+import { isLinkedInProfile } from '../oauth.js';
 import type { InboundEvent } from '../types.js';
 import type { AdapterContext, PollResult, SocialAdapter } from './types.js';
 
@@ -6,6 +7,10 @@ import type { AdapterContext, PollResult, SocialAdapter } from './types.js';
  * LinkedIn Community Management API (versioned REST, LinkedIn-Version header). Posts as a page
  * the person administers, and reads and answers comments on the posts the CRM published. LinkedIn
  * has no API for page messages.
+ *
+ * A personal profile (ADR 0069) posts as the member through Share on LinkedIn (`w_member_social`)
+ * with the same Images and Posts calls. Reading a member's comments needs `r_member_social`, which
+ * LinkedIn reserves for partners, so profiles are not polled.
  */
 const API = 'https://api.linkedin.com/rest';
 
@@ -17,7 +22,11 @@ function headers(ctx: AdapterContext): Record<string, string> {
   };
 }
 
-const orgUrn = (ctx: AdapterContext) => `urn:li:organization:${ctx.account.externalId}`;
+/** Who posts: the member for a personal profile, else the company page. */
+const orgUrn = (ctx: AdapterContext) =>
+  isLinkedInProfile(ctx.account)
+    ? `urn:li:person:${ctx.account.externalId}`
+    : `urn:li:organization:${ctx.account.externalId}`;
 
 interface LiComment {
   id?: string;
@@ -118,6 +127,7 @@ export const linkedin: SocialAdapter = {
 
   /** GET /socialActions/{post}/comments for each recent CRM post (passed in the poll state). */
   async poll(ctx): Promise<PollResult> {
+    if (isLinkedInProfile(ctx.account)) return { events: [], state: {} };
     const state = (ctx.account.pollState ?? {}) as Partial<LinkedInPollPosts>;
     const events: InboundEvent[] = [];
     const me = orgUrn(ctx);

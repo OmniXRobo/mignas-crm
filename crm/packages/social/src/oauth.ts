@@ -9,10 +9,21 @@ import {
   type SocialDeps,
 } from './types.js';
 
-export type OAuthPlatform = 'linkedin' | 'x' | 'youtube';
+/**
+ * A sign-in route. `linkedin` signs in for company pages (Community Management API);
+ * `linkedin_profile` signs in with a second LinkedIn app for the person's own profile (Share on
+ * LinkedIn, ADR 0069). Both make `linkedin` accounts.
+ */
+export type OAuthPlatform = 'linkedin' | 'linkedin_profile' | 'x' | 'youtube';
+
+/** `default` for most apps; `profile` for LinkedIn's personal-profile app. */
+export type OAuthAppKind = 'default' | 'profile';
 
 interface OAuthConfig {
   label: string;
+  /** The accounts this sign-in makes, and the app it uses. */
+  platform: SocialPlatform;
+  appKind: OAuthAppKind;
   authorizeUrl: string;
   tokenUrl: string;
   scopes: string[];
@@ -30,6 +41,8 @@ interface OAuthConfig {
 export const OAUTH: Record<OAuthPlatform, OAuthConfig> = {
   linkedin: {
     label: 'LinkedIn',
+    platform: 'linkedin',
+    appKind: 'default',
     authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization',
     tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
     // Community Management API: post as and read comments of pages the person administers.
@@ -37,8 +50,21 @@ export const OAUTH: Record<OAuthPlatform, OAuthConfig> = {
     pkce: false,
     basicAuth: false,
   },
+  linkedin_profile: {
+    label: 'LinkedIn',
+    platform: 'linkedin',
+    appKind: 'profile',
+    authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization',
+    tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
+    // Sign In with LinkedIn using OpenID Connect (who signed in) + Share on LinkedIn (post as them).
+    scopes: ['openid', 'profile', 'w_member_social'],
+    pkce: false,
+    basicAuth: false,
+  },
   x: {
     label: 'X',
+    platform: 'x',
+    appKind: 'default',
     authorizeUrl: 'https://x.com/i/oauth2/authorize',
     tokenUrl: 'https://api.x.com/2/oauth2/token',
     scopes: [
@@ -55,6 +81,8 @@ export const OAUTH: Record<OAuthPlatform, OAuthConfig> = {
   },
   youtube: {
     label: 'Google',
+    platform: 'youtube',
+    appKind: 'default',
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
     scopes: ['https://www.googleapis.com/auth/youtube.force-ssl'],
@@ -68,6 +96,31 @@ export const OAUTH: Record<OAuthPlatform, OAuthConfig> = {
 export function isOAuthPlatform(p: string): p is OAuthPlatform {
   return Object.hasOwn(OAUTH, p);
 }
+
+/** The account settings of a LinkedIn personal profile (company pages have none). */
+export const LINKEDIN_PROFILE_SETTINGS = { kind: 'profile' } as const;
+
+export function isLinkedInProfile(account: { platform: string; settings: unknown }): boolean {
+  return (
+    account.platform === 'linkedin' &&
+    typeof account.settings === 'object' &&
+    account.settings !== null &&
+    (account.settings as { kind?: unknown }).kind === 'profile'
+  );
+}
+
+/** The sign-in route an account was connected through. */
+export function oauthRouteOf(account: {
+  platform: string;
+  settings: unknown;
+}): OAuthPlatform | null {
+  if (isLinkedInProfile(account)) return 'linkedin_profile';
+  return isOAuthPlatform(account.platform) ? account.platform : null;
+}
+
+/** Where a sign-in route's client secret is encrypted. */
+export const oauthSecretContext = (route: OAuthPlatform) =>
+  route === 'linkedin_profile' ? 'social_app.linkedin_profile' : appSecretContext(route);
 
 export function pkcePair(): { verifier: string; challenge: string } {
   const verifier = randomBytes(48).toString('base64url');
@@ -182,19 +235,21 @@ export function decryptCredentials(keyring: Keyring, blob: Uint8Array): Credenti
   return JSON.parse(decryptField(keyring, blob, ACCOUNT_CREDENTIALS_CONTEXT)) as Credentials;
 }
 
+/** The business's developer app for a sign-in route. */
 export async function loadOAuthApp(
   prisma: PrismaClient,
   keyring: Keyring,
   organizationId: string,
-  platform: SocialPlatform,
+  route: OAuthPlatform,
 ): Promise<{ clientId: string; clientSecret: string } | null> {
+  const { platform, appKind: kind } = OAUTH[route];
   const app = await prisma.socialOAuthApp.findUnique({
-    where: { organizationId_platform: { organizationId, platform } },
+    where: { organizationId_platform_kind: { organizationId, platform, kind } },
   });
   if (!app) return null;
   return {
     clientId: app.clientId,
-    clientSecret: decryptField(keyring, app.secretEnc, appSecretContext(platform)),
+    clientSecret: decryptField(keyring, app.secretEnc, oauthSecretContext(route)),
   };
 }
 
@@ -215,20 +270,17 @@ export async function accessToken(deps: SocialDeps, accountId: string): Promise<
   const creds = decryptCredentials(deps.keyring, account.credentialsEnc);
   const expires = creds.expiresAt ? new Date(creds.expiresAt).getTime() : null;
   if (expires === null || expires - Date.now() > REFRESH_MARGIN_MS) return creds.accessToken;
-  if (!isOAuthPlatform(account.platform) || !creds.refreshToken)
+  const route = oauthRouteOf(account);
+  // Share on LinkedIn gives no refresh token: a personal profile signs in again every 60 days.
+  if (!route || !creds.refreshToken)
     throw new SocialApiError(
       'The sign-in for this account has expired. Connect it again in Settings.',
       401,
       true,
     );
-  const app = await loadOAuthApp(
-    deps.prisma,
-    deps.keyring,
-    account.organizationId,
-    account.platform,
-  );
+  const app = await loadOAuthApp(deps.prisma, deps.keyring, account.organizationId, route);
   if (!app) throw new SocialApiError('The developer app for this platform was removed.');
-  const fresh = await refreshCredentials(fetcher, account.platform, app, creds.refreshToken);
+  const fresh = await refreshCredentials(fetcher, route, app, creds.refreshToken);
   await deps.prisma.socialAccount.update({
     where: { id: account.id },
     data: {
