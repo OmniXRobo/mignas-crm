@@ -150,6 +150,35 @@ describe('Buffer GraphQL client', () => {
     });
   });
 
+  it('puts the photos of a thread on its first post, where X takes them from', async () => {
+    const seen: Seen[] = [];
+    const c = new BufferClient({
+      apiKey: KEY,
+      fetch: reply(seen, [
+        json({
+          data: {
+            createPost: { __typename: 'PostActionSuccess', post: { id: 'p3', status: 'sent' } },
+          },
+        }),
+      ]),
+    });
+    await c.createPost({
+      channelId: 'ch1',
+      text: 'One',
+      mode: 'shareNow',
+      assets: [{ image: { id: 'img1' } }],
+      thread: ['One', 'Two'],
+    });
+    expect(sent(seen[0]).variables.input).toMatchObject({
+      assets: [{ image: { id: 'img1' } }],
+      metadata: {
+        twitter: {
+          thread: [{ text: 'One', assets: [{ image: { id: 'img1' } }] }, { text: 'Two' }],
+        },
+      },
+    });
+  });
+
   it('treats GraphQL errors and error unions sent with HTTP 200 as errors', async () => {
     const seen: Seen[] = [];
     const c = new BufferClient({

@@ -53,7 +53,9 @@ Not verified: Buffer's exact video limits for X (the CRM checks X's 512 MB, 140 
 A caption longer than one X post (280 weighted characters, links count 23) is sent as a thread:
 cut between paragraphs, then lines, sentences and words, with paragraphs repeated word for word
 (the hashtags and links a caption can carry twice) kept once. Only a caption that would need
-more than 25 posts goes to a person. A thread written in the composer is used as it is.
+more than 25 posts goes to a person. A thread written in the composer is used as it is. In a thread the photos or video go on the first thread item
+(`metadata.twitter.thread[0].assets`) as well as the top-level `assets`: X takes each thread
+post's files from its own item.
 
 ## Configuration
 
