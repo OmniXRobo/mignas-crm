@@ -10,6 +10,7 @@ import {
 } from '@flydesk/db';
 import {
   encryptCredentials,
+  enqueueBufferJobs,
   type SocialDeps,
   sweepBuffer,
   sweepPublish,
@@ -21,6 +22,7 @@ import {
   type SocialBufferView,
   type SocialContentView,
   type SocialLibraryOptions,
+  xWeightedLength,
   zonedTimeToUtc,
 } from '@flydesk/shared';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -510,6 +512,43 @@ describe('Buffer connection settings', () => {
 });
 
 describe('publishing X posts through Buffer', () => {
+  it('sends a caption longer than one X post as a thread, not to a person', async () => {
+    const paragraph =
+      'An established supermarket in a good retail location is available at an attractive asking price, fully operational with strong sales.';
+    const c = (
+      await admin
+        .post('/api/v1/social/library/contents')
+        .send({
+          title: 'Super Market',
+          caption: [
+            paragraph,
+            paragraph.replace('supermarket', 'grocery'),
+            paragraph.replace('supermarket', 'bakery'),
+          ].join('\n\n'),
+          status: 'ready',
+        })
+        .expect(201)
+    ).body as SocialContentView;
+    await admin
+      .post('/api/v1/social/library/schedules')
+      .send({ contentId: c.id, kind: 'now', accountIds: [xAccountId] })
+      .expect(201);
+    const now = new Date();
+    await sweepSchedules(deps(), now);
+    expect(await db.socialManualTask.count({ where: { post: { contentId: c.id } } })).toBe(0);
+    const target = await db.socialPostTarget.findFirstOrThrow({
+      where: { accountId: xAccountId, post: { contentId: c.id } },
+    });
+    const integration = await db.socialBufferIntegration.findFirstOrThrow({});
+    expect(await enqueueBufferJobs({ prisma: db }, integration, now)).toBe(1);
+    const j = await job(target.id);
+    expect(j.thread.length).toBeGreaterThan(0);
+    for (const p of [j.text, ...j.thread]) expect(xWeightedLength(p)).toBeLessThanOrEqual(280);
+    expect([j.text, ...j.thread].join('\n\n')).toContain('bakery');
+    // Taken out again so the daily limit and the gap in the next tests are unchanged.
+    await db.socialPost.delete({ where: { id: target.postId } });
+  });
+
   it('publishes now from the composer: Buffer gets shareNow, Published only once Buffer says sent', async () => {
     const c = (
       await admin

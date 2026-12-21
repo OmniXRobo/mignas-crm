@@ -347,6 +347,75 @@ export function xWeightedLength(text: string): number {
   return n;
 }
 
+/** Pieces of `text` at one level: paragraphs, lines, sentences, then words. */
+const SPLITS: { re: RegExp; join: string }[] = [
+  { re: /\n\s*\n/, join: '\n\n' },
+  { re: /\n/, join: '\n' },
+  { re: /(?<=[.!?\u061F\u06D4])\s+/, join: ' ' },
+  { re: /\s+/, join: ' ' },
+];
+
+function pack(text: string, level: number, max: number): string[] {
+  const t = text.trim();
+  if (!t) return [];
+  if (xWeightedLength(t) <= max) return [t];
+  const split = SPLITS[level];
+  if (!split) {
+    // One word longer than a post: cut it.
+    const out: string[] = [];
+    let cur = '';
+    for (const ch of t) {
+      if (xWeightedLength(cur + ch) > max) {
+        out.push(cur);
+        cur = '';
+      }
+      cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  const parts: string[] = [];
+  let cur = '';
+  for (const piece of t
+    .split(split.re)
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    const next = cur ? `${cur}${split.join}${piece}` : piece;
+    if (xWeightedLength(next) <= max) {
+      cur = next;
+      continue;
+    }
+    if (cur) parts.push(cur);
+    if (xWeightedLength(piece) <= max) cur = piece;
+    else {
+      const smaller = pack(piece, level + 1, max);
+      cur = smaller.pop() ?? '';
+      parts.push(...smaller);
+    }
+  }
+  if (cur) parts.push(cur);
+  return parts;
+}
+
+/**
+ * A caption as X posts (ADR 0070): as it is when it fits in 280 characters, otherwise a thread
+ * cut between paragraphs, then lines, sentences and words. Paragraphs repeated word for word
+ * (the hashtags and links a caption carries twice) are kept once.
+ */
+export function xThread(text: string, max = X_MAX_WEIGHT): string[] {
+  if (xWeightedLength(text.trim()) <= max) return text.trim() ? [text.trim()] : [];
+  const seen = new Set<string>();
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => {
+      if (!p || seen.has(p)) return false;
+      seen.add(p);
+      return true;
+    });
+  return pack(paragraphs.join('\n\n'), 0, max);
+}
+
 /** Why an X post cannot go through Buffer as it is, or an empty list. */
 export function xPostProblems(input: {
   text: string;

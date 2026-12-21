@@ -16,7 +16,8 @@ import {
   SOCIAL_PUBLISHING_SETTINGS_KEY,
   type SocialPlatform,
   type SocialPublishingSettings,
-  xWeightedLength,
+  X_THREAD_MAX,
+  xThread,
   socialPublishingSettingsSchema,
   zonedParts,
   zonedTimeToUtc,
@@ -499,10 +500,12 @@ export async function planRun(
       );
       continue;
     }
-    // X counts every link as 23 characters (xWeightedLength); Buffer checks the same way.
-    if ((viaBuffer ? xWeightedLength(caption) : caption.length) > info.captionMax) {
+    // Through Buffer a long caption goes out as an X thread (xThread, links count 23).
+    if (viaBuffer ? xThread(caption).length > X_THREAD_MAX : caption.length > info.captionMax) {
       manual(
-        `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
+        viaBuffer
+          ? `The caption needs more than ${String(X_THREAD_MAX)} X posts: shorten it there.`
+          : `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
       );
       continue;
     }
