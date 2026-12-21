@@ -482,8 +482,19 @@ export class BufferClient {
         mode: input.mode,
         ...(input.mode === 'customScheduled' && input.dueAt ? { dueAt: input.dueAt } : {}),
         ...(input.assets?.length ? { assets: input.assets } : {}),
+        // In a thread X takes each post's files from its own thread item (ThreadedPostInput),
+        // so the photos or video go on the first one too.
         ...(input.thread && input.thread.length > 1
-          ? { metadata: { twitter: { thread: input.thread.map((text) => ({ text })) } } }
+          ? {
+              metadata: {
+                twitter: {
+                  thread: input.thread.map((text, i) => ({
+                    text,
+                    ...(i === 0 && input.assets?.length ? { assets: input.assets } : {}),
+                  })),
+                },
+              },
+            }
           : {}),
       },
     };
