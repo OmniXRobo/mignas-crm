@@ -137,7 +137,8 @@ export const socialBufferSettingsSchema = z.object({
   bufferOrgId: z.string().trim().min(1).max(200).nullable().default(null),
   limits: socialBufferLimitsSchema.default(socialBufferLimitsSchema.parse({})),
   freePlanProtection: z.boolean().default(true),
-  version: z.number().int().positive().optional(),
+  /** The version shown; 0 when nothing is saved yet. */
+  version: z.number().int().min(0).optional(),
 });
 
 export const socialBufferTestSchema = z.object({

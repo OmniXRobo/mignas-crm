@@ -415,6 +415,9 @@ describe('Buffer connection settings', () => {
     const t = (await admin.post('/api/v1/social/buffer/test').send({ apiKey: KEY }).expect(200))
       .body as SocialBufferTestView;
     expect(t).toMatchObject({ ok: true, organizations: [{ id: ORG, name: 'Mignas LLC' }] });
+    // The first save sends what the settings card sends: the unsaved view's version 0.
+    const before = (await admin.get('/api/v1/social/buffer').expect(200)).body as SocialBufferView;
+    expect(before.version).toBe(0);
     const v = (
       await admin
         .put('/api/v1/social/buffer')
@@ -422,6 +425,10 @@ describe('Buffer connection settings', () => {
           enabled: true,
           apiKey: KEY,
           keyExpiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString(),
+          bufferOrgId: ORG,
+          limits: before.limits,
+          freePlanProtection: before.freePlanProtection,
+          version: before.version,
         })
         .expect(200)
     ).body as SocialBufferView;
