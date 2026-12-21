@@ -59,6 +59,7 @@ import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
 import { FieldCrypto } from '../prisma/field-crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SocialBufferService } from './social-buffer.service.js';
 import { SocialDepsService } from './social-deps.service.js';
 
 const STATE_CONTEXT = 'social.oauth_state';
@@ -123,6 +124,7 @@ export class SocialSetupService {
     private readonly audit: AuditService,
     private readonly crypto: FieldCrypto,
     private readonly social: SocialDepsService,
+    private readonly buffer: SocialBufferService,
   ) {}
 
   private manager(actor: StaffActor): void {
@@ -1211,6 +1213,9 @@ export class SocialSetupService {
         return { ok: false, message: this.reason(e) };
       }
     }
+    // X through Buffer (ADR 0070): Buffer is checked, not the direct X sign-in.
+    if (row.platform === 'x' && row.publishVia === 'buffer')
+      return this.buffer.checkAccount(actor, row.id);
     const route = oauthRouteOf(row);
     if (!route)
       return {

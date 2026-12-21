@@ -363,6 +363,79 @@ export class SocialBufferService {
   }
 
   /** Fetch Connected Accounts / Refresh Account. */
+  /**
+   * Check Connection for an X account that publishes through Buffer: Buffer, not the direct X
+   * sign-in, is what must work. Reads the channel list once (one essential request) and says
+   * whether Buffer still reaches the account; the answer is kept on the account like any check.
+   */
+  async checkAccount(
+    actor: StaffActor,
+    accountId: string,
+  ): Promise<{ ok: boolean; message: string }> {
+    this.manager(actor);
+    const org = actor.organizationId;
+    const i = await this.row(org);
+    let problem: string | null = null;
+    if (!i?.apiKeyEnc || !i.enabled)
+      problem =
+        'This account publishes through Buffer, but Buffer is not set up or is switched off.';
+    else if (i.status === 'invalid_key' || i.status === 'expired')
+      problem =
+        'Buffer refused the API key. Save a new key in Settings > Social media > X through Buffer.';
+    else if (!i.bufferOrgId) problem = 'Choose the Buffer organization and save.';
+    else {
+      try {
+        await refreshChannels(
+          this.social.deps,
+          i,
+          decryptBufferKey(this.social.deps.keyring, i.apiKeyEnc),
+          new Date(),
+          true,
+        );
+      } catch (e) {
+        if (!(e instanceof BufferError)) throw e;
+        if (e.kind === 'unauthorized')
+          await this.prisma.db.socialBufferIntegration.update({
+            where: { organizationId: org },
+            data: { status: 'invalid_key', statusMessage: e.message },
+          });
+        problem = e.message;
+      }
+      if (!problem) {
+        const c = await this.prisma.db.socialBufferChannel.findFirst({
+          where: { organizationId: org, accountId },
+        });
+        problem = !c
+          ? 'Link this account to its X channel in Settings > Social media > X through Buffer.'
+          : c.isDisconnected
+            ? 'Buffer says the X account is disconnected. Reconnect it in Buffer, then check again.'
+            : c.isLocked
+              ? 'Buffer has locked this X channel. Open Buffer to unlock it.'
+              : !c.authorized
+                ? 'This X channel is not allowed in Settings > Social media > X through Buffer.'
+                : null;
+      }
+    }
+    const now = new Date();
+    await this.prisma.db.socialAccount.update({
+      where: { id: accountId },
+      data: problem
+        ? { lastError: problem, lastErrorAt: now }
+        : { lastError: null, lastErrorAt: null, verifiedAt: now },
+    });
+    await this.audit.record({
+      organizationId: org,
+      actorId: actor.userId,
+      action: 'social_account.verified',
+      entityType: 'social_account',
+      entityId: accountId,
+      metadata: { platform: 'x', via: 'buffer', ok: !problem },
+    });
+    return problem
+      ? { ok: false, message: problem }
+      : { ok: true, message: 'Connected: Buffer reaches this X account.' };
+  }
+
   async fetchChannels(actor: StaffActor): Promise<SocialBufferView> {
     this.manager(actor);
     const org = actor.organizationId;
@@ -562,7 +635,11 @@ export class SocialBufferService {
         `${String(inBuffer)} post(s) of this account are already in Buffer's queue. Cancel them in the Buffer queue first, so nothing is published twice.`,
       );
     await this.prisma.db.$transaction(async (tx) => {
-      await tx.socialAccount.update({ where: { id: accountId }, data: { publishVia } });
+      // The other way's old error (a missing direct sign-in, say) no longer applies.
+      await tx.socialAccount.update({
+        where: { id: accountId },
+        data: { publishVia, lastError: null, lastErrorAt: null },
+      });
       if (publishVia === 'direct')
         // Not sent yet: the job ends and the post target waits for the direct sweep instead.
         await tx.socialBufferJob.updateMany({

@@ -493,6 +493,20 @@ describe('Buffer connection settings', () => {
     });
     expect(o.accounts.find((a) => a.id === fbAccountId)).toMatchObject({ via: 'direct' });
   });
+
+  it('checks a Buffer X account through Buffer, not the missing X sign-in', async () => {
+    // A failed direct check left an error on the account before it moved to Buffer.
+    await db.socialAccount.update({
+      where: { id: xAccountId },
+      data: { lastError: 'The account is disconnected. Connect it again in Settings.' },
+    });
+    const r = (await admin.post(`/api/v1/social/setup/accounts/${xAccountId}/verify`).expect(200))
+      .body as { ok: boolean; message: string };
+    expect(r).toEqual({ ok: true, message: 'Connected: Buffer reaches this X account.' });
+    const a = await db.socialAccount.findUniqueOrThrow({ where: { id: xAccountId } });
+    expect(a.lastError).toBeNull();
+    expect(a.verifiedAt).not.toBeNull();
+  });
 });
 
 describe('publishing X posts through Buffer', () => {
