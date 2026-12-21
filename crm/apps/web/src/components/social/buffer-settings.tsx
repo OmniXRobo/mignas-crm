@@ -366,6 +366,7 @@ function BufferSettingsForm({ view }: { view: SocialBufferView }) {
           </div>
 
           <ProblemNote error={save.error} />
+          <ProblemDetails error={save.error} />
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
@@ -524,6 +525,20 @@ function BufferSettingsForm({ view }: { view: SocialBufferView }) {
         </Dialog>
       ) : null}
     </Card>
+  );
+}
+
+/** Every field the API refused, so a refusal never shows without its reason. */
+function ProblemDetails({ error }: { error: unknown }) {
+  if (!(error instanceof ApiError) || !error.problem.errors?.length) return null;
+  return (
+    <ul className="list-inside list-disc text-sm text-danger">
+      {error.problem.errors.map((e) => (
+        <li key={`${e.path}-${e.message}`} dir="auto">
+          {e.message}
+        </li>
+      ))}
+    </ul>
   );
 }
 
