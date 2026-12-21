@@ -228,12 +228,26 @@ export interface SocialMetaConnectView {
   check: MetaCheckView;
 }
 
-export const socialOAuthAppSchema = z.object({
-  platform: z.enum(['linkedin', 'x', 'youtube']),
-  clientId: z.string().trim().min(3).max(300),
-  /** Empty keeps the saved secret. */
-  clientSecret: z.string().trim().max(500).optional(),
-});
+/**
+ * A developer app. `kind: 'profile'` is LinkedIn's second app, with Share on LinkedIn and Sign In
+ * with LinkedIn using OpenID Connect, that posts to the person's own profile (ADR 0069).
+ */
+export const socialOAuthAppSchema = z
+  .object({
+    platform: z.enum(['linkedin', 'x', 'youtube']),
+    kind: z.enum(['default', 'profile']).default('default'),
+    clientId: z.string().trim().min(3).max(300),
+    /** Empty keeps the saved secret. */
+    clientSecret: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.kind === 'default' || v.platform === 'linkedin', {
+    path: ['kind'],
+    message: 'Only LinkedIn has a personal-profile app.',
+  });
+
+/** The sign-in routes: each OAuth platform, plus LinkedIn's personal-profile route. */
+export const OAUTH_ROUTES = ['linkedin', 'linkedin_profile', 'x', 'youtube'] as const;
+export type OAuthRoute = (typeof OAUTH_ROUTES)[number];
 
 export const socialAccountPatchSchema = z.object({ enabled: z.boolean() });
 
@@ -250,6 +264,8 @@ export interface SocialAccountView {
    * has not refused the sign-in since it was last verified. Instagram also needs its Page's token.
    */
   receiving: boolean;
+  /** A LinkedIn personal profile (ADR 0069): the CRM posts there but cannot read its comments. */
+  linkedinProfile: boolean;
   /** The platform refused the sign-in (expired or revoked token) and it was not verified since. */
   authFailed: boolean;
   /** Instagram: the Facebook Page account whose token it uses. */
@@ -265,8 +281,16 @@ export interface SocialAccountView {
 export interface SocialSetupView {
   accounts: SocialAccountView[];
   /** OAuth apps saved per platform (client id only; the secret never leaves the server). */
-  apps: { platform: SocialPlatform; clientId: string; updatedAt: string }[];
-  /** The address to enter as the OAuth redirect (callback) URL in each platform's developer app. */
+  apps: {
+    platform: SocialPlatform;
+    kind: 'default' | 'profile';
+    clientId: string;
+    updatedAt: string;
+  }[];
+  /**
+   * The address to enter as the OAuth redirect (callback) URL in each developer app, by sign-in
+   * route (`linkedin_profile` for LinkedIn's personal-profile app).
+   */
   redirectUrls: Record<string, string>;
   ai: SocialAiSettingsView;
   can: { manage: boolean };

@@ -12,7 +12,7 @@ returned to the browser.
 | Facebook  | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes                                | Page access token (same Meta app as WA)  |
 | Instagram | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
 | X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE   |
-| LinkedIn  | On our own posts      | No API for Page messages   | Yes                                | Business's own app, Community Mgmt API   |
+| LinkedIn  | On our own Page posts | No API for Page messages   | Yes (Page or personal profile)     | Business's own app(s), see below         |
 | YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client       |
 | TikTok    | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
 | Snapchat  | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
@@ -147,6 +147,12 @@ code flow.
 - **Inbox:** comments on our own posts from the last 30 days (`GET /rest/socialActions/{urn}/comments`),
   polled every 10 minutes; replies with `POST /rest/socialActions/{urn}/comments` and
   `parentComment`. LinkedIn has no API for Page messages, so none come in.
+- **Personal profile (ADR 0069):** a second app of the business's, with **Share on LinkedIn** and
+  **Sign In with LinkedIn using OpenID Connect** (the company-page app keeps Community Management
+  API alone). Scopes `openid profile w_member_social`; redirect
+  `/api/v1/social/oauth/linkedin_profile/callback`. The member comes from `GET /v2/userinfo`
+  (`sub`); posts and images use `urn:li:person:{sub}`. Not polled: reading a member's comments
+  needs `r_member_social` (partners only). Tokens last 60 days with no refresh token.
 
 ## YouTube (Data API v3)
 

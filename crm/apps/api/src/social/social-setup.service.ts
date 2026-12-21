@@ -4,7 +4,6 @@ import {
   AI_SETTINGS_KEY,
   accessToken,
   aiView,
-  appSecretContext,
   askText,
   drawImage,
   generationSize,
@@ -19,11 +18,15 @@ import {
   findOAuthAccounts,
   type InstagramCheckOutcome,
   isAuthError,
+  isLinkedInProfile,
   isOAuthPlatform,
+  LINKEDIN_PROFILE_SETTINGS,
   loadAiSettings,
   loadOAuthApp,
   type OAuthPlatform,
   OAUTH,
+  oauthRouteOf,
+  oauthSecretContext,
   metaCheckReason,
   metaTokenPages,
   pkcePair,
@@ -32,7 +35,7 @@ import {
 } from '@flydesk/social';
 import {
   type MetaCheckView,
-  OAUTH_PLATFORMS,
+  OAUTH_ROUTES,
   scopeFilter,
   type SocialAiTestView,
   type SocialAiUsageView,
@@ -80,7 +83,8 @@ type AccountRow = Awaited<ReturnType<PrismaService['db']['socialAccount']['findF
  * (ADR 0057).
  */
 export function accountView(a: AccountRow, parent: AccountRow | null = null): SocialAccountView {
-  const polled = ['youtube', 'x', 'linkedin'].includes(a.platform);
+  const linkedinProfile = isLinkedInProfile(a);
+  const polled = ['youtube', 'x', 'linkedin'].includes(a.platform) && !linkedinProfile;
   const hasToken = a.parentId
     ? Boolean(parent?.enabled && parent.credentialsEnc)
     : Boolean(a.credentialsEnc);
@@ -95,6 +99,7 @@ export function accountView(a: AccountRow, parent: AccountRow | null = null): So
     pictureUrl: a.pictureUrl,
     enabled: a.enabled,
     receiving: a.enabled && hasToken && !authFailed && (polled || Boolean(a.subscribedAt)),
+    linkedinProfile,
     authFailed,
     parentId: a.parentId,
     verifiedAt: a.verifiedAt?.toISOString() ?? null,
@@ -144,12 +149,11 @@ export class SocialSetupService {
       ),
       apps: apps.map((a) => ({
         platform: a.platform,
+        kind: a.kind === 'profile' ? ('profile' as const) : ('default' as const),
         clientId: a.clientId,
         updatedAt: a.updatedAt.toISOString(),
       })),
-      redirectUrls: Object.fromEntries(
-        OAUTH_PLATFORMS.map((p) => [p, this.redirectUrl(p as OAuthPlatform)]),
-      ),
+      redirectUrls: Object.fromEntries(OAUTH_ROUTES.map((p) => [p, this.redirectUrl(p)])),
       ai: aiView(ai),
       can: { manage: Boolean(scopeFilter(actor, 'social_account.manage')) },
     };
@@ -727,20 +731,22 @@ export class SocialSetupService {
   async saveApp(actor: StaffActor, input: z.output<typeof socialOAuthAppSchema>): Promise<void> {
     this.manager(actor);
     const org = actor.organizationId;
-    const existing = await this.prisma.db.socialOAuthApp.findUnique({
-      where: { organizationId_platform: { organizationId: org, platform: input.platform } },
-    });
+    const { platform, kind } = input;
+    const route: OAuthPlatform = kind === 'profile' ? 'linkedin_profile' : platform;
+    const key = { organizationId_platform_kind: { organizationId: org, platform, kind } };
+    const existing = await this.prisma.db.socialOAuthApp.findUnique({ where: key });
     if (!existing && !input.clientSecret)
       throw Problem.validation([{ path: 'clientSecret', message: 'Enter the client secret.' }]);
     const secretEnc = input.clientSecret
-      ? this.crypto.encrypt(input.clientSecret, appSecretContext(input.platform))
+      ? this.crypto.encrypt(input.clientSecret, oauthSecretContext(route))
       : undefined;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.socialOAuthApp.upsert({
-        where: { organizationId_platform: { organizationId: org, platform: input.platform } },
+        where: key,
         create: {
           organizationId: org,
-          platform: input.platform,
+          platform,
+          kind,
           clientId: input.clientId,
           secretEnc: secretEnc ?? new Uint8Array(),
           updatedBy: actor.userId,
@@ -757,7 +763,7 @@ export class SocialSetupService {
         action: 'social_app.saved',
         entityType: 'social_oauth_app',
         entityId: null,
-        metadata: { platform: input.platform, secretChanged: Boolean(secretEnc) },
+        metadata: { platform, kind, secretChanged: Boolean(secretEnc) },
       });
     });
   }
@@ -774,7 +780,9 @@ export class SocialSetupService {
     );
     if (!app)
       throw Problem.notConfigured(
-        `Save the ${OAUTH[platform].label} app's client id and secret first.`,
+        platform === 'linkedin_profile'
+          ? "Save the LinkedIn personal-profile app's client id and secret first."
+          : `Save the ${OAUTH[platform].label} app's client id and secret first.`,
       );
     const pkce = OAUTH[platform].pkce ? pkcePair() : null;
     const state: OAuthState = {
@@ -856,6 +864,8 @@ export class SocialSetupService {
         creds.accessToken,
         this.social.deps.linkedinVersion,
       );
+      const accountPlatform = OAUTH[platform].platform;
+      const profile = platform === 'linkedin_profile';
       if (!found.length)
         throw new SocialApiError(
           platform === 'linkedin'
@@ -872,13 +882,13 @@ export class SocialSetupService {
             where: {
               organizationId_platform_externalId: {
                 organizationId: actor.organizationId,
-                platform,
+                platform: accountPlatform,
                 externalId: f.externalId,
               },
             },
             create: {
               organizationId: actor.organizationId,
-              platform,
+              platform: accountPlatform,
               externalId: f.externalId,
               name: f.name,
               handle: f.handle,
@@ -886,8 +896,10 @@ export class SocialSetupService {
               credentialsEnc,
               tokenExpiresAt,
               connectedBy: actor.userId,
+              ...(profile ? { settings: LINKEDIN_PROFILE_SETTINGS } : {}),
             },
             update: {
+              ...(profile ? { settings: LINKEDIN_PROFILE_SETTINGS } : {}),
               name: f.name,
               handle: f.handle,
               pictureUrl: f.pictureUrl,
@@ -904,11 +916,11 @@ export class SocialSetupService {
             action: 'social_account.connected',
             entityType: 'social_account',
             entityId: row.id,
-            metadata: { platform, externalId: f.externalId },
+            metadata: { platform: accountPlatform, route: platform, externalId: f.externalId },
           });
         }
       });
-      return back({ connected: platform, count: String(found.length) });
+      return back({ connected: accountPlatform, count: String(found.length) });
     } catch (e) {
       return back({ error: this.reason(e).slice(0, 300) });
     }
@@ -1198,7 +1210,8 @@ export class SocialSetupService {
         return { ok: false, message: this.reason(e) };
       }
     }
-    if (!isOAuthPlatform(row.platform))
+    const route = oauthRouteOf(row);
+    if (!route)
       return {
         ok: false,
         message:
@@ -1207,12 +1220,7 @@ export class SocialSetupService {
     const now = new Date();
     try {
       const token = await accessToken(this.social.deps, row.id);
-      const found = await findOAuthAccounts(
-        fetch,
-        row.platform,
-        token,
-        this.social.deps.linkedinVersion,
-      );
+      const found = await findOAuthAccounts(fetch, route, token, this.social.deps.linkedinVersion);
       if (!found.some((f) => f.externalId === row.externalId))
         throw new SocialApiError(
           'The sign-in works, but it no longer reaches this account. Sign in again with a user who manages it.',

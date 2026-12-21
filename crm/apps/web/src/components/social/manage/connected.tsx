@@ -34,10 +34,11 @@ const SUPPORT: { key: string; auto: boolean }[] = [
   { key: 'facebookPages', auto: true },
   { key: 'instagram', auto: true },
   { key: 'linkedinPages', auto: true },
+  // With the personal-profile app (ADR 0069).
+  { key: 'linkedinProfiles', auto: true },
   { key: 'x', auto: true },
   { key: 'facebookGroups', auto: false },
   { key: 'linkedinGroups', auto: false },
-  { key: 'linkedinProfiles', auto: false },
   { key: 'xCommunities', auto: false },
   { key: 'tiktok', auto: false },
   { key: 'pinterest', auto: false },

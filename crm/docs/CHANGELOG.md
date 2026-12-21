@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 
+- Post to a LinkedIn personal profile (ADR 0069, migration 0046): Settings > Social media > LinkedIn has a Personal profile part next to Company page. Add a second LinkedIn developer app with Share on LinkedIn and Sign In with LinkedIn using OpenID Connect, press Connect my profile, and scheduled and Publish now posts go to your own profile. Each business chooses page, profile or both. Comments on profile posts are not read (LinkedIn keeps that for partners), and LinkedIn asks for a new sign-in every 60 days. English and Arabic.
 - YouTube videos and Shorts publish from the CRM (ADR 0068): scheduled and Publish now posts with a video upload to the connected channel with the content's title and the caption as description, and the link shows in Publishing History. No new sign-in is needed. If YouTube keeps a video private, Publishing History says so.
 - Client board cards have Call, Chat in CRM and WhatsApp app buttons; the WhatsApp app button opens WhatsApp or WhatsApp Business on the phone. Customers' numbers are hidden (+971 xxxxxx 229) on the board, Clients and lead lists until the eye button is pressed.
 - Imported and hand-typed leads without a WhatsApp chat show on the Clients page and the client board (ADR 0067); their chats open by themselves once a WhatsApp number is connected. The Leads menu item is now called Leads and sits under My Leads.

@@ -132,6 +132,24 @@ export async function findOAuthAccounts(
       pictureUrl: c.snippet?.thumbnails?.default?.url ?? null,
     }));
   }
+  if (platform === 'linkedin_profile') {
+    // OpenID Connect userinfo: `sub` is the member id of urn:li:person:{sub}.
+    const r = await call<{ sub?: string; name?: string; picture?: string }>(
+      fetcher,
+      'LinkedIn',
+      'https://api.linkedin.com/v2/userinfo',
+      { headers: bearer },
+    );
+    if (!r.data.sub) throw new SocialApiError('LinkedIn did not say who signed in.');
+    return [
+      {
+        externalId: r.data.sub,
+        name: r.data.name?.trim() || 'LinkedIn profile',
+        handle: null,
+        pictureUrl: r.data.picture ?? null,
+      },
+    ];
+  }
   // LinkedIn: pages the person administers (organizationAcls), then each page's name.
   const headers = {
     ...bearer,

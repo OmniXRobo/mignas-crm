@@ -105,11 +105,17 @@ export function PlatformCard({
   const t = useTranslations('socialSettings');
   const info = SOCIAL_PLATFORM_INFO[platform];
   const accounts = setup.accounts.filter((a) => a.platform === platform);
-  const app = setup.apps.find((a) => a.platform === platform);
+  const app = setup.apps.find((a) => a.platform === platform && a.kind === 'default');
+  // LinkedIn's second app posts to the person's own profile (ADR 0069).
+  const profileApp =
+    platform === 'linkedin'
+      ? setup.apps.find((a) => a.platform === 'linkedin' && a.kind === 'profile')
+      : undefined;
   const [metaOpen, setMetaOpen] = useState(false);
-  const [appOpen, setAppOpen] = useState(false);
+  const [appOpen, setAppOpen] = useState<'default' | 'profile' | null>(null);
   const start = useMutation({
-    mutationFn: () => api<{ url: string }>(`/social/oauth/${platform}/start`, { method: 'POST' }),
+    mutationFn: (route: string) =>
+      api<{ url: string }>(`/social/oauth/${route}/start`, { method: 'POST' }),
     onSuccess: (r) => {
       window.location.assign(r.url);
     },
@@ -173,10 +179,13 @@ export function PlatformCard({
           ) : null}
           {info.connect === 'oauth' ? (
             <>
+              {platform === 'linkedin' ? (
+                <p className="w-full text-sm font-medium">{t('linkedinPagesTitle')}</p>
+              ) : null}
               <Button
                 variant="secondary"
                 onClick={() => {
-                  setAppOpen(true);
+                  setAppOpen('default');
                 }}
               >
                 <KeyRound className="size-4" aria-hidden />
@@ -184,13 +193,41 @@ export function PlatformCard({
               </Button>
               {app ? (
                 <Button
-                  busy={start.isPending}
+                  busy={start.isPending && start.variables === platform}
                   onClick={() => {
-                    start.mutate();
+                    start.mutate(platform);
                   }}
                 >
                   <LogIn className="size-4" aria-hidden />
                   {t('signIn', { platform: PLATFORM_LABEL[platform] })}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+          {platform === 'linkedin' ? (
+            <>
+              <div className="w-full">
+                <p className="text-sm font-medium">{t('linkedinProfileTitle')}</p>
+                <p className="text-xs text-muted">{t('linkedinProfileHelp')}</p>
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setAppOpen('profile');
+                }}
+              >
+                <KeyRound className="size-4" aria-hidden />
+                {profileApp ? t('editProfileApp') : t('addProfileApp')}
+              </Button>
+              {profileApp ? (
+                <Button
+                  busy={start.isPending && start.variables === 'linkedin_profile'}
+                  onClick={() => {
+                    start.mutate('linkedin_profile');
+                  }}
+                >
+                  <LogIn className="size-4" aria-hidden />
+                  {t('connectProfile')}
                 </Button>
               ) : null}
             </>
@@ -211,10 +248,13 @@ export function PlatformCard({
       {appOpen ? (
         <AppDialog
           platform={platform as 'linkedin' | 'x' | 'youtube'}
-          clientId={app?.clientId ?? ''}
-          redirectUrl={setup.redirectUrls[platform] ?? ''}
+          kind={appOpen}
+          clientId={(appOpen === 'profile' ? profileApp : app)?.clientId ?? ''}
+          redirectUrl={
+            setup.redirectUrls[appOpen === 'profile' ? 'linkedin_profile' : platform] ?? ''
+          }
           onClose={() => {
-            setAppOpen(false);
+            setAppOpen(null);
           }}
         />
       ) : null}
@@ -272,14 +312,25 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
           {account.name}
           {account.handle ? <span className="ms-1 text-muted">{account.handle}</span> : null}
         </span>
-        <Badge tone={account.receiving ? 'success' : account.authFailed ? 'danger' : 'warning'}>
+        {account.linkedinProfile ? <Badge tone="neutral">{t('personalProfile')}</Badge> : null}
+        <Badge
+          tone={
+            account.receiving || (account.linkedinProfile && account.enabled && !account.authFailed)
+              ? 'success'
+              : account.authFailed
+                ? 'danger'
+                : 'warning'
+          }
+        >
           {account.receiving
             ? t('receiving')
-            : !account.enabled
-              ? t('paused')
-              : account.authFailed
-                ? t('signInFailed')
-                : t('notReceiving')}
+            : account.linkedinProfile && account.enabled && !account.authFailed
+              ? t('postingOnly')
+              : !account.enabled
+                ? t('paused')
+                : account.authFailed
+                  ? t('signInFailed')
+                  : t('notReceiving')}
         </Badge>
         {canManage ? (
           <>
@@ -698,11 +749,13 @@ function MetaCheckReport({ report }: { report: MetaCheckView }) {
 
 function AppDialog({
   platform,
+  kind,
   clientId: savedId,
   redirectUrl,
   onClose,
 }: {
   platform: 'linkedin' | 'x' | 'youtube';
+  kind: 'default' | 'profile';
   clientId: string;
   redirectUrl: string;
   onClose: () => void;
@@ -716,7 +769,7 @@ function AppDialog({
     mutationFn: () =>
       api('/social/setup/apps', {
         method: 'PUT',
-        body: { platform, clientId, ...(secret ? { clientSecret: secret } : {}) },
+        body: { platform, kind, clientId, ...(secret ? { clientSecret: secret } : {}) },
       }),
     onSuccess: () => {
       toast(t('appSaved'), 'success');
@@ -727,8 +780,12 @@ function AppDialog({
   return (
     <Dialog
       open
-      title={t('appTitle', { platform: PLATFORM_LABEL[platform] })}
-      description={t(`appHelp.${platform}`)}
+      title={
+        kind === 'profile'
+          ? t('profileAppTitle')
+          : t('appTitle', { platform: PLATFORM_LABEL[platform] })
+      }
+      description={kind === 'profile' ? t('appHelp.linkedinProfile') : t(`appHelp.${platform}`)}
       onOpenChange={(o) => {
         if (!o) onClose();
       }}

@@ -2,7 +2,7 @@ import type { Prisma } from '@flydesk/db';
 import { adapterFor } from './adapters/index.js';
 import { call, SocialApiError } from './http.js';
 import { fileEvent } from './ingest.js';
-import { accessToken } from './oauth.js';
+import { accessToken, isLinkedInProfile } from './oauth.js';
 import type { SocialDeps } from './types.js';
 
 /**
@@ -28,6 +28,8 @@ export async function sweepPoll(
   for (const a of accounts) {
     const adapter = adapterFor(a.platform);
     if (!adapter?.poll) continue;
+    // LinkedIn keeps a member's comments for partners (r_member_social): nothing to read.
+    if (isLinkedInProfile(a)) continue;
     const every = (adapter.pollEveryMin ?? 10) * 60_000;
     if (a.lastPolledAt && now.getTime() - a.lastPolledAt.getTime() < every) continue;
     result.accounts++;
