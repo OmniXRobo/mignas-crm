@@ -180,6 +180,10 @@ export interface CreatePostInput {
   assets?: ({ image: { id: string } } | { video: { id: string } })[];
   /** Every post of an X thread, the first included (Buffer: metadata.twitter.thread). */
   thread?: string[];
+  /** TikTok: the title of a photo post, and TikTok's AI-generated label (metadata.tiktok). */
+  tiktok?: { title?: string; isAiGenerated?: boolean };
+  /** Pinterest: the board (required by Buffer), the Pin's title and link (metadata.pinterest). */
+  pinterest?: { boardServiceId: string; title?: string; url?: string };
 }
 
 const ACCOUNT_Q = `query CrmAccount {
@@ -189,6 +193,12 @@ const ACCOUNT_Q = `query CrmAccount {
 const CHANNELS_Q = `query CrmChannels($organizationId: OrganizationId!) {
   channels(input: { organizationId: $organizationId }) {
     id name displayName service avatar isQueuePaused isDisconnected isLocked
+  }
+}`;
+
+const BOARDS_Q = `query CrmBoards($id: ChannelId!) {
+  channel(input: { id: $id }) {
+    id metadata { ... on PinterestMetadata { boards { serviceId name } } }
   }
 }`;
 
@@ -473,6 +483,16 @@ export class BufferClient {
     }));
   }
 
+  /** The boards of a Pinterest channel, by Pinterest's own id (what createPost takes). */
+  async boards(channelId: string, essential = false): Promise<{ id: string; name: string }[]> {
+    const d = await this.gql<{
+      channel?: { metadata?: { boards?: { serviceId?: string; name?: string }[] } | null } | null;
+    }>('boards', BOARDS_Q, { id: channelId }, essential);
+    return (d.channel?.metadata?.boards ?? []).flatMap((b) =>
+      b.serviceId ? [{ id: b.serviceId, name: b.name ?? b.serviceId }] : [],
+    );
+  }
+
   async createPost(input: CreatePostInput): Promise<BufferPost> {
     const variables = {
       input: {
@@ -495,7 +515,11 @@ export class BufferClient {
                 },
               },
             }
-          : {}),
+          : input.tiktok && Object.keys(input.tiktok).length
+            ? { metadata: { tiktok: input.tiktok } }
+            : input.pinterest
+              ? { metadata: { pinterest: input.pinterest } }
+              : {}),
       },
     };
     const d = await this.gql<{ createPost?: MutationPayload }>('createPost', CREATE_M, variables);

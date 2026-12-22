@@ -31,15 +31,15 @@ describe('social platforms', () => {
     for (const p of SOCIAL_PLATFORMS) expect(SOCIAL_PLATFORM_INFO[p].label).toBeTruthy();
   });
 
-  it('never claims TikTok or Snapchat work before their approval', () => {
-    for (const p of ['tiktok', 'snapchat'] as const) {
+  it('never claims Snapchat works before its approval', () => {
+    const i = SOCIAL_PLATFORM_INFO.snapchat;
+    expect([i.connect, i.dms, i.comments, i.publish]).toEqual(['unavailable', false, false, false]);
+  });
+
+  it('publishes to TikTok and Pinterest through Buffer, without their messages or comments', () => {
+    for (const p of ['tiktok', 'pinterest'] as const) {
       const i = SOCIAL_PLATFORM_INFO[p];
-      expect([i.connect, i.dms, i.comments, i.publish]).toEqual([
-        'unavailable',
-        false,
-        false,
-        false,
-      ]);
+      expect([i.connect, i.dms, i.comments, i.publish]).toEqual(['buffer', false, false, true]);
     }
   });
 

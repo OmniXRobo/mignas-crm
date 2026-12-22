@@ -9,6 +9,7 @@ const SHORT: Record<SocialPlatform, string> = {
   youtube: 'YT',
   tiktok: 'TT',
   snapchat: 'SC',
+  pinterest: 'P',
 };
 
 export const PLATFORM_LABEL: Record<SocialPlatform, string> = {
@@ -19,6 +20,7 @@ export const PLATFORM_LABEL: Record<SocialPlatform, string> = {
   youtube: 'YouTube',
   tiktok: 'TikTok',
   snapchat: 'Snapchat',
+  pinterest: 'Pinterest',
 };
 
 /**

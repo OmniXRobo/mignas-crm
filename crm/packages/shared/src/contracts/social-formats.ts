@@ -47,8 +47,8 @@ export const contentPostTypeSchema = z.enum(CONTENT_POST_TYPES);
 
 export type FormatSupport = 'auto' | 'assisted';
 
-/** Where a format can go: the connected platforms, plus Pinterest (posted by a person). */
-export type FormatTarget = SocialPlatform | 'pinterest';
+/** Where a format can go. */
+export type FormatTarget = SocialPlatform;
 
 export interface PostTypeRule {
   /** What the post needs. */
@@ -98,8 +98,9 @@ const APPROVAL = 'Needs the platform to approve the business’s app; until then
  * with up to 10 children, `REELS`, `STORIES`). LinkedIn: Posts API with Images API and
  * MultiImage (2 to 20 images); videos and documents need their own upload APIs, prepared for a
  * person for now. X: `POST /2/tweets` with up to 4 photos; videos prepared for a person.
- * YouTube: videos and Shorts uploaded with `videos.insert` (ADR 0068). TikTok, Pinterest and
- * Snapchat: app approvals the business does not have yet.
+ * YouTube: videos and Shorts uploaded with `videos.insert` (ADR 0068). TikTok and Pinterest:
+ * published through Buffer (`BUFFER_FORMATS`, ADR 0071); their own APIs, and Snapchat's, need app
+ * approvals the business does not have.
  */
 export const PLATFORM_FORMATS: Record<FormatTarget, Partial<Record<PostType, FormatSpec>>> = {
   facebook: {
@@ -168,6 +169,22 @@ export const PLATFORM_FORMATS: Record<FormatTarget, Partial<Record<PostType, For
   },
 };
 
+/**
+ * TikTok and Pinterest through Buffer (ADR 0071). Buffer takes up to 10 TikTok photos or one video
+ * of 3 seconds to 10 minutes, and one picture or one video (up to 15 minutes) for a Pin.
+ */
+const BUFFER_FORMATS: Partial<Record<FormatTarget, Partial<Record<PostType, FormatSpec>>>> = {
+  tiktok: {
+    photo: { support: 'auto', ...VERTICAL },
+    multi_photo: { support: 'auto', ...VERTICAL, maxPhotos: 10 },
+    video: { support: 'auto', ...VERTICAL, maxSeconds: 600 },
+  },
+  pinterest: {
+    pin: { support: 'auto', width: 1000, height: 1500, maxPhotos: 1 },
+    video: { support: 'auto', ...VERTICAL, maxSeconds: 900 },
+  },
+};
+
 /** Video formats that stand in for each other where a platform lacks the one chosen. */
 const VIDEO_ALIASES: Partial<Record<PostType, PostType[]>> = {
   video: ['reel', 'short'],
@@ -183,7 +200,7 @@ const X_BUFFER_VIDEO: FormatSpec = { support: 'auto', width: 1280, height: 720, 
 
 /**
  * How a platform takes this format, or null when it does not offer it. `via` is how the account
- * publishes (only X accounts can publish through Buffer).
+ * publishes (X, TikTok and Pinterest accounts can publish through Buffer).
  */
 export function formatSpec(
   target: FormatTarget,
@@ -191,6 +208,7 @@ export function formatSpec(
   via: 'direct' | 'buffer' = 'direct',
 ): FormatSpec | null {
   if (via === 'buffer' && target === 'x' && type === 'video') return X_BUFFER_VIDEO;
+  if (via === 'buffer' && BUFFER_FORMATS[target]) return BUFFER_FORMATS[target][type] ?? null;
   return PLATFORM_FORMATS[target][type] ?? null;
 }
 
@@ -210,11 +228,14 @@ export function resolvePostType(
 ): PostType {
   if (type !== 'auto') {
     if (formatSpec(target, type)) return type;
+    // A picture on Pinterest is a Pin.
+    if (target === 'pinterest' && type === 'photo') return 'pin';
     // Platforms name their video formats differently: a video post goes to Instagram as a Reel,
     // a Reel goes to YouTube as a Short, and so on.
     return VIDEO_ALIASES[type]?.find((t) => formatSpec(target, t)) ?? type;
   }
   if (media.videos) return target === 'instagram' ? 'reel' : 'video';
+  if (media.photos && target === 'pinterest') return 'pin';
   if (media.photos > 1 && formatSpec(target, 'multi_photo')) return 'multi_photo';
   if (media.photos > 1 && formatSpec(target, 'carousel')) return 'carousel';
   if (media.photos) return 'photo';

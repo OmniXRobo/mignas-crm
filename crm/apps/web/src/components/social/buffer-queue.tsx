@@ -1,12 +1,13 @@
 'use client';
 
-import type {
-  BufferWindowUsage,
-  SocialBufferJobView,
-  SocialBufferJobsView,
-  SocialBufferUsageView,
-  SocialBufferView,
-  UsageLevel,
+import {
+  BUFFER_PLATFORM_LABEL,
+  type BufferWindowUsage,
+  type SocialBufferJobView,
+  type SocialBufferJobsView,
+  type SocialBufferUsageView,
+  type SocialBufferView,
+  type UsageLevel,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Pause, Pencil, Play, RefreshCw, RotateCcw, X } from 'lucide-react';
@@ -67,8 +68,8 @@ const CANCELLABLE = new Set([
 const EDITABLE = new Set(['waiting_for_buffer', 'scheduled', 'paused', 'requires_review']);
 
 /**
- * X through Buffer (ADR 0070): how much of Buffer's allowance is used, with warnings at 70, 85
- * and 95 percent; the local queue of X posts and where each stands; the next seven days; and
+ * Publishing through Buffer (ADR 0070, 0071): how much of Buffer's allowance is used, with warnings at 70, 85
+ * and 95 percent; the local queue of posts and where each stands; the next seven days; and
  * the posts that need someone, to retry, approve, edit or cancel.
  */
 export function BufferQueuePage() {
@@ -394,8 +395,8 @@ function JobRow({
         {job.delayed ? <Badge tone="warning">{t('delayed')}</Badge> : null}
       </div>
       <p className="text-xs text-muted">
-        <span dir="auto">{job.accountName}</span> · {compact ? d.time(when) : d.dateTime(when)} ·{' '}
-        {t(`modes.${job.mode}`)}
+        {BUFFER_PLATFORM_LABEL[job.platform]} · <span dir="auto">{job.accountName}</span> ·{' '}
+        {compact ? d.time(when) : d.dateTime(when)} · {t(`modes.${job.mode}`)}
         {job.thread.length ? ` · ${t('threadOf', { n: job.thread.length + 1 })}` : ''}
         {job.media ? ` · ${t('mediaCount', { n: job.media })}` : ''}
         {job.attempts > 1 ? ` · ${t('attempts', { n: job.attempts })}` : ''}
@@ -424,7 +425,7 @@ function JobRow({
             className="inline-flex h-8 items-center gap-1 px-2 text-sm text-link hover:underline"
           >
             <ExternalLink className="size-4" aria-hidden />
-            {t('openOnX')}
+            {t('openOn', { platform: BUFFER_PLATFORM_LABEL[job.platform] })}
           </a>
         ) : null}
         {canAct && job.status === 'requires_review' ? (

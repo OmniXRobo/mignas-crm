@@ -7,15 +7,16 @@ returned to the browser.
 
 ## What each platform allows
 
-| Platform  | Comments in the inbox | Private messages           | Auto-publishing photo posts        | How it connects                          |
-| --------- | --------------------- | -------------------------- | ---------------------------------- | ---------------------------------------- |
-| Facebook  | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes                                | Page access token (same Meta app as WA)  |
-| Instagram | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes, photo must be at a public URL | Comes with the Facebook Page it links to |
-| X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE   |
-| LinkedIn  | On our own Page posts | No API for Page messages   | Yes (Page or personal profile)     | Business's own app(s), see below         |
-| YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client       |
-| TikTok    | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
-| Snapchat  | Not yet               | Not yet                    | Not yet                            | Shown as "Not available yet"             |
+| Platform  | Comments in the inbox | Private messages           | Auto-publishing photo posts        | How it connects                                  |
+| --------- | --------------------- | -------------------------- | ---------------------------------- | ------------------------------------------------ |
+| Facebook  | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes                                | Page access token (same Meta app as WA)          |
+| Instagram | Yes (webhook + poll)  | Yes; Meta decides (24h/7d) | Yes, photo must be at a public URL | Comes with the Facebook Page it links to         |
+| X         | Mentions (polled)     | Yes (polled)               | Yes                                | Business's own X app, OAuth 2.0 + PKCE           |
+| LinkedIn  | On our own Page posts | No API for Page messages   | Yes (Page or personal profile)     | Business's own app(s), see below                 |
+| YouTube   | Yes (polled)          | YouTube has no messages    | No: the API only uploads videos    | Business's own Google OAuth client               |
+| TikTok    | No                    | No                         | Yes, and videos                    | The business's Buffer account, see `x-buffer.md` |
+| Pinterest | No                    | No                         | Yes, and videos                    | The business's Buffer account, see `x-buffer.md` |
+| Snapchat  | No                    | No                         | No, posted by hand                 | Needs Snap's approval, see below                 |
 
 ## Meta: Facebook Pages and Instagram (Graph API, `META_GRAPH_VERSION`, default v25.0)
 
@@ -168,16 +169,20 @@ quota cost table; Google OAuth 2.0 for web server apps.
 - **No messages, no photo posts:** YouTube has no private messages, and the API uploads videos
   only (community posts have no API). The posts screen does not offer YouTube.
 
-## TikTok and Snapchat (not built)
+## TikTok, Pinterest and Snapchat
 
-- **TikTok:** Business Messaging API is invite/approval only, not offered for accounts in the EEA,
-  UK and Switzerland, with a 48-hour reply window. Content Posting API "Direct Post" needs an
-  audit; unaudited apps can only post privately, and each post must show TikTok's consent screen to
-  the person posting, so it cannot be fully automatic. Photo posts go through the same API.
-- **Snapchat:** the messaging API is allowlisted and only for creators; Public Profile stories
-  can be posted through the Public Profile API after approval.
-- The settings screen shows both as "Not available yet" with these reasons. When a business gets
-  approval, an adapter can be added in `packages/social/src/adapters/`.
+- **TikTok:** published through Buffer (ADR 0071). TikTok's own Content Posting API needs an
+  audit; unaudited apps can only post privately, and each post must show TikTok's consent screen.
+  Its Business Messaging API is invite/approval only, so messages and comments stay in TikTok.
+- **Pinterest:** published through Buffer (ADR 0071). Pinterest's own API needs Standard access
+  for public Pins.
+- **Snapchat:** no automatic posting. Snap's
+  [Public Profile API](https://developers.snap.com/api/marketing-api/Public-Profile-API/GetStarted)
+  is allowlist-only and Buffer does not support Snapchat (read 2026-12-22). Add the profile as a
+  place posted by hand: the CRM prepares the caption and file and reminds the people who post.
+- **Asking Snap for access:** have a Snap business account and a Public Profile, create an OAuth
+  app in Ads Manager > Business Details, then send its client ID and the intended use to a Snap
+  contact. When Snap approves, an adapter can be added in `packages/social/src/adapters/`.
 
 ## AI drafts
 

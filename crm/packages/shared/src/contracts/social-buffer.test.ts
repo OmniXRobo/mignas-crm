@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { X_MAX_WEIGHT, xThread, xWeightedLength } from './social-buffer.js';
+import {
+  bufferCaption,
+  bufferPlatformOf,
+  bufferPostProblems,
+  X_MAX_WEIGHT,
+  xThread,
+  xWeightedLength,
+} from './social-buffer.js';
 
 /** The Super Market caption that went to posting by hand on production (ADR 0070). */
 const LONG = `🛒 Supermarket for Sale in Dubai, UAE
@@ -51,5 +58,51 @@ describe('xThread', () => {
     const cut = xThread(word);
     expect(cut.join('')).toBe(word);
     for (const p of cut) expect(xWeightedLength(p)).toBeLessThanOrEqual(X_MAX_WEIGHT);
+  });
+});
+
+describe('TikTok and Pinterest through Buffer (ADR 0071)', () => {
+  it('knows the channels the CRM publishes to', () => {
+    expect(['twitter', 'tiktok', 'pinterest', 'linkedin'].map(bufferPlatformOf)).toEqual([
+      'x',
+      'tiktok',
+      'pinterest',
+      null,
+    ]);
+  });
+
+  it('leaves a caption that fits alone', () => {
+    expect(bufferCaption('pinterest', ' Bakery for sale.\n\n#Dubai ')).toBe(
+      'Bakery for sale.\n\n#Dubai',
+    );
+  });
+
+  it('shortens a long caption to what Pinterest takes, at the end of a sentence', () => {
+    const sentence = 'This bakery trades every day of the week. ';
+    const cut = bufferCaption('pinterest', sentence.repeat(30));
+    expect(cut.length).toBeLessThanOrEqual(500);
+    expect(cut.length).toBeGreaterThan(300);
+    expect(cut.endsWith('week.')).toBe(true);
+    // Text without any break is still cut, and never inside an emoji.
+    const emoji = bufferCaption('pinterest', `a${'😀'.repeat(400)}`);
+    expect(emoji.length).toBeLessThanOrEqual(500);
+    expect(emoji.endsWith('😀')).toBe(true);
+  });
+
+  it('keeps the first five hashtags on TikTok, Arabic ones included', () => {
+    expect(bufferCaption('tiktok', 'Go #one #two #دبي #four #five #six\n#seven')).toBe(
+      'Go #one #two #دبي #four #five',
+    );
+    expect(bufferCaption('pinterest', '#1a #2a #3a #4a #5a #6a')).toContain('#6a');
+  });
+
+  it('says what is missing', () => {
+    const base = { text: 'Hi', thread: [], photos: 0, videos: 0 };
+    expect(bufferPostProblems('tiktok', base)).toEqual(['TikTok needs a photo or a video.']);
+    expect(bufferPostProblems('tiktok', { ...base, photos: 10 })).toEqual([]);
+    expect(bufferPostProblems('tiktok', { ...base, photos: 11 })[0]).toContain('at most 10');
+    expect(bufferPostProblems('pinterest', { ...base, photos: 1 })[0]).toContain('board');
+    expect(bufferPostProblems('pinterest', { ...base, videos: 1, board: 'b' })).toEqual([]);
+    expect(bufferPostProblems('x', base)).toEqual([]);
   });
 });

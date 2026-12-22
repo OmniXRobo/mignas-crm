@@ -1,15 +1,44 @@
 import { z } from 'zod';
 
 /**
- * X (Twitter) publishing through Buffer's GraphQL API (ADR 0070). Buffer is used for X only:
- * every other platform keeps its own direct integration. Limits are the published Free plan
+ * Publishing through Buffer's GraphQL API: X (ADR 0070), TikTok and Pinterest (ADR 0071). Every
+ * other platform keeps its own direct integration. Limits are the published Free plan
  * allowances (developers.buffer.com/guides/api-limits, read 2026-12-21); they are defaults an
  * administrator can change, and the CRM prefers what Buffer itself reports in its RateLimit
  * headers.
  */
 
-/** Buffer's channel service for X. */
-export const BUFFER_X_SERVICE = 'twitter';
+/** Platforms that can publish through Buffer, with Buffer's name for each channel service. */
+export const BUFFER_SERVICES = {
+  x: 'twitter',
+  tiktok: 'tiktok',
+  pinterest: 'pinterest',
+} as const;
+export type BufferPlatform = keyof typeof BUFFER_SERVICES;
+export const BUFFER_PLATFORMS = Object.keys(BUFFER_SERVICES) as BufferPlatform[];
+export const BUFFER_PLATFORM_LABEL: Record<BufferPlatform, string> = {
+  x: 'X',
+  tiktok: 'TikTok',
+  pinterest: 'Pinterest',
+};
+
+/** The CRM platform of a Buffer channel, or null when the CRM does not publish there with Buffer. */
+export function bufferPlatformOf(service: string): BufferPlatform | null {
+  return BUFFER_PLATFORMS.find((p) => BUFFER_SERVICES[p] === service) ?? null;
+}
+
+export function isBufferPlatform(platform: string): platform is BufferPlatform {
+  return platform in BUFFER_SERVICES;
+}
+
+/**
+ * What Buffer and the platforms take in one post (developers.buffer.com/guides/character-limits
+ * and support.buffer.com, read 2026-12-22): the text, photos, and TikTok's 5 hashtags.
+ */
+export const BUFFER_POST_LIMITS = {
+  tiktok: { text: 2200, title: 90, photos: 10, hashtags: 5 },
+  pinterest: { text: 500, title: 100, photos: 1, hashtags: null },
+} as const;
 
 export const BUFFER_FREE_PLAN = {
   channels: 3,
@@ -73,6 +102,8 @@ export const bufferProviderOptionsSchema = z.object({
     .array(z.string().trim().min(1).max(4000))
     .max(X_THREAD_MAX - 1)
     .default([]),
+  /** Pinterest: the board for this post; left out, the account's usual board. */
+  pinterestBoardId: z.string().trim().min(1).max(200).nullable().optional(),
 });
 export type BufferProviderOptions = z.output<typeof bufferProviderOptionsSchema>;
 
@@ -87,7 +118,7 @@ export const socialBufferLimitsSchema = z.object({
     .default(BUFFER_FREE_PLAN.requestsPerChannel30d),
   requestsCap30d: z.number().int().min(1).max(10_000_000).default(BUFFER_FREE_PLAN.requestsCap30d),
   pendingPerChannel: z.number().int().min(1).max(2000).default(BUFFER_FREE_PLAN.pendingPerChannel),
-  /** Posts per day for each X account (Dubai day). */
+  /** Posts per day for each account (Dubai day). */
   postsPerDay: z.number().int().min(1).max(100).default(5),
   /** Share of every window kept for status checks, connection tests and cancellations. */
   reservePercent: z.number().int().min(0).max(50).default(10),
@@ -95,9 +126,9 @@ export const socialBufferLimitsSchema = z.object({
   pauseOptionalAtPercent: z.number().int().min(50).max(100).default(85),
   /** Posts are handed to Buffer this long before their time (customScheduled). */
   lookaheadMinutes: z.number().int().min(0).max(10_080).default(60),
-  /** At least this many minutes between two posts on one X account. */
+  /** At least this many minutes between two posts on one account. */
   minGapMinutes: z.number().int().min(0).max(1440).default(10),
-  /** The same text is not posted to the same X account again within this many hours. */
+  /** The same text is not posted to the same account again within this many hours. */
   duplicateWindowHours: z.number().int().min(0).max(8760).default(72),
 });
 export type SocialBufferLimits = z.output<typeof socialBufferLimitsSchema>;
@@ -149,11 +180,14 @@ export const socialBufferTestSchema = z.object({
 export const socialBufferChannelSchema = z.object({
   authorized: z.boolean(),
   /**
-   * Link the channel to an X account already in Social media (connected with X's own API);
-   * left out, a new X account is added that publishes through Buffer.
+   * Link the channel to an account of its platform already in Social media (an X account
+   * connected with X's own API, say); left out, a new account is added that publishes through
+   * Buffer.
    */
   accountId: z.uuid().nullable().default(null),
   allowedUserIds: z.array(z.uuid()).max(500).default([]),
+  /** Pinterest: the board Pins go to unless a post names another; left out keeps the saved one. */
+  defaultBoardId: z.string().trim().min(1).max(200).nullable().optional(),
 });
 
 export const socialAccountProviderSchema = z.object({
@@ -180,11 +214,18 @@ export const socialBufferJobActionSchema = z.object({
   dueAt: z.iso.datetime({ offset: true }).optional(),
 });
 
+export interface BufferBoard {
+  /** Pinterest's own id of the board (Buffer: `serviceId`). */
+  id: string;
+  name: string;
+}
+
 export interface SocialBufferChannelView {
   id: string;
   channelId: string;
   service: string;
-  isX: boolean;
+  /** The CRM platform it publishes to, or null when the CRM does not use it. */
+  platform: BufferPlatform | null;
   name: string;
   displayName: string | null;
   avatar: string | null;
@@ -195,6 +236,9 @@ export interface SocialBufferChannelView {
   accountId: string | null;
   accountName: string | null;
   allowedUserIds: string[];
+  /** Pinterest boards of this channel, and the one Pins go to by default. */
+  boards: BufferBoard[];
+  defaultBoardId: string | null;
   remotePending: number | null;
   fetchedAt: string;
 }
@@ -261,9 +305,10 @@ export interface SocialBufferView {
   effectiveLimits: SocialBufferLimits;
   freePlanProtection: boolean;
   channels: SocialBufferChannelView[];
-  /** X accounts in Social media and how each publishes. */
-  xAccounts: {
+  /** X, TikTok and Pinterest accounts in Social media and how each publishes. */
+  accounts: {
     id: string;
+    platform: BufferPlatform;
     name: string;
     handle: string | null;
     pictureUrl: string | null;
@@ -288,6 +333,7 @@ export interface SocialBufferJobView {
   title: string;
   accountId: string;
   accountName: string;
+  platform: BufferPlatform;
   status: BufferStatus;
   mode: BufferMode;
   dueAt: string;
@@ -442,5 +488,74 @@ export function xPostProblems(input: {
   // Buffer accepts videos up to 1 GB; X itself takes up to 512 MB for most accounts.
   if (input.videoBytes && input.videoBytes > 512 * 1024 * 1024)
     out.push('The video is larger than the 512 MB X accepts.');
+  return out;
+}
+
+const HASHTAG_RE = /#[\p{L}\p{N}_]+/gu;
+
+/** `text` cut to `max` characters after a paragraph, line, sentence or word that still fits. */
+function cutAt(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max + 1);
+  for (const re of [/\n\s*\n/g, /\n/g, /(?<=[.!?\u061F\u06D4])\s/g, /\s/g]) {
+    const at = [...head.matchAll(re)].at(-1)?.index ?? 0;
+    // A break too early would throw most of the caption away: try the next smaller one.
+    if (at >= max * 0.6) return head.slice(0, at).trimEnd();
+  }
+  // No break near the end: cut between characters, never inside an emoji.
+  return text
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd();
+}
+
+/**
+ * A caption as TikTok or Pinterest takes it (ADR 0071): as it is when it fits; otherwise repeated
+ * paragraphs are kept once, TikTok keeps its first 5 hashtags, and the rest is cut at a
+ * paragraph, line, sentence or word.
+ */
+export function bufferCaption(platform: 'tiktok' | 'pinterest', caption: string): string {
+  const limit = BUFFER_POST_LIMITS[platform];
+  let text = caption.trim();
+  if (limit.hashtags !== null) {
+    let n = 0;
+    const max = limit.hashtags;
+    text = text
+      .replace(HASHTAG_RE, (tag) => (++n > max ? '' : tag))
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  if (text.length <= limit.text) return text;
+  const once = [...new Set(text.split(/\n\s*\n/).map((p) => p.trim()))].filter(Boolean);
+  return cutAt(once.join('\n\n'), limit.text);
+}
+
+/** Why a post cannot go to this platform through Buffer as it is, or an empty list. */
+export function bufferPostProblems(
+  platform: BufferPlatform,
+  input: { text: string; thread: string[]; photos: number; videos: number; board?: string | null },
+): string[] {
+  if (platform === 'x') return xPostProblems(input);
+  const out: string[] = [];
+  const limit = BUFFER_POST_LIMITS[platform];
+  const label = BUFFER_PLATFORM_LABEL[platform];
+  if (input.text.length > limit.text)
+    out.push(
+      `The post is ${String(input.text.length)} characters; ${label} allows ${String(limit.text)}.`,
+    );
+  if (!input.photos && !input.videos) out.push(`${label} needs a photo or a video.`);
+  if (input.photos && input.videos) out.push(`${label} does not mix photos and a video.`);
+  if (input.videos > 1) out.push(`${label} allows one video a post.`);
+  if (input.photos > limit.photos)
+    out.push(`${label} allows at most ${String(limit.photos)} photo(s) through Buffer.`);
+  if (platform === 'pinterest') {
+    if (!input.text.trim()) out.push('Pinterest needs a description.');
+    if (!input.board)
+      out.push(
+        'Choose the Pinterest board in Settings > Social media > Publishing through Buffer, then press Try again.',
+      );
+  }
   return out;
 }

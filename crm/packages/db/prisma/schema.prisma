@@ -1675,6 +1675,7 @@ enum SocialPlatform {
   youtube
   linkedin
   x
+  pinterest
 }
 
 /// A business's own developer app on a platform that signs in with OAuth (LinkedIn, X, YouTube),
@@ -2672,7 +2673,11 @@ model SocialBufferChannel {
   isQueuePaused   Boolean   @default(false) @map("is_queue_paused")
   /// The administrator chose this channel for the CRM.
   authorized      Boolean   @default(false)
-  /// The X account in Social media that publishes through this channel.
+  /// Pinterest: the account's boards as Buffer lists them, `[{ id, name }]` (ADR 0071).
+  boards          Json      @default("[]")
+  /// Pinterest: the board Pins go to unless a post names another.
+  defaultBoardId  String?   @map("default_board_id")
+  /// The account in Social media that publishes through this channel.
   accountId       String?   @unique @map("account_id") @db.Uuid
   /// Staff who may publish through it; empty = everyone allowed to create posts.
   allowedUserIds  String[]  @default([]) @map("allowed_user_ids") @db.Uuid

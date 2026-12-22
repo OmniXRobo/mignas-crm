@@ -5,7 +5,11 @@ import {
 } from './social-formats.js';
 import { z } from 'zod';
 import { patchShape } from './patch.js';
-import { bufferProviderOptionsSchema, type BufferProviderOptions } from './social-buffer.js';
+import {
+  type BufferBoard,
+  bufferProviderOptionsSchema,
+  type BufferProviderOptions,
+} from './social-buffer.js';
 import { isTimeZone } from './appointments.js';
 import { recurrenceSchema, type RecurrenceRule } from './recurrence.js';
 import {
@@ -537,8 +541,11 @@ export interface SocialLibraryOptions {
     name: string;
     platform: SocialPlatform;
     publish: boolean;
-    /** X only: `buffer` when the account publishes through Buffer (ADR 0070). */
+    /** `buffer` when the account publishes through Buffer (X, TikTok, Pinterest; ADR 0070, 0071). */
     via: 'direct' | 'buffer';
+    /** Pinterest: the account's boards and the one Pins go to by default; empty elsewhere. */
+    boards: BufferBoard[];
+    defaultBoardId: string | null;
   }[];
   destinations: ManualDestinationView[];
   groups: PublishingGroupView[];

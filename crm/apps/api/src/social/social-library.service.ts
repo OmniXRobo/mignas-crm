@@ -20,6 +20,7 @@ import {
   writeLibraryPost,
   writeAiPost,
   drawImage,
+  channelBoards,
   ensureCutSizes,
   generationSize,
   usageRecorder,
@@ -37,6 +38,7 @@ import {
   LIBRARY_VIDEO_MAX_BYTES,
   type ManualDestinationKind,
   type manualDestinationInputSchema,
+  BUFFER_SERVICES,
   bufferProviderOptionsSchema,
   type ManualDestinationView,
   type manualTaskPatchSchema,
@@ -314,20 +316,24 @@ export class SocialLibraryService {
         groupCount[g.kind] = g._count._all;
     const uniq = (xs: (string | null)[]) =>
       [...new Set(xs.filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b));
+    const pins = await this.prisma.db.socialBufferChannel.findMany({
+      where: { organizationId: org, authorized: true, service: BUFFER_SERVICES.pinterest },
+      select: { accountId: true, boards: true, defaultBoardId: true },
+    });
+    const pinOf = new Map(pins.map((p) => [p.accountId, p]));
     return {
       accounts: accounts.map((a) => ({
         id: a.id,
         name: a.name,
         platform: a.platform,
+        boards: channelBoards(pinOf.get(a.id)?.boards),
+        defaultBoardId: pinOf.get(a.id)?.defaultBoardId ?? null,
         // YouTube publishes videos only (ADR 0068); the Create Post screen checks the format.
         publish:
           a.enabled &&
           (SOCIAL_PLATFORM_INFO[a.platform].publish ||
             Boolean(SOCIAL_PLATFORM_INFO[a.platform].publishVideo)),
-        via:
-          a.platform === 'x' && a.publishVia === 'buffer'
-            ? ('buffer' as const)
-            : ('direct' as const),
+        via: a.publishVia === 'buffer' ? ('buffer' as const) : ('direct' as const),
       })),
       destinations: destinations.map((d) => this.destinationView(d)),
       groups: groups.map((g) => this.groupView(g)),
@@ -2074,8 +2080,7 @@ export class SocialLibraryService {
       type && (POST_TYPES as readonly string[]).includes(type)
         ? formatSpec(target, type as PostType)
         : null;
-    const fallback =
-      target === 'pinterest' ? { width: 1000, height: 1500 } : SOCIAL_PLATFORM_INFO[target].image;
+    const fallback = SOCIAL_PLATFORM_INFO[target].image;
     const { width, height } = spec?.width ? spec : fallback;
     const cuts = await ensureCutSizes(this.social.deps, f, [{ width, height }]);
     const key = cuts[`${String(width)}x${String(height)}`];
