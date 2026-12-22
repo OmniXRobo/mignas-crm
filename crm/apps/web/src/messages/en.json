@@ -1871,8 +1871,9 @@
       "linkedin": "Posts and comment replies on company pages. LinkedIn has no API for page messages. Needs LinkedIn's approval of the Community Management API.",
       "x": "Posts, replies, mentions and messages. X charges per call (pay per use), so mentions and messages are read every 15 minutes.",
       "youtube": "Comments on your videos come in and can be answered, and videos and Shorts from the library are uploaded automatically. YouTube has no messages, and its API only uploads videos, so text and picture posts cannot go there. Uploads count against your Google Cloud project's daily upload limit.",
-      "tiktok": "Not available yet. TikTok's messaging API needs TikTok's approval and does not work for accounts registered in the EU, UK or Switzerland; posting needs an audit, and TikTok asks the person to confirm each post in the app.",
-      "snapchat": "Not available yet. Snapchat has no API for messages with customers; publishing to a Public Profile needs access from Snap."
+      "tiktok": "Photos and videos publish automatically through your own Buffer account, free on Buffer's Free plan. Captions are shortened to 2,200 characters and 5 hashtags. Messages and comments stay in the TikTok app.",
+      "snapchat": "Posted by hand for now: Snap gives its posting API only to businesses it approves, and Buffer does not support Snapchat. Add your Snapchat under Social media > Connected Accounts as a place posted by hand, and the CRM prepares the caption and file and reminds you.",
+      "pinterest": "Pins with a photo or a video publish automatically through your own Buffer account, free on Buffer's Free plan. Descriptions are shortened to 500 characters. Messages and comments stay in Pinterest."
     },
     "imageSize": "AI pictures: {w} × {h}",
     "notConnected": "Not connected.",
@@ -2011,7 +2012,8 @@
     "connectProfile": "Connect my profile",
     "profileAppTitle": "LinkedIn personal-profile app",
     "personalProfile": "Personal profile",
-    "postingOnly": "Posting"
+    "postingOnly": "Posting",
+    "viaBuffer": "Connect it in Buffer, then allow it under Publishing through Buffer in Settings > Social media."
   },
   "attendance": {
     "title": "Attendance",
@@ -2487,9 +2489,9 @@
       "facebook_group": "Meta removed posting to Groups from its API.",
       "linkedin_group": "LinkedIn has no API for posting to groups.",
       "linkedin_profile": "Posting as a person needs LinkedIn's approval of the app.",
-      "tiktok": "TikTok posting needs an audited app; until then, by hand.",
-      "pinterest": "Pinterest posting needs an approved app; until then, by hand.",
-      "snapchat": "Snapchat has no general posting API.",
+      "tiktok": "Connect TikTok through Buffer (Settings > Social media) to publish automatically; a place added here is posted by hand.",
+      "pinterest": "Connect Pinterest through Buffer (Settings > Social media) to publish automatically; a place added here is posted by hand.",
+      "snapchat": "Snap opens its posting API only to businesses it approves, so it is posted by hand.",
       "youtube": "YouTube uploads need a verified Google app; until then, by hand.",
       "whatsapp_channel": "WhatsApp Channels have no API.",
       "whatsapp_status": "WhatsApp Status has no API.",
@@ -3286,8 +3288,8 @@
         "linkedinGroups": "LinkedIn groups",
         "linkedinProfiles": "LinkedIn personal profiles",
         "xCommunities": "X Communities",
-        "tiktok": "TikTok",
-        "pinterest": "Pinterest",
+        "tiktok": "TikTok (through Buffer)",
+        "pinterest": "Pinterest (through Buffer)",
         "snapchat": "Snapchat",
         "youtube": "YouTube"
       }
@@ -3473,8 +3475,8 @@
         "completed": "Finished",
         "cancelled": "Cancelled"
       },
-      "bufferNote": "Posts to X through Buffer have their own queue, usage and problems page.",
-      "bufferOpen": "Open the X queue"
+      "bufferNote": "Posts that go through Buffer (X, TikTok, Pinterest) have their own queue, usage and problems page.",
+      "bufferOpen": "Open the Buffer queue"
     },
     "history": {
       "title": "Publishing history",
@@ -4156,8 +4158,8 @@
   },
   "socialBuffer": {
     "loading": "Loading Buffer…",
-    "title": "X (Twitter) through Buffer",
-    "help": "Posts to X go through your own Buffer account using Buffer's official API, so the business does not need a paid X API plan. Only X uses Buffer; every other platform publishes as before.",
+    "title": "Publishing through Buffer",
+    "help": "Posts to X, TikTok and Pinterest go through your own Buffer account using Buffer's official API, so the business needs no paid X plan and no TikTok or Pinterest developer app. Every other platform publishes as before.",
     "saved": "Buffer settings saved.",
     "done": "Done.",
     "none": "None",
@@ -4176,7 +4178,7 @@
     "keyExpiresSoon": "The Buffer API key expires in {days, plural, one {# day} other {# days}}.",
     "lastTested": "Last tested",
     "blockedUntil": "Buffer asked us to slow down. Sending starts again at {when}.",
-    "enabled": "Publish X posts through Buffer",
+    "enabled": "Publish through Buffer",
     "test": "Test connection",
     "testOk": "Connected to Buffer as {name}.",
     "testFailed": "Buffer refused the connection: {message}",
@@ -4186,16 +4188,16 @@
     "resume": "Resume sending",
     "disconnect": "Disconnect",
     "disconnectTitle": "Disconnect Buffer?",
-    "disconnectBody": "The API key is deleted and nothing more is sent to Buffer. Posts already scheduled in Buffer stay there. X accounts keep their setting; switch them to the direct X API yourself if you have one.",
+    "disconnectBody": "The API key is deleted and nothing more is sent to Buffer. Posts already scheduled in Buffer stay there. TikTok and Pinterest posts wait until Buffer is connected again. X accounts keep their setting; switch them to the direct X API yourself if you have one.",
     "cancel": "Cancel",
-    "openQueue": "Open the X queue",
+    "openQueue": "Open the Buffer queue",
     "openSettings": "Buffer settings",
     "freePlanProtection": "Free Plan Protection",
     "freePlanHelp": "Keeps within Buffer's Free plan: {channels} channels, {perChannel} requests a channel every 30 days (at most {cap}), and {pending} scheduled posts a channel. Nothing is ever bought or upgraded.",
     "limitsTitle": "Limits",
     "inForce": "In force: {n}",
     "limits": {
-      "postsPerDay": "Posts a day per X account",
+      "postsPerDay": "Posts a day per account",
       "pendingPerChannel": "Scheduled posts in Buffer per channel",
       "requestsPerChannel30d": "Requests per channel every 30 days",
       "requestsCap30d": "Requests cap every 30 days",
@@ -4207,11 +4209,10 @@
       "minGapMinutes": "Minimum minutes between posts",
       "duplicateWindowHours": "Hold repeated posts within (hours)"
     },
-    "channelsTitle": "X accounts in Buffer",
+    "channelsTitle": "Accounts in Buffer",
     "channelsFetched": "Fetched {when}.",
     "channelsNever": "Not fetched yet.",
-    "otherChannels": "{n, plural, one {# other channel is} other {# other channels are}} not X and are ignored.",
-    "noXChannels": "No X account is connected in Buffer. Connect it in Buffer, then fetch connected accounts.",
+    "otherChannels": "{n, plural, one {# other channel is} other {# other channels are}} not used: the CRM publishes {n, plural, one {it} other {them}} directly or not at all.",
     "channel": {
       "authorized": "Allowed",
       "notAuthorized": "Not allowed",
@@ -4225,7 +4226,12 @@
       "someStaff": "{n, plural, one {# person} other {# people}} may post",
       "who": "Who may post",
       "whoTitle": "Who may post to this account",
-      "whoHelp": "Pick nobody to let everyone who may create posts use it. Approvers and admins always may."
+      "whoHelp": "Pick nobody to let everyone who may create posts use it. Approvers and admins always may.",
+      "board": "Pinterest board",
+      "chooseBoard": "Choose a board",
+      "boardHelp": "Pins go to {name} unless a post names another board.",
+      "boardNeeded": "Choose the board Pins go to. Pinterest posts wait until you do.",
+      "noBoards": "Buffer lists no boards for this account. Create a board in Pinterest, then fetch connected accounts again."
     },
     "providerTitle": "How each X account publishes",
     "providerHelp": "Each X account uses one way only, never both.",
@@ -4256,8 +4262,8 @@
       "requires_review": "Requires review"
     },
     "viaBufferStatus": "Buffer: {status}",
-    "queueTitle": "X posts through Buffer",
-    "queueHelp": "The CRM keeps X posts in its own queue and sends each to Buffer only when Buffer has room, so the Free plan is never exceeded.",
+    "queueTitle": "Posts through Buffer",
+    "queueHelp": "The CRM keeps X, TikTok and Pinterest posts in its own queue and sends each to Buffer only when Buffer has room, so the Free plan is never exceeded.",
     "notConfigured": "Buffer is not set up. An admin adds the API key in Settings > Social media.",
     "views": {
       "open": "Queue",
@@ -4306,18 +4312,17 @@
     "threadOf": "thread of {n}",
     "mediaCount": "{n, plural, one {# file} other {# files}}",
     "attempts": "{n} tries",
-    "openOnX": "Open on X",
     "approve": "Approve",
     "retry": "Try again",
     "edit": "Edit",
     "cancelPost": "Cancel post",
-    "editTitle": "Edit X post",
+    "editTitle": "Edit post",
     "editHelp": "Times are in {zone}. Buffer is updated when the post is already there.",
     "text": "Text",
     "when": "Time",
     "compose": {
-      "title": "X through Buffer",
-      "help": "Your X account publishes through Buffer. Choose how Buffer places the post and add more posts to make a thread.",
+      "title": "Through Buffer",
+      "help": "Some chosen accounts publish through Buffer. Choose how Buffer places the post.",
       "mode": "When Buffer posts it",
       "modeHint": {
         "exact": "At the date and time chosen below (converted to UTC for Buffer).",
@@ -4329,11 +4334,18 @@
         "queue": "Add to the Buffer queue",
         "next": "Next in the Buffer queue"
       },
-      "first": "First post (the caption)",
+      "first": "X: first post (the caption)",
       "post": "Post {n}",
       "remove": "Remove post {n}",
-      "add": "Add a post to the thread",
-      "autoThread": "The caption is longer than one X post, so it goes out as a thread of {n} posts."
-    }
+      "add": "Add a post to the X thread",
+      "autoThread": "The caption is longer than one X post, so it goes out as a thread of {n} posts.",
+      "board": "Pinterest board",
+      "boardDefault": "The account's usual board",
+      "boardHint": "Leave it to use the board chosen in Settings.",
+      "boardMissing": "No usual board is set for this account: choose one here, or in Settings > Social media.",
+      "shortened": "A long caption is shortened by itself for TikTok (2,200 characters, 5 hashtags) and Pinterest (500 characters). Pinterest uses the first photo or the video."
+    },
+    "noChannels": "No X, TikTok or Pinterest account is connected in Buffer. Connect it in Buffer, then fetch connected accounts.",
+    "openOn": "Open on {platform}"
   }
 }

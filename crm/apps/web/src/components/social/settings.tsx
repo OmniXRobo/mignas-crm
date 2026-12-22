@@ -234,6 +234,9 @@ export function PlatformCard({
               ) : null}
             </>
           ) : null}
+          {info.connect === 'buffer' && !accounts.length ? (
+            <p className="text-sm text-muted">{t('viaBuffer')}</p>
+          ) : null}
           {info.connect === 'unavailable' ? (
             <Badge tone="warning">{t('notAvailable')}</Badge>
           ) : null}
@@ -270,6 +273,8 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
   const qc = useQueryClient();
   const [leaving, setLeaving] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  // A LinkedIn profile, or an account that publishes through Buffer: the CRM only posts there.
+  const postingOnly = account.linkedinProfile || account.publishVia === 'buffer';
   const meta = account.platform === 'facebook' || account.platform === 'instagram';
   const tokenTrouble =
     account.platform === 'facebook' &&
@@ -317,7 +322,7 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
         {account.linkedinProfile ? <Badge tone="neutral">{t('personalProfile')}</Badge> : null}
         <Badge
           tone={
-            account.receiving || (account.linkedinProfile && account.enabled && !account.authFailed)
+            account.receiving || (postingOnly && account.enabled && !account.authFailed)
               ? 'success'
               : account.authFailed
                 ? 'danger'
@@ -326,7 +331,7 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
         >
           {account.receiving
             ? t('receiving')
-            : account.linkedinProfile && account.enabled && !account.authFailed
+            : postingOnly && account.enabled && !account.authFailed
               ? t('postingOnly')
               : !account.enabled
                 ? t('paused')

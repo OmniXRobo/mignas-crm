@@ -2,6 +2,7 @@
 
 import {
   BUFFER_FREE_PLAN,
+  BUFFER_PLATFORMS,
   type SocialBufferChannelView,
   type SocialBufferLimits,
   type SocialBufferTestView,
@@ -67,8 +68,8 @@ export function BufferHealth({ view }: { view: SocialBufferView }) {
 }
 
 /**
- * Settings > Social media > X through Buffer (ADR 0070): the business's own Buffer API key
- * (kept encrypted, never shown again), its Buffer organization, the X channels it may post to and
+ * Settings > Social media > Publishing through Buffer (ADR 0070, 0071): the business's own Buffer API key
+ * (kept encrypted, never shown again), its Buffer organization, the X, TikTok and Pinterest channels it may post to and
  * which CRM account each one is, how each X account publishes (Buffer or the direct X API, never
  * both), the limits that keep the Free plan's allowance, and pause, test and disconnect.
  */
@@ -179,14 +180,19 @@ function BufferSettingsForm({ view }: { view: SocialBufferView }) {
       }),
     onSuccess: after,
   });
-  const xChannels = view.channels.filter((c) => c.isX);
-  const otherChannels = view.channels.length - xChannels.length;
+  const channels = view.channels.filter((c) => c.platform);
+  const otherChannels = view.channels.length - channels.length;
+  const xAccounts = view.accounts.filter((a) => a.platform === 'x');
 
   return (
     <Card className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start gap-3">
-        <PlatformIcon platform="x" className="size-8 text-xs" />
-        <div className="min-w-0 flex-1">
+        <div className="flex flex-1 gap-1 sm:flex-none">
+          {BUFFER_PLATFORMS.map((p) => (
+            <PlatformIcon key={p} platform={p} className="size-8 text-xs" />
+          ))}
+        </div>
+        <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
           <h2 className="text-lg font-semibold">{t('title')}</h2>
           <p className="text-sm text-muted">{t('help')}</p>
         </div>
@@ -445,11 +451,11 @@ function BufferSettingsForm({ view }: { view: SocialBufferView }) {
               : t('channelsNever')}
             {otherChannels ? ` ${t('otherChannels', { n: otherChannels })}` : ''}
           </p>
-          {xChannels.length === 0 ? (
-            <p className="text-sm text-muted">{t('noXChannels')}</p>
+          {channels.length === 0 ? (
+            <p className="text-sm text-muted">{t('noChannels')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
-              {xChannels.map((c) => (
+              {channels.map((c) => (
                 <ChannelRow key={c.id} channel={c} view={view} manage={manage} onSaved={after} />
               ))}
             </ul>
@@ -457,12 +463,12 @@ function BufferSettingsForm({ view }: { view: SocialBufferView }) {
         </section>
       ) : null}
 
-      {view.xAccounts.length ? (
+      {xAccounts.length ? (
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">{t('providerTitle')}</h3>
           <p className="text-xs text-muted">{t('providerHelp')}</p>
           <ul className="flex flex-col gap-2">
-            {view.xAccounts.map((a) => (
+            {xAccounts.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium" dir="auto">
                   {a.name}
@@ -544,7 +550,10 @@ function ProblemDetails({ error }: { error: unknown }) {
 
 const NEW_ACCOUNT = '__new__';
 
-/** One X channel in Buffer: allow it, say which CRM account it is, and who may post to it. */
+/**
+ * One channel in Buffer: allow it, say which CRM account it is, who may post to it and, for
+ * Pinterest, the board Pins go to.
+ */
 function ChannelRow({
   channel,
   view,
@@ -563,6 +572,7 @@ function ChannelRow({
       authorized: boolean;
       accountId: string | null;
       allowedUserIds: string[];
+      defaultBoardId?: string | null;
     }) => api<SocialBufferView>(`/social/buffer/channels/${channel.id}`, { method: 'PUT', body }),
     onSuccess: onSaved,
   });
@@ -578,6 +588,7 @@ function ChannelRow({
   return (
     <li className="flex flex-col gap-2 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
+        {channel.platform ? <PlatformIcon platform={channel.platform} className="size-7" /> : null}
         {channel.avatar ? (
           <img
             src={channel.avatar}
@@ -627,11 +638,13 @@ function ChannelRow({
               <option value={NEW_ACCOUNT}>
                 {channel.accountId ? t('channel.account') : t('channel.newAccount')}
               </option>
-              {view.xAccounts.map((a) => (
-                <option key={a.id} value={a.id} disabled={taken.has(a.id)}>
-                  {a.name}
-                </option>
-              ))}
+              {view.accounts
+                .filter((a) => a.platform === channel.platform)
+                .map((a) => (
+                  <option key={a.id} value={a.id} disabled={taken.has(a.id)}>
+                    {a.name}
+                  </option>
+                ))}
             </Select>
           ) : (
             <span className="text-muted" dir="auto">
@@ -655,6 +668,41 @@ function ChannelRow({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {channel.authorized && channel.platform === 'pinterest' ? (
+        channel.boards.length === 0 ? (
+          <p className="text-xs text-warning">{t('channel.noBoards')}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {manage ? (
+              <Select
+                aria-label={t('channel.board')}
+                className="w-full sm:w-72"
+                value={channel.defaultBoardId ?? ''}
+                disabled={save.isPending}
+                onChange={(e) => {
+                  save.mutate({ ...current, defaultBoardId: e.target.value || null });
+                }}
+              >
+                <option value="">{t('channel.chooseBoard')}</option>
+                {channel.boards.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <p className={cn('text-xs', channel.defaultBoardId ? 'text-muted' : 'text-warning')}>
+              {channel.defaultBoardId
+                ? t('channel.boardHelp', {
+                    name:
+                      channel.boards.find((b) => b.id === channel.defaultBoardId)?.name ??
+                      t('none'),
+                  })
+                : t('channel.boardNeeded')}
+            </p>
+          </div>
+        )
       ) : null}
       <ProblemNote error={save.error} />
       {people ? (
@@ -680,7 +728,7 @@ function ChannelRow({
   );
 }
 
-/** Who may post to one X account: nobody picked means everyone allowed to post. */
+/** Who may post to one account: nobody picked means everyone allowed to post. */
 function AllowedStaffDialog({
   picked: initial,
   busy,

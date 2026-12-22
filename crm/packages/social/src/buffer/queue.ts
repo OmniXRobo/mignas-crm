@@ -1,25 +1,35 @@
 import { appendAudit, decryptField, encryptField, type Keyring, type Prisma } from '@flydesk/db';
 import {
   BUFFER_PENDING_STATUSES,
-  BUFFER_X_SERVICE,
+  BUFFER_PLATFORM_LABEL,
+  BUFFER_PLATFORMS,
+  BUFFER_POST_LIMITS,
+  BUFFER_SERVICES,
+  type BufferBoard,
+  bufferCaption,
   bufferLimits,
+  type BufferPlatform,
+  bufferPlatformOf,
+  bufferPostProblems,
   bufferProviderOptionsSchema,
   type BufferJobStatus,
   type BufferMode,
   type SocialBufferLimits,
   type SocialBufferUsageView,
   protectedLimits,
+  isBufferPlatform,
   usageLevel,
-  xPostProblems,
+  X_MAX_PHOTOS,
   xThread,
 } from '@flydesk/shared';
 import { loadPublishingSettings } from '../library.js';
-import { settlePost } from '../posts.js';
+import { isOwnPhotoKey, settlePost } from '../posts.js';
 import type { SocialDeps } from '../types.js';
 import {
   BufferClient,
   BufferError,
   type BufferPost,
+  type CreatePostInput,
   type BufferRateWindows,
   MAX_POSTS_PER_CHECK,
 } from './client.js';
@@ -42,14 +52,14 @@ import {
 } from './rules.js';
 
 /**
- * The CRM's own queue for X posts published through Buffer (ADR 0070). Posts and recurring
+ * The CRM's own queue for posts published through Buffer: X (ADR 0070), TikTok and Pinterest
+ * (ADR 0071). Posts and recurring
  * schedules stay in the CRM's database; a post goes to Buffer only when it is nearly due, Buffer's
  * queue has room, the daily limit allows it and the API allowance has requests to spare. Every
  * state is a database row, so a restart or deployment picks up where it stopped, and a create
  * whose answer was lost is matched against Buffer's queue before it is sent again.
  *
- * X only: other platforms never come here, and nothing here ever falls back to X's own (paid)
- * API, buys Buffer credits or changes a Buffer plan.
+ * Other platforms never come here, and nothing here ever falls back to X's own (paid) API, buys Buffer credits or changes a Buffer plan.
  */
 
 export const BUFFER_KEY_CONTEXT = 'social_buffer.api_key';
@@ -275,10 +285,101 @@ async function audit(
   });
 }
 
-// ───────────── 1. Queue: approved X posts become jobs ─────────────
+/** The boards stored on a Pinterest channel. */
+export function channelBoards(raw: unknown): BufferBoard[] {
+  return Array.isArray(raw)
+    ? (raw as Partial<BufferBoard>[]).flatMap((b) =>
+        typeof b.id === 'string' && typeof b.name === 'string' ? [{ id: b.id, name: b.name }] : [],
+      )
+    : [];
+}
+
+/** Everything about a job that is not on its own row: its platform, files and Pinterest board. */
+async function jobDetails(db: Db, job: Job) {
+  const t = await db.socialPostTarget.findUniqueOrThrow({
+    where: { id: job.targetId },
+    select: {
+      platform: true,
+      imageKey: true,
+      extraImageKeys: true,
+      videoKey: true,
+      post: {
+        select: {
+          providerOptions: true,
+          content: {
+            select: {
+              title: true,
+              linkUrl: true,
+              media: { select: { kind: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const platform: BufferPlatform = isBufferPlatform(t.platform) ? t.platform : 'x';
+  const photoKeys = t.videoKey
+    ? []
+    : [t.imageKey, ...t.extraImageKeys].filter((k): k is string => Boolean(k));
+  let board: string | null = null;
+  if (platform === 'pinterest') {
+    const channel = await db.socialBufferChannel.findFirst({
+      where: { organizationId: job.organizationId, channelId: job.channelId },
+      select: { boards: true, defaultBoardId: true },
+    });
+    const known = new Set(channelBoards(channel?.boards).map((b) => b.id));
+    const asked = bufferProviderOptionsSchema.safeParse(t.post.providerOptions ?? {}).data
+      ?.pinterestBoardId;
+    // A post's own board counts only on the account that has it; a deleted board never does.
+    board = [asked, channel?.defaultBoardId].find((b) => b && known.has(b)) ?? null;
+  }
+  // Pictures the CRM's AI drew carry TikTok's AI-generated label.
+  const aiPicture =
+    photoKeys.length > 0 &&
+    (t.post.content
+      ? t.post.content.media.some((m) => m.kind === 'image' && m.name.startsWith('AI picture'))
+      : !isOwnPhotoKey(t.imageKey));
+  return {
+    platform,
+    label: BUFFER_PLATFORM_LABEL[platform],
+    photoKeys,
+    videoKey: t.videoKey,
+    board,
+    aiPicture,
+    title: t.post.content?.title.trim() ?? '',
+    link: t.post.content?.linkUrl ?? null,
+  };
+}
+type JobDetails = Awaited<ReturnType<typeof jobDetails>>;
+
+/** What Buffer needs beside the text and files (`metadata.tiktok`, `metadata.pinterest`). */
+function platformFields(j: JobDetails): Pick<CreatePostInput, 'tiktok' | 'pinterest'> {
+  if (j.platform === 'tiktok') {
+    const title = j.title.slice(0, BUFFER_POST_LIMITS.tiktok.title);
+    return {
+      tiktok: {
+        ...(title && !j.videoKey ? { title } : {}),
+        ...(j.aiPicture ? { isAiGenerated: true } : {}),
+      },
+    };
+  }
+  if (j.platform === 'pinterest' && j.board) {
+    const title = j.title.slice(0, BUFFER_POST_LIMITS.pinterest.title);
+    return {
+      pinterest: {
+        boardServiceId: j.board,
+        ...(title ? { title } : {}),
+        ...(j.link ? { url: j.link } : {}),
+      },
+    };
+  }
+  return {};
+}
+
+// ───────────── 1. Queue: approved posts become jobs ─────────────
 
 /**
- * Pending targets on X accounts that publish through Buffer, whose post is approved and within
+ * Pending targets on accounts that publish through Buffer, whose post is approved and within
  * the lookahead, become jobs (one per target, unique). Without a linked channel the job waits as
  * Connection Expired; it is never sent another way.
  */
@@ -293,7 +394,7 @@ export async function enqueueBufferJobs(
     where: {
       organizationId: i.organizationId,
       status: 'pending',
-      platform: 'x',
+      platform: { in: BUFFER_PLATFORMS },
       bufferJob: null,
       account: { publishVia: 'buffer' },
       post: { status: { in: ['scheduled', 'publishing'] }, scheduledFor: { lte: horizon } },
@@ -309,8 +410,14 @@ export async function enqueueBufferJobs(
     const opts = bufferProviderOptionsSchema.safeParse(t.post.providerOptions ?? {});
     const o = opts.success ? opts.data : { bufferMode: 'exact' as const, thread: [] };
     // A caption longer than one X post goes out as a thread, unless one was written by hand.
-    const [text = t.caption, ...more] = o.thread.length ? [t.caption] : xThread(t.caption);
-    const thread = o.thread.length ? o.thread : more;
+    // TikTok and Pinterest have no threads: a long caption is shortened to what they take.
+    const [text = t.caption, ...more] =
+      t.platform === 'tiktok' || t.platform === 'pinterest'
+        ? [bufferCaption(t.platform, t.caption)]
+        : o.thread.length
+          ? [t.caption]
+          : xThread(t.caption);
+    const thread = t.platform === 'x' && o.thread.length ? o.thread : more;
     const media = [t.imageKey, ...t.extraImageKeys, t.videoKey].filter((k): k is string =>
       Boolean(k),
     );
@@ -323,7 +430,7 @@ export async function enqueueBufferJobs(
           accountId: t.accountId,
           channelId: channel?.channelId ?? '',
           status: channel ? 'waiting_for_buffer' : 'connection_expired',
-          note: channel ? null : 'No authorised Buffer X channel is linked to this account.',
+          note: channel ? null : 'No authorised Buffer channel is linked to this account.',
           mode: o.bufferMode,
           dueAt: t.post.scheduledFor,
           text,
@@ -451,30 +558,26 @@ async function localChecks(
   i: Integration,
   limits: SocialBufferLimits,
   job: Job,
+  details: JobDetails,
   now: Date,
 ): Promise<{ wait: { until: Date; note: string } } | { review: string } | null> {
   const db = deps.prisma;
   const at = new Date(Math.max(job.dueAt.getTime(), now.getTime()));
   const { timeZone } = await loadPublishingSettings(db, i.organizationId);
 
-  const media = await db.socialPostTarget.findUnique({
-    where: { id: job.targetId },
-    select: { imageKey: true, extraImageKeys: true, videoKey: true },
-  });
-  const photos = media?.videoKey
-    ? 0
-    : (media?.imageKey ? 1 : 0) + (media?.extraImageKeys.length ?? 0);
-  const problems = xPostProblems({
+  const { platform, label } = details;
+  const problems = bufferPostProblems(platform, {
     text: job.text,
     thread: job.thread,
-    photos,
-    videos: media?.videoKey ? 1 : 0,
+    photos: details.photoKeys.length,
+    videos: details.videoKey ? 1 : 0,
+    board: details.board,
   });
   if (problems.length) return { review: problems.join(' ') };
 
   if (!job.reviewedBy) {
-    const spam = spamReason([job.text, ...job.thread].join('\n'));
-    if (spam) return { review: `Looks like spam to X: ${spam} Approve it to send anyway.` };
+    const spam = spamReason([job.text, ...job.thread].join('\n'), label);
+    if (spam) return { review: `Looks like spam to ${label}: ${spam} Approve it to send anyway.` };
     if (limits.duplicateWindowHours > 0) {
       const dup = await db.socialBufferJob.findFirst({
         where: {
@@ -491,7 +594,7 @@ async function localChecks(
       });
       if (dup)
         return {
-          review: `The same text goes to this X account within ${String(limits.duplicateWindowHours)} hours (X refuses duplicates). Change the text, or approve it to send anyway.`,
+          review: `The same text goes to this ${label} account within ${String(limits.duplicateWindowHours)} hours${platform === 'x' ? ' (X refuses duplicates)' : ''}. Change the text, or approve it to send anyway.`,
         };
     }
   }
@@ -512,7 +615,7 @@ async function localChecks(
     return {
       wait: {
         until: day.end,
-        note: `Delayed to the next day: ${String(limits.postsPerDay)} posts a day is the limit for this X account.`,
+        note: `Delayed to the next day: ${String(limits.postsPerDay)} posts a day is the limit for this ${label} account.`,
       },
     };
 
@@ -539,7 +642,7 @@ async function localChecks(
       return {
         wait: {
           until: new Date(Math.max(other + gap, now.getTime() + 60_000)),
-          note: `Delayed to keep ${String(limits.minGapMinutes)} minutes between posts on this X account.`,
+          note: `Delayed to keep ${String(limits.minGapMinutes)} minutes between posts on this ${label} account.`,
         },
       };
     }
@@ -550,8 +653,7 @@ async function localChecks(
   });
   if (!channel?.authorized || channel.isDisconnected || channel.isLocked)
     return {
-      review:
-        'The X channel is no longer authorised or connected in Buffer. Reconnect it in Buffer, then Fetch Connected Accounts.',
+      review: `The ${label} channel is no longer authorised or connected in Buffer. Reconnect it in Buffer, then Fetch Connected Accounts.`,
     };
   const ours = await db.socialBufferJob.count({
     where: {
@@ -577,18 +679,14 @@ async function uploadAssets(
   client: BufferClient,
   bufferOrgId: string,
   job: Job,
+  details: JobDetails,
 ): Promise<({ image: { id: string } } | { video: { id: string } })[]> {
   const saved = (job.assetIds ?? []) as { kind: 'image' | 'video'; id: string }[];
-  const t = await deps.prisma.socialPostTarget.findUniqueOrThrow({
-    where: { id: job.targetId },
-    select: { imageKey: true, extraImageKeys: true, videoKey: true },
-  });
-  const files: { kind: 'image' | 'video'; key: string }[] = t.videoKey
-    ? [{ kind: 'video', key: t.videoKey }]
-    : [t.imageKey, ...t.extraImageKeys]
-        .filter((k): k is string => Boolean(k))
-        .slice(0, 4)
-        .map((key) => ({ kind: 'image' as const, key }));
+  const maxPhotos =
+    details.platform === 'x' ? X_MAX_PHOTOS : BUFFER_POST_LIMITS[details.platform].photos;
+  const files: { kind: 'image' | 'video'; key: string }[] = details.videoKey
+    ? [{ kind: 'video', key: details.videoKey }]
+    : details.photoKeys.slice(0, maxPhotos).map((key) => ({ kind: 'image' as const, key }));
   if (!files.length) return [];
   if (saved.length !== files.length) {
     if (!deps.store)
@@ -696,7 +794,8 @@ async function submitJob(
 ): Promise<boolean> {
   const db = deps.prisma;
   const { limits, windows } = await allowance(db, i, now);
-  const check = await localChecks(deps, i, limits, job, now);
+  const details = await jobDetails(db, job);
+  const check = await localChecks(deps, i, limits, job, details, now);
   if (check && 'review' in check) {
     if (job.status !== 'requires_review' || job.lastError !== check.review) {
       await markJob(db, job.id, {
@@ -725,11 +824,7 @@ async function submitJob(
     });
     return true;
   }
-  const media = (await db.socialPostTarget.findUnique({
-    where: { id: job.targetId },
-    select: { imageKey: true, extraImageKeys: true, videoKey: true },
-  })) ?? { imageKey: null, extraImageKeys: [], videoKey: null };
-  const uploads = media.videoKey ? 1 : (media.imageKey ? 1 : 0) + media.extraImageKeys.length;
+  const uploads = details.videoKey ? 1 : details.photoKeys.length;
   const cost =
     1 + (job.reconcile ? 1 : 0) + Math.max(0, uploads - ((job.assetIds as unknown[]).length || 0));
   const may = mayRequest(windows, limits, 'submit', cost);
@@ -766,7 +861,7 @@ async function submitJob(
         return true;
       }
     }
-    const assets = await uploadAssets(deps, client, bufferOrgId, current);
+    const assets = await uploadAssets(deps, client, bufferOrgId, current, details);
     const how = shareMode(current.mode as BufferMode, current.dueAt, now);
     const post = await client.createPost({
       channelId: current.channelId,
@@ -775,6 +870,7 @@ async function submitJob(
       ...(how.dueAt ? { dueAt: how.dueAt } : {}),
       assets,
       ...(current.thread.length ? { thread: [current.text, ...current.thread] } : {}),
+      ...platformFields(details),
     });
     await accepted(deps, current, post, now, limits);
     return true;
@@ -832,7 +928,7 @@ async function handleSubmitError(
       await markJob(db, job.id, {
         ...base,
         status: 'connection_expired',
-        note: 'Buffer no longer gives access to this X channel. Reconnect it in Buffer, then Fetch Connected Accounts.',
+        note: 'Buffer no longer gives access to this channel. Reconnect it in Buffer, then Fetch Connected Accounts.',
       });
       return true;
     }
@@ -990,7 +1086,7 @@ async function syncStatuses(
       });
       out.published++;
     } else if (state === 'failed') {
-      const reason = p.error ?? 'Buffer could not publish the post on X.';
+      const reason = p.error ?? 'Buffer could not publish the post.';
       await markJob(db, j.id, { status: 'failed', lastError: reason, nextCheckAt: null });
       await finishTarget(deps, j, { published: false, error: `Buffer: ${reason}` });
       await audit(
@@ -1032,8 +1128,8 @@ async function syncStatuses(
 // ───────────── 5. Channel refresh ─────────────
 
 /**
- * Reads the organization's channels and how many posts Buffer holds for the authorised X
- * channels (theirs and the CRM's). Optional: skipped near the allowance.
+ * Reads the organization's channels, the boards of Pinterest ones, and how many posts Buffer
+ * holds for the authorised channels (theirs and the CRM's). Optional: skipped near the allowance.
  */
 export async function refreshChannels(
   deps: Pick<SocialDeps, 'prisma' | 'fetch' | 'bufferApiUrl' | 'bufferUploadsUrl'>,
@@ -1073,13 +1169,40 @@ export async function refreshChannels(
       },
     });
   }
+  // Pinterest's boards are read on their own: if that fails, the channels still refresh and the
+  // boards stay as they were.
+  for (const c of channels.filter(
+    (x) => x.service === BUFFER_SERVICES.pinterest && !x.isDisconnected && !x.isLocked,
+  )) {
+    let boards: BufferBoard[];
+    try {
+      boards = await client.boards(c.id, essential);
+    } catch (e) {
+      if (!(e instanceof BufferError) || e.kind === 'unauthorized' || e.kind === 'rate_limited')
+        throw e;
+      continue;
+    }
+    const where = {
+      organizationId_channelId: { organizationId: i.organizationId, channelId: c.id },
+    };
+    const row = await db.socialBufferChannel.findUniqueOrThrow({ where });
+    const kept = boards.some((b) => b.id === row.defaultBoardId) ? row.defaultBoardId : null;
+    await db.socialBufferChannel.update({
+      where,
+      data: {
+        boards: boards as unknown as Prisma.InputJsonArray,
+        // With a single board there is nothing to choose.
+        defaultBoardId: kept ?? (boards.length === 1 ? (boards[0]?.id ?? null) : null),
+      },
+    });
+  }
   // Channels gone from Buffer are disconnected (kept for history).
   await db.socialBufferChannel.updateMany({
     where: { organizationId: i.organizationId, channelId: { notIn: channels.map((c) => c.id) } },
     data: { isDisconnected: true, authorized: false },
   });
-  // Keep the linked X accounts' names and pictures current.
-  for (const c of channels.filter((x) => x.service === BUFFER_X_SERVICE)) {
+  // Keep the linked accounts' names and pictures current.
+  for (const c of channels.filter((x) => bufferPlatformOf(x.service))) {
     const row = await db.socialBufferChannel.findUnique({
       where: { organizationId_channelId: { organizationId: i.organizationId, channelId: c.id } },
     });
@@ -1094,7 +1217,7 @@ export async function refreshChannels(
       organizationId: i.organizationId,
       authorized: true,
       isDisconnected: false,
-      service: BUFFER_X_SERVICE,
+      service: { in: Object.values(BUFFER_SERVICES) },
     },
   });
   if (authorized.length) {
@@ -1336,7 +1459,7 @@ export async function claimBufferAlerts(
           title: level === 'expired' ? 'Buffer API key expired' : 'Buffer API key expires soon',
           body:
             level === 'expired'
-              ? 'X posts through Buffer are waiting. Create a new key in Buffer and save it in Settings → Social media.'
+              ? 'Posts through Buffer are waiting. Create a new key in Buffer and save it in Settings → Social media.'
               : `The key stops working in ${String(days)} day${days === 1 ? '' : 's'}. Rotate it in Settings → Social media.`,
         });
       }
@@ -1360,7 +1483,7 @@ export async function claimBufferAlerts(
         title: `Buffer API usage at ${String(worst.percent)} %`,
         body:
           usage.level === 'critical'
-            ? 'New X posts wait until the allowance resets. Nothing is bought or upgraded.'
+            ? 'New posts through Buffer wait until the allowance resets. Nothing is bought or upgraded.'
             : usage.level === 'warning'
               ? 'Optional Buffer reads are paused to keep requests for publishing.'
               : `${String(worst.percent)} % of the ${worst.window} allowance is used.`,
@@ -1509,7 +1632,15 @@ export async function applyBufferJobAction(
       );
     if (dueAt && dueAt.getTime() < now.getTime() - 60_000)
       throw new BufferActionError('Choose a time in the future.', 'validation');
-    const problems = xPostProblems({ text, thread: job.thread, photos: 0, videos: 0 });
+    const details = await jobDetails(db, job);
+    const problems = bufferPostProblems(details.platform, {
+      text,
+      thread: job.thread,
+      photos: details.photoKeys.length,
+      videos: details.videoKey ? 1 : 0,
+      // The board is not part of an edit; a missing one is asked for when the post is sent.
+      board: 'unchanged',
+    });
     if (problems.length) throw new BufferActionError(problems.join(' '), 'validation');
     if (inBuffer && job.bufferPostId) {
       try {

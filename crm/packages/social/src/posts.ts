@@ -329,7 +329,7 @@ export async function sweepPublish(
       status: 'scheduled',
       scheduledFor: { lte: now },
       // Accounts with an open publishing hold (ADR 0054) wait; their posts are not picked up.
-      // X accounts that publish through Buffer (ADR 0070) are sent by the Buffer queue, never here.
+      // Accounts that publish through Buffer (ADR 0070, 0071) are sent by the Buffer queue, never here.
       targets: {
         some: {
           status: 'pending',

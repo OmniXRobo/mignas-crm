@@ -577,11 +577,15 @@ function mediaCount(content: SocialContentView): { photos: number; videos: numbe
   };
 }
 
+/** TikTok and Pinterest accounts always publish through Buffer (ADR 0071). */
+const usualVia = (p: SocialPlatform): 'direct' | 'buffer' =>
+  SOCIAL_PLATFORM_INFO[p].connect === 'buffer' ? 'buffer' : 'direct';
+
 /** The format this post goes out in on one platform, or null when the platform lacks it. */
 function platformFormat(
   content: SocialContentView,
   p: SocialPlatform,
-  via: 'direct' | 'buffer' = 'direct',
+  via: 'direct' | 'buffer' = usualVia(p),
 ): { type: PostType; width: number; height: number; support: 'auto' | 'assisted' } | null {
   const type = resolvePostType(content.postType, p, mediaCount(content));
   const spec = formatSpec(p, type, via);
@@ -613,6 +617,11 @@ function FormatCard({
   const t = useTranslations('socialSimple');
   const platforms = postPlatforms(options);
   const offered = formatsFor(platforms);
+  // X goes through Buffer or its own API, whichever its connected accounts use.
+  const viaOf = (p: SocialPlatform): 'direct' | 'buffer' => {
+    const accounts = options.accounts.filter((a) => a.platform === p);
+    return accounts.length && accounts.every((a) => a.via === 'buffer') ? 'buffer' : usualVia(p);
+  };
   const save = useMutation({
     mutationFn: (postType: ContentPostType) =>
       api<SocialContentView>(`/social/library/contents/${content.id}`, {
@@ -627,7 +636,7 @@ function FormatCard({
   const media = mediaCount(content);
   const problems = platforms.flatMap((p) => {
     const type = resolvePostType(content.postType, p, media);
-    const spec = formatSpec(p, type);
+    const spec = formatSpec(p, type, viaOf(p));
     if (!spec) return [];
     const problem = mediaProblem(type, media, spec.maxPhotos);
     return problem ? [`${PLATFORM_LABEL[p]}: ${problem}`] : [];
@@ -649,7 +658,7 @@ function FormatCard({
             x === 'auto'
               ? []
               : platforms.flatMap((p) => {
-                  const spec = formatSpec(p, x);
+                  const spec = formatSpec(p, x, viaOf(p));
                   return spec ? [{ p, spec }] : [];
                 });
           return (
@@ -877,7 +886,7 @@ function MediaCard({
         <ul className="mt-2 grid gap-1 sm:grid-cols-2">
           {platforms.flatMap((p) =>
             formatsFor([p]).map((x) => {
-              const spec = formatSpec(p, x);
+              const spec = formatSpec(p, x, usualVia(p));
               if (!spec?.width) return null;
               return (
                 <li key={`${p}-${x}`}>
@@ -1050,12 +1059,15 @@ function PublishCard({
   const [date, setDate] = useState(todayIn(zone));
   const [toDate, setToDate] = useState(todayIn(zone));
   const [time, setTime] = useState('10:00');
-  // X through Buffer (ADR 0070): how Buffer places the post, and the thread's later posts.
+  // Through Buffer (ADR 0070, 0071): how Buffer places the post, the X thread's later posts and
+  // the Pinterest board.
   const [bufferMode, setBufferMode] = useState<BufferMode>('exact');
   const [thread, setThread] = useState<string[]>([]);
-  const viaBuffer = accountIds.some(
-    (id) => options.accounts.find((a) => a.id === id)?.via === 'buffer',
+  const [boardId, setBoardId] = useState('');
+  const bufferAccounts = options.accounts.filter(
+    (a) => a.via === 'buffer' && accountIds.includes(a.id),
   );
+  const viaBuffer = bufferAccounts.length > 0;
   const usable = useMemo(
     () => (groups.data ?? []).filter((g) => g.enabled && !g.blacklisted),
     [groups.data],
@@ -1116,7 +1128,13 @@ function PublishCard({
                 }
               : null,
           providerOptions: viaBuffer
-            ? { bufferMode, thread: thread.map((x) => x.trim()).filter(Boolean) }
+            ? {
+                bufferMode,
+                thread: bufferAccounts.some((a) => a.platform === 'x')
+                  ? thread.map((x) => x.trim()).filter(Boolean)
+                  : [],
+                pinterestBoardId: boardId || null,
+              }
             : null,
           groupOptions: groupIds.length
             ? {
@@ -1209,6 +1227,9 @@ function PublishCard({
       {viaBuffer ? (
         <BufferOptions
           caption={content.caption}
+          accounts={bufferAccounts}
+          boardId={boardId}
+          onBoard={setBoardId}
           mode={bufferMode}
           onMode={setBufferMode}
           thread={thread}

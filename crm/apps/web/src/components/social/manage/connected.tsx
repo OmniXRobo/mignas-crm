@@ -40,8 +40,9 @@ const SUPPORT: { key: string; auto: boolean }[] = [
   { key: 'facebookGroups', auto: false },
   { key: 'linkedinGroups', auto: false },
   { key: 'xCommunities', auto: false },
-  { key: 'tiktok', auto: false },
-  { key: 'pinterest', auto: false },
+  // Through the business's own Buffer account (ADR 0071).
+  { key: 'tiktok', auto: true },
+  { key: 'pinterest', auto: true },
   { key: 'snapchat', auto: false },
   { key: 'youtube', auto: false },
 ];

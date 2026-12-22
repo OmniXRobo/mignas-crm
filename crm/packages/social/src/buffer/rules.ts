@@ -226,10 +226,10 @@ export function dayBounds(at: Date, timeZone: string): { start: Date; end: Date 
  * Spam-like text: the same hashtag many times, a wall of hashtags, or long runs of one character.
  * Such posts wait for a person instead of going out.
  */
-export function spamReason(text: string): string | null {
+export function spamReason(text: string, label = 'X'): string | null {
   const tags = text.match(/#[\p{L}\p{N}_]+/gu) ?? [];
   if (tags.length > 10)
-    return `The post has ${String(tags.length)} hashtags; X treats many hashtags as spam.`;
+    return `The post has ${String(tags.length)} hashtags; ${label} treats many hashtags as spam.`;
   const seen = new Map<string, number>();
   for (const t of tags) seen.set(t.toLowerCase(), (seen.get(t.toLowerCase()) ?? 0) + 1);
   for (const [t, n] of seen) if (n >= 3) return `${t} is repeated ${String(n)} times.`;

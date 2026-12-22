@@ -54,6 +54,19 @@ describe('post formats per platform (ADR 0062)', () => {
     expect(resolvePostType('story', 'linkedin', { photos: 1, videos: 0 })).toBe('story');
   });
 
+  it('publishes TikTok and Pinterest formats through Buffer, and nowhere else (ADR 0071)', () => {
+    expect(formatSpec('tiktok', 'photo')?.support).toBe('assisted');
+    for (const t of ['photo', 'multi_photo', 'video'] as const)
+      expect(formatSpec('tiktok', t, 'buffer')?.support).toBe('auto');
+    expect(formatSpec('pinterest', 'pin', 'buffer')?.support).toBe('auto');
+    expect(formatSpec('facebook', 'photo', 'buffer')?.support).toBe('auto');
+    expect(formatSpec('snapchat', 'story', 'buffer')?.support).toBe('assisted');
+    expect(resolvePostType('auto', 'pinterest', { photos: 3, videos: 0 })).toBe('pin');
+    expect(resolvePostType('photo', 'pinterest', { photos: 1, videos: 0 })).toBe('pin');
+    expect(resolvePostType('reel', 'pinterest', { photos: 0, videos: 1 })).toBe('video');
+    expect(resolvePostType('auto', 'tiktok', { photos: 3, videos: 0 })).toBe('multi_photo');
+  });
+
   it('says what files are missing', () => {
     expect(mediaProblem('photo', { photos: 0, videos: 0 })).toBe('Add a photo.');
     expect(mediaProblem('carousel', { photos: 1, videos: 0 })).toMatch(/two photos/);

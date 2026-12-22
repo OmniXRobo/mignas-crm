@@ -108,7 +108,7 @@ export function accountView(a: AccountRow, parent: AccountRow | null = null): So
     lastError: a.lastError,
     lastErrorAt: a.lastErrorAt?.toISOString() ?? null,
     connectedAt: a.createdAt.toISOString(),
-    publishVia: a.platform === 'x' && a.publishVia === 'buffer' ? 'buffer' : 'direct',
+    publishVia: a.publishVia === 'buffer' ? 'buffer' : 'direct',
   };
 }
 
@@ -1213,9 +1213,8 @@ export class SocialSetupService {
         return { ok: false, message: this.reason(e) };
       }
     }
-    // X through Buffer (ADR 0070): Buffer is checked, not the direct X sign-in.
-    if (row.platform === 'x' && row.publishVia === 'buffer')
-      return this.buffer.checkAccount(actor, row.id);
+    // Through Buffer (ADR 0070, 0071): Buffer is checked, not a direct sign-in.
+    if (row.publishVia === 'buffer') return this.buffer.checkAccount(actor, row.id);
     const route = oauthRouteOf(row);
     if (!route)
       return {

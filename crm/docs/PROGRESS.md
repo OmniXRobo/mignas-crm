@@ -89,51 +89,52 @@ The owner's 24 needs:
 Same code, its own server, domain, Meta app and data; business-specific parts behind modules and
 settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas@gmail.com.
 
-| #   | Need                                                     | Status | Where                                                                  |
-| --- | -------------------------------------------------------- | ------ | ---------------------------------------------------------------------- |
-| M1  | WhatsApp API chat: voice, calls, location, photos, files | ✅     | Inbox                                                                  |
-| M2  | Roles, sign-in, create users                             | ✅     | Users, Roles                                                           |
-| M3  | Consultants' WhatsApp Business app chats in the CRM      | 🟡     | ADR 0034; built, owner + managers only; waits for Tech Provider status |
-| M4  | Hide the EA / forex store                                | ✅     | ADR 0036, flag `module.ea_store` off                                   |
-| M5  | Status of each client, filters                           | ✅     | ADR 0037; contact panel, chat list, Clients page                       |
-| M6  | Chat dashboard by status and consultant                  | ✅     | ADR 0038; home page                                                    |
-| M7  | Files page with folders; share internal and external     | ✅     | ADR 0039; /files                                                       |
-| M8  | Create templates and submit them for approval            | ✅     | ADR 0040; /templates                                                   |
-| M9  | Meta lead forms auto-assigned to the linked consultant   | ✅     | ADR 0041; /leads                                                       |
-| M10 | Catalog in chat                                          | ✅     | ADR 0042; attach menu → Products                                       |
-| M12 | Simple sign-in: ID and password, no authenticator        | ✅     | ADR 0043, flag `auth.authenticator` off                                |
-| M13 | Broker statuses set up from a business profile           | ✅     | ADR 0043, `BUSINESS_PROFILE=business-broker`                           |
-| M14 | Client board: cards by status with business details      | ✅     | ADR 0044; /board                                                       |
-| M15 | Appointments: client and Dubai time, reminders, ringing  | ✅     | ADR 0045; /appointments, contact panel                                 |
-| M16 | Zoom and Google Meet links from the business's accounts  | ✅     | ADR 0046; Settings → Meeting links, "Make a link" when booking         |
-| M17 | Social pages: one inbox for comments and messages        | ✅     | ADR 0047; /social. Facebook, Instagram, X, LinkedIn, YouTube comments  |
-| M18 | Assign social chats to one or two consultants            | ✅     | ADR 0047; consultants see only their assigned social chats             |
-| M19 | AI post photo and caption per platform, approve, publish | ✅     | ADR 0047; /social/posts, Social Media Manager role, plans              |
-| M20 | TikTok and Snapchat                                      | ⏸      | Need partner approval from TikTok / Snap (docs/integrations)           |
-| M21 | Attendance: sign in and out with location                | ✅     | ADR 0048; /attendance, module `attendance`                             |
-| M22 | Live location of salesmen while signed in                | 🟡     | ADR 0048; with consent, while the CRM or app is open; no background    |
-| M23 | Sign in and out only within the office range             | ✅     | ADR 0049; Attendance → Settings → Office range                         |
-| M24 | Monthly late, leave and absent counts, staff told        | ✅     | ADR 0049; Attendance → Monthly and Leave; page and phone notices       |
-| M25 | Gemini (free tier) for captions, own photos for posts    | ✅     | ADR 0050; Settings → Social media → AI; quota keeps the draft          |
-| M26 | Social library, schedules, recurring posts, calendar     | ✅     | ADR 0051; /social/manage; by-hand tasks where no API                   |
-| M27 | Lead automation: rules, teams, escalation, intake API    | ✅     | ADR 0052; /lead-automation; off until switched on                      |
-| M28 | TikTok, Pinterest, YouTube, LinkedIn profile auto-post   | ⏸      | Need the platforms' app approval; by-hand tasks until then             |
-| M29 | Facebook and LinkedIn group library, relevance, pacing   | ✅     | ADR 0054; Group library tab; groups always posted by a person          |
-| M30 | Any-token Page connect, AI writing, library rotation     | ✅     | ADR 0056; Reconnect button; Write with AI; posts in turn               |
-| M31 | Instagram check/reconnect, library uploads in production | ✅     | ADR 0057; migration 0038; Instagram uses the Page token; upload fixes  |
-| M32 | Group sources, posting accounts, daily group limit       | ✅     | ADR 0058; migration 0039; no API lists joined groups: exports, CSV     |
-| M33 | Simplified social media: five screens, daily repeats     | ✅     | ADR 0061; migration 0040; groups by name, AI posts with logo, costs    |
-| M34 | Consultants connect their own WhatsApp from My WhatsApp  | ✅     | ADR 0062; migration 0041; status, Check, Reconnect, team view          |
-| M35 | Every post format per platform, sizes, custom AI sizes   | ✅     | ADR 0062; Reels, Stories, carousels, several photos; others by hand    |
-| M36 | Simple consultant menu, Assign to Colleague, tasks, bell | ✅     | ADR 0062; My Leads, Follow-ups, Tasks; admin screens API-protected     |
-| M37 | Catalogue products added, changed, removed in the CRM    | ✅     | ADR 0063; /catalogue; migration 0042; new catalogue for a number       |
-| M38 | Share contact cards in chats                             | ✅     | ADR 0063; attach menu → Contact                                        |
-| M39 | Brokerage stages, client deal, consultant report         | ✅     | ADR 0064; migration 0043; /reports, My performance, new dashboard      |
-| M40 | Company email (Hostinger) for each consultant            | ✅     | ADR 0065; migration 0044; inbox, sent, send, reply, signature          |
-| M41 | Client board wall screen with status filters             | ✅     | ADR 0066; /board/wall                                                  |
-| M42 | Import lead registers (Excel/CSV) for a consultant       | ✅     | ADR 0067; migration 0045; /leads → Import Leads, export, template      |
-| M43 | X posts through Buffer's API (Free plan protected)       | ✅     | ADR 0070; migration 0047; Settings > Social media, /social/buffer      |
-| M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                        |
+| #   | Need                                                     | Status | Where                                                                       |
+| --- | -------------------------------------------------------- | ------ | --------------------------------------------------------------------------- |
+| M1  | WhatsApp API chat: voice, calls, location, photos, files | ✅     | Inbox                                                                       |
+| M2  | Roles, sign-in, create users                             | ✅     | Users, Roles                                                                |
+| M3  | Consultants' WhatsApp Business app chats in the CRM      | 🟡     | ADR 0034; built, owner + managers only; waits for Tech Provider status      |
+| M4  | Hide the EA / forex store                                | ✅     | ADR 0036, flag `module.ea_store` off                                        |
+| M5  | Status of each client, filters                           | ✅     | ADR 0037; contact panel, chat list, Clients page                            |
+| M6  | Chat dashboard by status and consultant                  | ✅     | ADR 0038; home page                                                         |
+| M7  | Files page with folders; share internal and external     | ✅     | ADR 0039; /files                                                            |
+| M8  | Create templates and submit them for approval            | ✅     | ADR 0040; /templates                                                        |
+| M9  | Meta lead forms auto-assigned to the linked consultant   | ✅     | ADR 0041; /leads                                                            |
+| M10 | Catalog in chat                                          | ✅     | ADR 0042; attach menu → Products                                            |
+| M12 | Simple sign-in: ID and password, no authenticator        | ✅     | ADR 0043, flag `auth.authenticator` off                                     |
+| M13 | Broker statuses set up from a business profile           | ✅     | ADR 0043, `BUSINESS_PROFILE=business-broker`                                |
+| M14 | Client board: cards by status with business details      | ✅     | ADR 0044; /board                                                            |
+| M15 | Appointments: client and Dubai time, reminders, ringing  | ✅     | ADR 0045; /appointments, contact panel                                      |
+| M16 | Zoom and Google Meet links from the business's accounts  | ✅     | ADR 0046; Settings → Meeting links, "Make a link" when booking              |
+| M17 | Social pages: one inbox for comments and messages        | ✅     | ADR 0047; /social. Facebook, Instagram, X, LinkedIn, YouTube comments       |
+| M18 | Assign social chats to one or two consultants            | ✅     | ADR 0047; consultants see only their assigned social chats                  |
+| M19 | AI post photo and caption per platform, approve, publish | ✅     | ADR 0047; /social/posts, Social Media Manager role, plans                   |
+| M20 | TikTok and Snapchat                                      | 🟡     | TikTok posting: M44. Snapchat by hand until Snap approves the business      |
+| M21 | Attendance: sign in and out with location                | ✅     | ADR 0048; /attendance, module `attendance`                                  |
+| M22 | Live location of salesmen while signed in                | 🟡     | ADR 0048; with consent, while the CRM or app is open; no background         |
+| M23 | Sign in and out only within the office range             | ✅     | ADR 0049; Attendance → Settings → Office range                              |
+| M24 | Monthly late, leave and absent counts, staff told        | ✅     | ADR 0049; Attendance → Monthly and Leave; page and phone notices            |
+| M25 | Gemini (free tier) for captions, own photos for posts    | ✅     | ADR 0050; Settings → Social media → AI; quota keeps the draft               |
+| M26 | Social library, schedules, recurring posts, calendar     | ✅     | ADR 0051; /social/manage; by-hand tasks where no API                        |
+| M27 | Lead automation: rules, teams, escalation, intake API    | ✅     | ADR 0052; /lead-automation; off until switched on                           |
+| M28 | TikTok, Pinterest, YouTube, LinkedIn profile auto-post   | ✅     | YouTube ADR 0068, LinkedIn profile ADR 0069, TikTok and Pinterest M44       |
+| M29 | Facebook and LinkedIn group library, relevance, pacing   | ✅     | ADR 0054; Group library tab; groups always posted by a person               |
+| M30 | Any-token Page connect, AI writing, library rotation     | ✅     | ADR 0056; Reconnect button; Write with AI; posts in turn                    |
+| M31 | Instagram check/reconnect, library uploads in production | ✅     | ADR 0057; migration 0038; Instagram uses the Page token; upload fixes       |
+| M32 | Group sources, posting accounts, daily group limit       | ✅     | ADR 0058; migration 0039; no API lists joined groups: exports, CSV          |
+| M33 | Simplified social media: five screens, daily repeats     | ✅     | ADR 0061; migration 0040; groups by name, AI posts with logo, costs         |
+| M34 | Consultants connect their own WhatsApp from My WhatsApp  | ✅     | ADR 0062; migration 0041; status, Check, Reconnect, team view               |
+| M35 | Every post format per platform, sizes, custom AI sizes   | ✅     | ADR 0062; Reels, Stories, carousels, several photos; others by hand         |
+| M36 | Simple consultant menu, Assign to Colleague, tasks, bell | ✅     | ADR 0062; My Leads, Follow-ups, Tasks; admin screens API-protected          |
+| M37 | Catalogue products added, changed, removed in the CRM    | ✅     | ADR 0063; /catalogue; migration 0042; new catalogue for a number            |
+| M38 | Share contact cards in chats                             | ✅     | ADR 0063; attach menu → Contact                                             |
+| M39 | Brokerage stages, client deal, consultant report         | ✅     | ADR 0064; migration 0043; /reports, My performance, new dashboard           |
+| M40 | Company email (Hostinger) for each consultant            | ✅     | ADR 0065; migration 0044; inbox, sent, send, reply, signature               |
+| M41 | Client board wall screen with status filters             | ✅     | ADR 0066; /board/wall                                                       |
+| M42 | Import lead registers (Excel/CSV) for a consultant       | ✅     | ADR 0067; migration 0045; /leads → Import Leads, export, template           |
+| M43 | X posts through Buffer's API (Free plan protected)       | ✅     | ADR 0070; migration 0047; Settings > Social media, /social/buffer           |
+| M44 | TikTok and Pinterest posts through Buffer                | ✅     | ADR 0071; migration 0048; fake-server tested, first real post to be checked |
+| M11 | Branding, server, Meta app, Android and iPhone apps      | ⬜     |                                                                             |
 
 Not possible with Meta's API: posting WhatsApp Status or Channel updates, receiving live location, sending from a
 consultant's phone app through the CRM (the external share button opens the phone's share menu).

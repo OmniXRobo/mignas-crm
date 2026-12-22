@@ -179,6 +179,39 @@ describe('Buffer GraphQL client', () => {
     });
   });
 
+  it('sends TikTok and Pinterest details as their own metadata', async () => {
+    const seen: Seen[] = [];
+    const ok = json({
+      data: { createPost: { __typename: 'PostActionSuccess', post: { id: 'p4', status: 'sent' } } },
+    });
+    const c = new BufferClient({ apiKey: KEY, fetch: reply(seen, [ok, ok]) });
+    const base = { channelId: 'ch', text: 'T', mode: 'shareNow' as const };
+    await c.createPost({ ...base, tiktok: { title: 'Bakery', isAiGenerated: true } });
+    await c.createPost({ ...base, pinterest: { boardServiceId: 'b1', url: 'https://a.test' } });
+    expect(seen.map((s) => (sent(s).variables.input as { metadata: unknown }).metadata)).toEqual([
+      { tiktok: { title: 'Bakery', isAiGenerated: true } },
+      { pinterest: { boardServiceId: 'b1', url: 'https://a.test' } },
+    ]);
+  });
+
+  it("reads a Pinterest channel's boards by Pinterest's id", async () => {
+    const seen: Seen[] = [];
+    const c = new BufferClient({
+      apiKey: KEY,
+      fetch: reply(seen, [
+        json({
+          data: {
+            channel: { id: 'c', metadata: { boards: [{ serviceId: 'b1', name: 'Shops' }] } },
+          },
+        }),
+        json({ data: { channel: { id: 'c', metadata: null } } }),
+      ]),
+    });
+    expect(await c.boards('c')).toEqual([{ id: 'b1', name: 'Shops' }]);
+    expect(sent(seen[0]).query).toContain('... on PinterestMetadata { boards { serviceId name } }');
+    expect(await c.boards('c')).toEqual([]);
+  });
+
   it('treats GraphQL errors and error unions sent with HTTP 200 as errors', async () => {
     const seen: Seen[] = [];
     const c = new BufferClient({

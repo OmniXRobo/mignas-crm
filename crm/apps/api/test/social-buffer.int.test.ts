@@ -42,6 +42,13 @@ const KEY = 'fake-buffer-key-for-tests-0123456789abcdef';
 const ORG = 'buf-org-1';
 const X1 = 'chan-x-1';
 const LI = 'chan-li-1';
+const TT = 'chan-tt-1';
+const PIN = 'chan-pin-1';
+/** The boards Buffer lists for the Pinterest channel. */
+let boards = [
+  { serviceId: 'board-biz', name: 'Businesses for sale' },
+  { serviceId: 'board-tips', name: 'Dubai tips' },
+];
 
 interface FakePost {
   id: string;
@@ -149,9 +156,29 @@ function startFake(): Promise<string> {
                 isDisconnected: false,
                 isLocked: false,
               },
+              ...(
+                [
+                  [TT, 'tiktok'],
+                  [PIN, 'pinterest'],
+                ] as const
+              ).map(([id, service]) => ({
+                id,
+                name: `mignas.${service}`,
+                displayName: null,
+                service,
+                avatar: null,
+                isQueuePaused: false,
+                isDisconnected: false,
+                isLocked: false,
+              })),
             ],
           },
         });
+        return;
+      }
+      if (op === 'CrmBoards') {
+        expect(variables.id).toBe(PIN);
+        send(200, { data: { channel: { id: PIN, metadata: { boards } } } });
         return;
       }
       if (op === 'CrmCreatePost') {
@@ -443,10 +470,12 @@ describe('Buffer connection settings', () => {
       keyHint: 'cdef',
     });
     expect(JSON.stringify(v)).not.toContain(KEY);
-    expect(v.channels.map((c) => [c.channelId, c.isX])).toEqual(
+    expect(v.channels.map((c) => [c.channelId, c.platform])).toEqual(
       expect.arrayContaining([
-        [X1, true],
-        [LI, false],
+        [X1, 'x'],
+        [TT, 'tiktok'],
+        [PIN, 'pinterest'],
+        [LI, null],
       ]),
     );
     const row = await db.socialBufferIntegration.findUniqueOrThrow({
@@ -460,7 +489,7 @@ describe('Buffer connection settings', () => {
     expect(JSON.stringify(audit.map((a) => a.metadata))).not.toContain(KEY);
   });
 
-  it('authorises only X channels; an X channel becomes an X account that publishes through Buffer', async () => {
+  it('refuses channels the CRM publishes directly; an X channel becomes an X account that publishes through Buffer', async () => {
     const v = (await admin.get('/api/v1/social/buffer').expect(200)).body as SocialBufferView;
     const li = v.channels.find((c) => c.channelId === LI);
     const x = v.channels.find((c) => c.channelId === X1);
@@ -474,7 +503,7 @@ describe('Buffer connection settings', () => {
         .send({ authorized: true, allowedUserIds: [] })
         .expect(200)
     ).body as SocialBufferView;
-    const acc = after.xAccounts.find((a) => a.publishVia === 'buffer');
+    const acc = after.accounts.find((a) => a.publishVia === 'buffer');
     expect(acc).toMatchObject({ name: 'Mignas LLC', handle: 'mignasllc', hasDirectToken: false });
     xAccountId = acc?.id ?? '';
     // Without an X API token it cannot switch to the direct route.
@@ -943,6 +972,150 @@ describe('publishing X posts through Buffer', () => {
     expect(await db.socialBufferRequest.count({ where: { organizationId: orgId } })).toBe(
       ops.length,
     );
+  });
+
+  describe('TikTok and Pinterest (ADR 0071)', () => {
+    let tiktokId = '';
+    let pinterestId = '';
+    const channel = async (id: string) => {
+      const v = (await admin.get('/api/v1/social/buffer').expect(200)).body as SocialBufferView;
+      const c = v.channels.find((x) => x.channelId === id);
+      if (!c) throw new Error(id);
+      return c;
+    };
+    const allow = async (id: string, extra: object = {}) => {
+      const c = await channel(id);
+      return admin
+        .put(`/api/v1/social/buffer/channels/${c.id}`)
+        .send({ authorized: true, accountId: c.accountId, ...extra });
+    };
+    const files = (): SocialDeps => ({
+      ...deps(),
+      store: {
+        bytes: () => Promise.resolve(new Uint8Array([1])),
+      } as unknown as SocialDeps['store'],
+    });
+    /** A library post with photos for one account, due now. */
+    const pictures = async (
+      accountId: string,
+      platform: 'tiktok' | 'pinterest',
+      caption: string,
+      providerOptions: Prisma.InputJsonObject = {},
+    ) => {
+      const content = await db.socialContent.create({
+        data: {
+          organizationId: orgId,
+          title: `Bakery for sale ${platform}`,
+          caption,
+          linkUrl: 'https://www.mignasllc.com/bakery',
+          status: 'ready',
+        },
+      });
+      const p = await db.socialPost.create({
+        data: {
+          organizationId: orgId,
+          contentId: content.id,
+          status: 'scheduled',
+          source: 'library',
+          brief: 'Bakery',
+          scheduledFor: new Date(),
+          notifiedAt: new Date(),
+          providerOptions,
+          targets: {
+            create: {
+              organizationId: orgId,
+              accountId,
+              platform,
+              caption,
+              imageKey: 'one.jpg',
+              extraImageKeys: platform === 'tiktok' ? ['two.jpg'] : [],
+            },
+          },
+        },
+        include: { targets: true },
+      });
+      return p.targets[0]?.id ?? '';
+    };
+
+    it('become accounts that publish through Buffer, and Pinterest asks for its board', async () => {
+      expect((await channel(PIN)).boards).toEqual([
+        { id: 'board-biz', name: 'Businesses for sale' },
+        { id: 'board-tips', name: 'Dubai tips' },
+      ]);
+      expect((await allow(TT)).status).toBe(200);
+      expect((await allow(PIN)).status).toBe(200);
+      tiktokId = (await channel(TT)).accountId ?? '';
+      pinterestId = (await channel(PIN)).accountId ?? '';
+      expect(await db.socialAccount.findUniqueOrThrow({ where: { id: tiktokId } })).toMatchObject({
+        platform: 'tiktok',
+        publishVia: 'buffer',
+      });
+      const check = (
+        await admin.post(`/api/v1/social/setup/accounts/${pinterestId}/verify`).expect(200)
+      ).body as { ok: boolean; message: string };
+      expect(check.ok).toBe(false);
+      expect(check.message).toContain('Choose the board');
+      expect((await allow(PIN, { defaultBoardId: 'someone-elses' })).status).toBe(400);
+      // They have no direct route to switch to.
+      await admin
+        .put(`/api/v1/social/buffer/accounts/${tiktokId}/provider`)
+        .send({ publishVia: 'direct' })
+        .expect(400);
+    });
+
+    it('sends TikTok photos with a title and a short caption', async () => {
+      const id = await pictures(tiktokId, 'tiktok', 'Bakery #a #b #c #d #e #f #g');
+      await sweepBuffer(files(), new Date());
+      const j = await job(id);
+      expect(j).toMatchObject({ status: 'scheduled', text: 'Bakery #a #b #c #d #e', thread: [] });
+      expect(posts.get(j.bufferPostId ?? '')).toMatchObject({
+        channelId: TT,
+        assets: [{ image: {} }, { image: {} }],
+        metadata: { tiktok: { title: 'Bakery for sale tiktok' } },
+      });
+    });
+
+    it('holds a Pin without a board, then sends it to the chosen one with its link', async () => {
+      const id = await pictures(pinterestId, 'pinterest', 'A bakery in Dubai Marina.');
+      await sweepBuffer(files(), new Date());
+      const held = await job(id);
+      expect(held.status).toBe('requires_review');
+      expect(held.lastError).toContain('Choose the Pinterest board');
+      expect((await allow(PIN, { defaultBoardId: 'board-biz' })).status).toBe(200);
+      await admin
+        .post(`/api/v1/social/buffer/jobs/${held.id}`)
+        .send({ action: 'retry', version: held.version })
+        .expect((r) => {
+          expect(r.status).toBeLessThan(300);
+        });
+      await sweepBuffer(files(), new Date(Date.now() + 1000));
+      const j = await job(id);
+      expect(j.status).toBe('scheduled');
+      expect(posts.get(j.bufferPostId ?? '')?.metadata).toEqual({
+        pinterest: {
+          boardServiceId: 'board-biz',
+          title: 'Bakery for sale pinterest',
+          url: 'https://www.mignasllc.com/bakery',
+        },
+      });
+    });
+
+    it("uses the post's own board, and forgets a usual board deleted in Pinterest", async () => {
+      const id = await pictures(pinterestId, 'pinterest', 'How to buy a bakery.', {
+        bufferMode: 'queue',
+        thread: [],
+        pinterestBoardId: 'board-tips',
+      });
+      await sweepBuffer(files(), new Date());
+      expect(posts.get((await job(id)).bufferPostId ?? '')?.metadata).toMatchObject({
+        pinterest: { boardServiceId: 'board-tips' },
+      });
+      boards = boards
+        .filter((b) => b.serviceId !== 'board-biz')
+        .concat([{ serviceId: 'board-new', name: 'New' }]);
+      await admin.post('/api/v1/social/buffer/channels/refresh').expect(200);
+      expect((await channel(PIN)).defaultBoardId).toBeNull();
+    });
   });
 
   it('disconnects: the key is deleted and Facebook was never touched', async () => {

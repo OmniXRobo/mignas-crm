@@ -14,11 +14,15 @@ export const SOCIAL_PLATFORMS = [
   'youtube',
   'linkedin',
   'x',
+  'pinterest',
 ] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
-/** How an account is connected: a Meta Page token, the platform's sign-in, or not possible yet. */
-export type SocialConnectKind = 'meta_page' | 'via_facebook' | 'oauth' | 'unavailable';
+/**
+ * How an account is connected: a Meta Page token, the platform's sign-in, the business's own
+ * Buffer account (ADR 0071), or not possible yet.
+ */
+export type SocialConnectKind = 'meta_page' | 'via_facebook' | 'oauth' | 'buffer' | 'unavailable';
 
 export interface SocialPlatformInfo {
   label: string;
@@ -100,12 +104,12 @@ export const SOCIAL_PLATFORM_INFO: Record<SocialPlatform, SocialPlatformInfo> = 
   },
   tiktok: {
     label: 'TikTok',
-    connect: 'unavailable',
+    connect: 'buffer',
     dms: false,
     comments: false,
-    publish: false,
+    publish: true,
     image: { width: 1080, height: 1920 },
-    captionMax: 4000,
+    captionMax: 2200,
     limitKey: 'tiktok',
   },
   snapchat: {
@@ -117,6 +121,16 @@ export const SOCIAL_PLATFORM_INFO: Record<SocialPlatform, SocialPlatformInfo> = 
     image: { width: 1080, height: 1920 },
     captionMax: 250,
     limitKey: 'snapchat',
+  },
+  pinterest: {
+    label: 'Pinterest',
+    connect: 'buffer',
+    dms: false,
+    comments: false,
+    publish: true,
+    image: { width: 1000, height: 1500 },
+    captionMax: 500,
+    limitKey: 'pinterest',
   },
 };
 
@@ -276,7 +290,7 @@ export interface SocialAccountView {
   lastError: string | null;
   lastErrorAt: string | null;
   connectedAt: string;
-  /** X only (ADR 0070): `buffer` when the account publishes through Buffer. */
+  /** `buffer` when the account publishes through Buffer: X (ADR 0070), TikTok, Pinterest (ADR 0071). */
   publishVia: 'direct' | 'buffer';
 }
 

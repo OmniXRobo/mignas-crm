@@ -1,6 +1,8 @@
 import { appendAudit, type Prisma } from '@flydesk/db';
 import {
+  bufferCaption,
   composeCaption,
+  isBufferPlatform,
   CONTENT_POST_TYPES,
   type ContentPostType,
   formatSpec,
@@ -393,7 +395,7 @@ export async function planRun(
       publishVia: true,
     },
   });
-  // X accounts that publish through Buffer (ADR 0070) have no X token of their own: they are
+  // Accounts that publish through Buffer (ADR 0070, 0071) have no token of their own: they are
   // ready while their Buffer channel is authorised; the Buffer queue says why when it is not.
   const bufferLinked = new Set(
     (
@@ -433,7 +435,12 @@ export async function planRun(
     const video = fileForPlatform(content.media, 'video', a.platform);
     const photos = filesForPlatform(content.media, 'image', a.platform);
     const info = SOCIAL_PLATFORM_INFO[a.platform];
-    const caption = overrides.get(a.id) ?? base;
+    const written = overrides.get(a.id) ?? base;
+    // TikTok and Pinterest take short captions: a longer one is shortened for them (ADR 0071).
+    const caption =
+      a.platform === 'tiktok' || a.platform === 'pinterest'
+        ? bufferCaption(a.platform, written)
+        : written;
     const adapter = adapterFor(a.platform);
     const manual = (reason: string) =>
       plan.manual.push({
@@ -444,7 +451,7 @@ export async function planRun(
         reason,
         caption,
       });
-    const viaBuffer = a.platform === 'x' && a.publishVia === 'buffer';
+    const viaBuffer = a.publishVia === 'buffer' && isBufferPlatform(a.platform);
     const connected = viaBuffer
       ? bufferLinked.has(a.id)
       : a.parentId
@@ -478,7 +485,7 @@ export async function planRun(
       manual(spec.note ?? `${info.label} ${POST_TYPE_LABEL[type]}: posted by hand.`);
       continue;
     }
-    if ((!info.publish && !info.publishVideo) || !adapter?.publish) {
+    if ((!info.publish && !info.publishVideo) || (!viaBuffer && !adapter?.publish)) {
       manual(`${info.label} does not allow publishing through its API for this account yet.`);
       continue;
     }
@@ -493,17 +500,22 @@ export async function planRun(
     }
     const usesVideo =
       Boolean(video) &&
-      (type === 'video' || type === 'reel' || type === 'short' || type === 'story');
-    if (usesVideo && !adapter.publishesVideo && !viaBuffer) {
+      (type === 'video' ||
+        type === 'reel' ||
+        type === 'short' ||
+        type === 'story' ||
+        type === 'pin');
+    if (usesVideo && !viaBuffer && !adapter?.publishesVideo) {
       manual(
         `Videos to ${info.label} are published by hand (the CRM publishes videos to Facebook, Instagram and YouTube).`,
       );
       continue;
     }
     // Through Buffer a long caption goes out as an X thread (xThread, links count 23).
-    if (viaBuffer ? xThread(caption).length > X_THREAD_MAX : caption.length > info.captionMax) {
+    const asThread = viaBuffer && a.platform === 'x';
+    if (asThread ? xThread(caption).length > X_THREAD_MAX : caption.length > info.captionMax) {
       manual(
-        viaBuffer
+        asThread
           ? `The caption needs more than ${String(X_THREAD_MAX)} X posts: shorten it there.`
           : `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
       );

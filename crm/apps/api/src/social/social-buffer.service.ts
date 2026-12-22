@@ -3,6 +3,7 @@ import {
   applyBufferJobAction,
   BufferActionError,
   bufferClient,
+  channelBoards,
   BufferError,
   bufferUsage,
   decryptBufferKey,
@@ -11,8 +12,11 @@ import {
   refreshChannels,
 } from '@flydesk/social';
 import {
-  BUFFER_X_SERVICE,
+  BUFFER_PLATFORM_LABEL,
+  BUFFER_PLATFORMS,
   bufferLimits,
+  type BufferPlatform,
+  bufferPlatformOf,
   type BufferStatus,
   type SocialBufferChannelView,
   type socialBufferChannelSchema,
@@ -25,6 +29,7 @@ import {
   type socialBufferTestSchema,
   type SocialBufferTestView,
   type SocialBufferView,
+  isBufferPlatform,
   scopeFilter,
 } from '@flydesk/shared';
 import type { Prisma } from '@flydesk/db';
@@ -53,8 +58,8 @@ const PROBLEMS: BufferStatus[] = [
 ];
 
 /**
- * Settings → Social media → X → Buffer API, and the Buffer queue screen (ADR 0070). Buffer is a
- * publishing provider for X only. Administrators (`social_account.manage`) manage the
+ * Settings → Social media → Publishing through Buffer, and the Buffer queue screen (ADR 0070,
+ * 0071). Buffer publishes X, TikTok and Pinterest. Administrators (`social_account.manage`) manage the
  * connection; people who approve posts (`social_post.approve`) see the queue and act on it. The
  * API key is encrypted at rest and never returned, logged or put in an audit entry.
  */
@@ -113,7 +118,7 @@ export class SocialBufferService {
         orderBy: [{ authorized: 'desc' }, { name: 'asc' }],
       }),
       this.prisma.db.socialAccount.findMany({
-        where: { organizationId: org, platform: 'x' },
+        where: { organizationId: org, platform: { in: BUFFER_PLATFORMS } },
         orderBy: { name: 'asc' },
       }),
       bufferUsage(this.prisma.db, i, org, now),
@@ -157,7 +162,7 @@ export class SocialBufferService {
         id: c.id,
         channelId: c.channelId,
         service: c.service,
-        isX: c.service === BUFFER_X_SERVICE,
+        platform: bufferPlatformOf(c.service),
         name: c.name,
         displayName: c.displayName,
         avatar: c.avatar,
@@ -168,11 +173,14 @@ export class SocialBufferService {
         accountId: c.accountId,
         accountName: c.accountId ? (names.get(c.accountId) ?? null) : null,
         allowedUserIds: c.allowedUserIds,
+        boards: channelBoards(c.boards),
+        defaultBoardId: c.defaultBoardId,
         remotePending: c.remotePending,
         fetchedAt: c.fetchedAt.toISOString(),
       })),
-      xAccounts: accounts.map((a) => ({
+      accounts: accounts.map((a) => ({
         id: a.id,
+        platform: a.platform as BufferPlatform,
         name: a.name,
         handle: a.handle,
         pictureUrl: a.pictureUrl,
@@ -364,7 +372,7 @@ export class SocialBufferService {
 
   /** Fetch Connected Accounts / Refresh Account. */
   /**
-   * Check Connection for an X account that publishes through Buffer: Buffer, not the direct X
+   * Check Connection for an account that publishes through Buffer: Buffer, not a direct
    * sign-in, is what must work. Reads the channel list once (one essential request) and says
    * whether Buffer still reaches the account; the answer is kept on the account like any check.
    */
@@ -375,13 +383,20 @@ export class SocialBufferService {
     this.manager(actor);
     const org = actor.organizationId;
     const i = await this.row(org);
+    const account = await this.prisma.db.socialAccount.findFirst({
+      where: { id: accountId, organizationId: org },
+      select: { platform: true },
+    });
+    const platform: BufferPlatform =
+      account && isBufferPlatform(account.platform) ? account.platform : 'x';
+    const label = BUFFER_PLATFORM_LABEL[platform];
     let problem: string | null = null;
     if (!i?.apiKeyEnc || !i.enabled)
       problem =
         'This account publishes through Buffer, but Buffer is not set up or is switched off.';
     else if (i.status === 'invalid_key' || i.status === 'expired')
       problem =
-        'Buffer refused the API key. Save a new key in Settings > Social media > X through Buffer.';
+        'Buffer refused the API key. Save a new key in Settings > Social media > Publishing through Buffer.';
     else if (!i.bufferOrgId) problem = 'Choose the Buffer organization and save.';
     else {
       try {
@@ -406,14 +421,16 @@ export class SocialBufferService {
           where: { organizationId: org, accountId },
         });
         problem = !c
-          ? 'Link this account to its X channel in Settings > Social media > X through Buffer.'
+          ? 'Link this account to its channel in Settings > Social media > Publishing through Buffer.'
           : c.isDisconnected
-            ? 'Buffer says the X account is disconnected. Reconnect it in Buffer, then check again.'
+            ? 'Buffer says the account is disconnected. Reconnect it in Buffer, then check again.'
             : c.isLocked
-              ? 'Buffer has locked this X channel. Open Buffer to unlock it.'
+              ? 'Buffer has locked this channel. Open Buffer to unlock it.'
               : !c.authorized
-                ? 'This X channel is not allowed in Settings > Social media > X through Buffer.'
-                : null;
+                ? 'This channel is not allowed in Settings > Social media > Publishing through Buffer.'
+                : platform === 'pinterest' && !c.defaultBoardId
+                  ? 'Choose the board Pins go to in Settings > Social media > Publishing through Buffer.'
+                  : null;
       }
     }
     const now = new Date();
@@ -429,11 +446,11 @@ export class SocialBufferService {
       action: 'social_account.verified',
       entityType: 'social_account',
       entityId: accountId,
-      metadata: { platform: 'x', via: 'buffer', ok: !problem },
+      metadata: { platform: account?.platform, via: 'buffer', ok: !problem },
     });
     return problem
       ? { ok: false, message: problem }
-      : { ok: true, message: 'Connected: Buffer reaches this X account.' };
+      : { ok: true, message: `Connected: Buffer reaches this ${label} account.` };
   }
 
   async fetchChannels(actor: StaffActor): Promise<SocialBufferView> {
@@ -469,8 +486,8 @@ export class SocialBufferService {
   }
 
   /**
-   * Chooses an X channel for the CRM: linked to an X account already in Social media, or as a new
-   * X account that publishes through Buffer. Taking the choice back leaves the account's posts
+   * Chooses a channel for the CRM: linked to an account of its platform already in Social media,
+   * or as a new account that publishes through Buffer. Taking the choice back leaves the account's posts
    * waiting for review; they never go out another way by themselves.
    */
   async setChannel(
@@ -484,17 +501,22 @@ export class SocialBufferService {
       where: { id, organizationId: org },
     });
     if (!c) throw Problem.notFound();
-    if (c.service !== BUFFER_X_SERVICE)
+    const platform = bufferPlatformOf(c.service);
+    if (!platform)
       throw Problem.validation([
         {
           path: 'authorized',
           message:
-            'Only X channels publish through Buffer in the CRM; other platforms keep their own connection.',
+            'Only X, TikTok and Pinterest channels publish through Buffer in the CRM; other platforms keep their own connection.',
         },
       ]);
     if (body.authorized && (c.isDisconnected || c.isLocked))
       throw Problem.validation([
         { path: 'authorized', message: 'Reconnect this channel in Buffer first.' },
+      ]);
+    if (body.defaultBoardId && !channelBoards(c.boards).some((b) => b.id === body.defaultBoardId))
+      throw Problem.validation([
+        { path: 'defaultBoardId', message: 'Choose one of the boards of this account.' },
       ]);
     if (body.allowedUserIds.length) {
       const n = await this.prisma.db.user.count({
@@ -510,10 +532,15 @@ export class SocialBufferService {
       if (body.authorized) {
         if (body.accountId && body.accountId !== c.accountId) {
           const a = await tx.socialAccount.findFirst({
-            where: { id: body.accountId, organizationId: org, platform: 'x' },
+            where: { id: body.accountId, organizationId: org, platform },
           });
           if (!a)
-            throw Problem.validation([{ path: 'accountId', message: 'Choose an X account.' }]);
+            throw Problem.validation([
+              {
+                path: 'accountId',
+                message: `Choose a CRM account of ${BUFFER_PLATFORM_LABEL[platform]}.`,
+              },
+            ]);
           const taken = await tx.socialBufferChannel.findFirst({
             where: { accountId: a.id, id: { not: c.id } },
           });
@@ -521,7 +548,7 @@ export class SocialBufferService {
             throw Problem.validation([
               {
                 path: 'accountId',
-                message: 'That X account is already linked to another Buffer channel.',
+                message: 'That account is already linked to another Buffer channel.',
               },
             ]);
           accountId = a.id;
@@ -534,13 +561,13 @@ export class SocialBufferService {
             where: {
               organizationId_platform_externalId: {
                 organizationId: org,
-                platform: 'x',
+                platform,
                 externalId: `buffer:${c.channelId}`,
               },
             },
             create: {
               organizationId: org,
-              platform: 'x',
+              platform,
               externalId: `buffer:${c.channelId}`,
               name: c.displayName ?? c.name,
               handle: c.name,
@@ -569,6 +596,7 @@ export class SocialBufferService {
           authorized: body.authorized,
           accountId: body.authorized ? accountId : c.accountId,
           allowedUserIds: body.allowedUserIds,
+          ...(body.defaultBoardId !== undefined ? { defaultBoardId: body.defaultBoardId } : {}),
         },
       });
       await this.audit.recordIn(tx, {
@@ -584,6 +612,8 @@ export class SocialBufferService {
           name: c.name,
           accountId,
           restrictedTo: body.allowedUserIds.length,
+          platform,
+          defaultBoardId: body.defaultBoardId,
         },
       });
     });
@@ -608,7 +638,7 @@ export class SocialBufferService {
     if (!a) throw Problem.notFound();
     if (a.platform !== 'x')
       throw Problem.validation([
-        { path: 'publishVia', message: 'Buffer publishes X accounts only.' },
+        { path: 'publishVia', message: 'Only X accounts have a choice of route.' },
       ]);
     if (publishVia === 'direct' && !a.credentialsEnc)
       throw Problem.validation([
@@ -765,6 +795,7 @@ export class SocialBufferService {
         include: {
           target: {
             select: {
+              platform: true,
               imageKey: true,
               extraImageKeys: true,
               videoKey: true,
@@ -782,6 +813,7 @@ export class SocialBufferService {
       title: j.target.post.brief,
       accountId: j.accountId,
       accountName: j.target.account.name,
+      platform: j.target.platform as BufferPlatform,
       status: j.status as BufferStatus,
       mode: j.mode as SocialBufferJobView['mode'],
       dueAt: j.dueAt.toISOString(),
@@ -802,13 +834,13 @@ export class SocialBufferService {
       version: j.version,
     }));
     // The calendar shows what the CRM still holds too: drafts, posts waiting for approval and
-    // approved posts beyond the lookahead, on X accounts that publish through Buffer.
+    // approved posts beyond the lookahead, on accounts that publish through Buffer.
     const upcoming =
       q.status === 'open' || q.from
         ? await this.prisma.db.socialPostTarget.findMany({
             where: {
               organizationId: org,
-              platform: 'x',
+              platform: { in: BUFFER_PLATFORMS },
               status: 'pending',
               bufferJob: null,
               account: { publishVia: 'buffer' },
@@ -883,7 +915,7 @@ export class SocialBufferService {
   }
 
   /**
-   * Consultants publish only through the X channels they are allowed on (empty list = everyone
+   * Consultants publish only through the Buffer channels they are allowed on (empty list = everyone
    * who may create posts). People who approve or manage are never restricted.
    */
   async assertMayPublish(actor: StaffActor, accountIds: string[]): Promise<void> {
