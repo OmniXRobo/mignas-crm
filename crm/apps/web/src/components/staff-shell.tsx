@@ -262,6 +262,7 @@ const ADMIN_PATHS = [
   '/templates',
   '/catalogue',
   '/settings/whatsapp',
+  '/settings/apps',
 ];
 
 /**

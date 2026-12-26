@@ -1,14 +1,16 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { authorize, type ModuleKey, type PermissionKey } from '@flydesk/shared';
+import { type ApiAccess, authorize, type ModuleKey, type PermissionKey } from '@flydesk/shared';
 import type { Request } from 'express';
 import { AuditService } from '../audit/audit.service.js';
 import { COOKIE } from '../common/cookies.js';
 import { Problem } from '../common/problem.js';
 import { ModulesService } from '../prisma/modules.service.js';
 import { OrganizationContext } from '../prisma/organization.service.js';
+import { ApiKeyAuthService } from './api-key-auth.service.js';
 import {
   ALLOWED_STAGES,
+  API_KEY_ACCESS,
   IS_PORTAL,
   IS_PUBLIC,
   PASSWORD_CHANGE_OK,
@@ -20,7 +22,7 @@ import { SessionService } from './session.service.js';
 
 /**
  * Global guard. Every route is staff-authenticated with an active (MFA-complete) session unless
- * marked @Public, @PortalAuth or @AllowStages. @Can adds a permission check.
+ * marked @Public, @PortalAuth, @ApiKeyAuth or @AllowStages. @Can adds a permission check.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -30,6 +32,7 @@ export class AuthGuard implements CanActivate {
     private readonly audit: AuditService,
     private readonly modules: ModulesService,
     private readonly org: OrganizationContext,
+    private readonly apiKeys: ApiKeyAuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -46,6 +49,18 @@ export class AuthGuard implements CanActivate {
     }
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
     const req = context.switchToHttp().getRequest<Request>();
+    const access = this.reflector.get<ApiAccess | 'any' | undefined>(
+      API_KEY_ACCESS,
+      context.getHandler(),
+    );
+    if (access) {
+      const { actor, identity } = await this.apiKeys.authenticate(req);
+      if (access !== 'any' && !identity.access.includes(access))
+        throw Problem.forbidden(`This API key does not have ${access} access.`);
+      req.staff = actor;
+      req.apiKey = identity;
+      return true;
+    }
     const cookies = req.cookies as Record<string, string | undefined>;
 
     if (this.reflector.getAllAndOverride<boolean>(IS_PORTAL, targets)) {

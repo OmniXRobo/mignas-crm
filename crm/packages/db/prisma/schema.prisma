@@ -28,6 +28,7 @@ model Organization {
   users               User[]
   roles               Role[]
   featureFlags        FeatureFlag[]
+  apiKeys             ApiKey[]
   contacts            Contact[]
   channelAccounts     ChannelAccount[]
   metaApp             MetaApp?
@@ -187,6 +188,7 @@ model User {
   leaveDays             LeaveDay[]         @relation("LeaveUser")
   attendanceNotices     AttendanceNotice[]
   mailAccount           MailAccount?
+  apiKeys               ApiKey[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, loginId])
@@ -2907,4 +2909,27 @@ model LeadImport {
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([organizationId, fileHash])
   @@map("lead_imports")
+}
+
+/// A connected app's key (ADR 0072). Only the hash is kept.
+model ApiKey {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  name           String
+  keyHash        String    @unique @map("key_hash")
+  hint           String
+  access         String[]
+  actsAsUserId   String    @map("acts_as_user_id") @db.Uuid
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedBy      String?   @map("revoked_by") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  actsAs       User         @relation(fields: [actsAsUserId], references: [id])
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("api_keys")
 }

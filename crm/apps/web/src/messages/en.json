@@ -4347,5 +4347,40 @@
     },
     "noChannels": "No X, TikTok or Pinterest account is connected in Buffer. Connect it in Buffer, then fetch connected accounts.",
     "openOn": "Open on {platform}"
+  },
+  "connectedApps": {
+    "title": "Connected apps",
+    "card": "Let another program, such as an AI assistant, work in the CRM with an API key.",
+    "open": "Open connected apps",
+    "help": "An API key lets another program read leads and chats and send WhatsApp messages for you. It works as one member of staff: it sees and does only what that person may, and everything it does is in the audit log under their name.",
+    "warning": "Whoever has the key can read your customers' details. Give it only to a service you trust, never put it in a chat or an email, and revoke it when you stop using it.",
+    "baseUrl": "API address",
+    "keys": "Keys",
+    "add": "Add a key",
+    "empty": "No app is connected.",
+    "worksAs": "Works as {name}",
+    "lastUsed": "Last used {when}",
+    "neverUsed": "Never used",
+    "personInactive": "This person is no longer active, so the key does not work",
+    "revoke": "Revoke",
+    "revoked": "Key revoked",
+    "revokeTitle": "Revoke {name}?",
+    "revokeHelp": "The app stops working at once. This cannot be undone; you can make a new key.",
+    "name": "App name",
+    "nameHint": "So you know later what the key is for.",
+    "person": "Works as",
+    "personHint": "Best is a staff account made only for the app, so its messages are easy to tell apart.",
+    "choosePerson": "Choose a person",
+    "may": "What it may do",
+    "create": "Create key",
+    "createdTitle": "Your new key",
+    "createdHelp": "Copy it now. It is shown only once and cannot be read again.",
+    "done": "I have copied it",
+    "access": {
+      "leads_read": "Read leads",
+      "leads_write": "Add and change leads",
+      "chats_read": "Read WhatsApp chats",
+      "messages_send": "Send WhatsApp messages"
+    }
   }
 }

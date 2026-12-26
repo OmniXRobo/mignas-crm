@@ -13,7 +13,14 @@ export class AuditService {
   /** Record inside an existing transaction (preferred: the audit row commits with the change). */
   async recordIn(tx: Prisma.TransactionClient, entry: AuditEntry): Promise<void> {
     const ctx = requestContext.get();
-    await appendAudit(tx, entry, {
+    // Work done by a connected app is logged as the person it acts as, plus the key (ADR 0072).
+    const logged = ctx?.apiKeyId
+      ? {
+          ...entry,
+          metadata: { ...(entry.metadata as Prisma.InputJsonObject), apiKeyId: ctx.apiKeyId },
+        }
+      : entry;
+    await appendAudit(tx, logged, {
       ip: ctx?.ip ?? null,
       userAgent: ctx?.userAgent ?? null,
       requestId: ctx?.requestId ?? null,
