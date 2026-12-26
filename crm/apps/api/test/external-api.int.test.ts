@@ -43,6 +43,7 @@ let consultant: { agent: Agent; id: string };
 let accountId = '';
 let chatId = '';
 let key = '';
+let statusId = '';
 const sent: Record<string, unknown>[] = [];
 
 function startGraph(): Promise<string> {
@@ -193,6 +194,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // The database is shared with the other test files, which count the business's statuses.
+  if (statusId) await founder.agent.delete(`/api/v1/inbox/client-statuses/${statusId}`).expect(204);
   await db.$disconnect();
   await app.close();
   await new Promise((r) => graph.close(r));
@@ -274,16 +277,18 @@ describe('keys', () => {
 
 describe('leads', () => {
   it('adds, lists and changes a lead, audited with the key', async () => {
-    await founder.agent
+    const status = await founder.agent
       .post('/api/v1/inbox/client-statuses')
       .send({ name: 'Qualified', color: 'green', closed: false })
       .expect(201);
+    statusId = (status.body as { id: string }).id;
     const opts = await call('get', '/leads/options').expect(200);
     const { statuses, consultants } = opts.body as {
-      statuses: { id: string }[];
+      statuses: { id: string; name: string }[];
       consultants: { id: string }[];
     };
     expect(consultants.map((c) => c.id)).toContain(consultant.id);
+    expect(statuses.map((x) => x.id)).toContain(statusId);
     const created = await call('post', '/leads')
       .send({ name: 'Omar Aziz', mobile: '+971 50 333 9722', consultantId: consultant.id })
       .expect(201);
@@ -292,9 +297,9 @@ describe('leads', () => {
     // The same person twice is refused, not doubled.
     await call('post', '/leads').send({ name: 'Omar', mobile: '+971503339722' }).expect(409);
     const changed = await call('patch', `/leads/${lead.id}`)
-      .send({ interest: 'Restaurant', statusId: statuses[0]?.id })
+      .send({ interest: 'Restaurant', statusId })
       .expect(200);
-    expect(changed.body).toMatchObject({ interest: 'Restaurant', status: { id: statuses[0]?.id } });
+    expect(changed.body).toMatchObject({ interest: 'Restaurant', status: { id: statusId } });
     const list = await call('get', '/leads?name=Omar%20Aziz').expect(200);
     expect((list.body as { rows: RegisterLeadView[] }).rows.map((r) => r.id)).toEqual([lead.id]);
     const audit = await db.auditLog.findFirstOrThrow({
@@ -307,7 +312,7 @@ describe('leads', () => {
 
 describe('chats and messages', () => {
   it('reads chats without marking them read', async () => {
-    const list = await call('get', '/chats?search=Sara').expect(200);
+    const list = await call('get', `/chats?search=${CUSTOMER}`).expect(200);
     const { rows, nextCursor } = list.body as {
       rows: ConversationSummary[];
       nextCursor: string | null;
