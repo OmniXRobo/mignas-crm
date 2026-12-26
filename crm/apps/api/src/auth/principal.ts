@@ -1,4 +1,4 @@
-import type { StaffPrincipal } from '@flydesk/shared';
+import type { ApiKeyIdentity, StaffPrincipal } from '@flydesk/shared';
 
 export interface StaffActor extends StaffPrincipal {
   sessionId: string;
@@ -29,6 +29,7 @@ declare global {
     interface Request {
       staff?: StaffActor;
       portal?: PortalActor;
+      apiKey?: ApiKeyIdentity;
     }
   }
 }

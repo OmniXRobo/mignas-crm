@@ -1,5 +1,5 @@
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
-import type { ModuleKey, PermissionKey } from '@flydesk/shared';
+import type { ApiAccess, ModuleKey, PermissionKey } from '@flydesk/shared';
 import type { Request } from 'express';
 import type { PortalActor, StaffActor } from './principal.js';
 
@@ -9,12 +9,20 @@ export const ALLOWED_STAGES = 'fd:stages';
 export const REQUIRED_PERMISSION = 'fd:permission';
 export const PASSWORD_CHANGE_OK = 'fd:password-change-ok';
 export const REQUIRED_MODULE = 'fd:module';
+export const API_KEY_ACCESS = 'fd:api-key-access';
 
 /** No authentication. */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC, true);
 
 /** Client-portal session (L4) instead of a staff session. */
 export const PortalAuth = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PORTAL, true);
+
+/**
+ * A connected app's API key instead of a staff session (ADR 0072); cookies are ignored. The key
+ * must hold `access`, or any key will do when it is left out.
+ */
+export const ApiKeyAuth = (access?: ApiAccess): MethodDecorator =>
+  SetMetadata(API_KEY_ACCESS, access ?? 'any');
 
 /** Allow a staff session that has not finished MFA (defaults to active only). */
 export const AllowStages = (...stages: StaffActor['stage'][]): MethodDecorator =>

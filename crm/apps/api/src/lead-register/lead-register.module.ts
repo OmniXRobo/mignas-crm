@@ -7,5 +7,6 @@ import { LeadRegisterService } from './lead-register.service.js';
 @Module({
   controllers: [LeadRegisterController],
   providers: [LeadRegisterService, LeadRecordsService, LeadChatsService],
+  exports: [LeadRegisterService, LeadRecordsService],
 })
 export class LeadRegisterModule {}

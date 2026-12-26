@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { ProblemFilter } from './common/problem.filter.js';
 import { ConfigModule } from './config/config.module.js';
 import { EmailModule } from './email/email.module.js';
+import { ExternalModule } from './external/external.module.js';
 import { FlagsModule } from './flags/flags.module.js';
 import { LibraryModule } from './library/library.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
@@ -61,6 +62,7 @@ import { WorkspaceModule } from './workspace/workspace.module.js';
     SocialModule,
     WorkspaceModule,
     EmailModule,
+    ExternalModule,
   ],
   controllers: [HealthController],
   providers: [

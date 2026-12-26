@@ -178,3 +178,11 @@ O = own only. A consultant's number is refused to anyone else (409); the hidden 
 | Export the lead register (`lead.export`)                            | A                       | ✗                    | ✗                 | A             | D                          | O     |
 | Lead list, details, activity (`conversation.read`, `lead.read`)     | A                       | O                    | O                 | A             | D                          | O     |
 | Edit a lead, new lead by hand (`lead.update`)                       | A                       | ✗                    | ✗                 | A             | D                          | O     |
+
+## Connected apps (ADR 0072)
+
+| Resource · action                               | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ----------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| API keys: list, make, revoke (`api_key.manage`) | Founder only            | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+
+A key has no rights of its own: it holds the acting person's grants, cut down to the key's access. It never acts as the Founder.
