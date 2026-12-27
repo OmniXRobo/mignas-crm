@@ -269,7 +269,7 @@ async function ingestValue(
 }
 
 /** Returns false when the message was already filed (Meta retries and can send duplicates). */
-async function ingestMessage(
+export async function ingestMessage(
   tx: Tx,
   account: Account,
   m: WaMessage,
@@ -353,7 +353,8 @@ async function ingestMessage(
         mimeType: n.media.mimeType ?? null,
         fileName: n.media.fileName ?? null,
         sha256: n.media.sha256 ?? null,
-        externalMediaId: n.media.mediaId,
+        // Empty for numbers linked by QR code: their files do not come from Meta (ADR 0073).
+        externalMediaId: n.media.mediaId || null,
       },
     });
   }
@@ -518,7 +519,7 @@ const RANK: Record<MessageStatus, number> = {
 };
 const WA_STATUSES = new Set<MessageStatus>(['sent', 'delivered', 'read', 'played', 'failed']);
 
-async function ingestStatus(tx: Tx, channelAccountId: string, s: WaStatus): Promise<void> {
+export async function ingestStatus(tx: Tx, channelAccountId: string, s: WaStatus): Promise<void> {
   const status = s.status as MessageStatus;
   if (!WA_STATUSES.has(status)) return;
   const at = waTime(s.timestamp);

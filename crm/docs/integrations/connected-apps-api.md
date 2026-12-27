@@ -67,8 +67,11 @@ and documents are listed with a message but cannot be downloaded here.
 | `GET /chats/{id}/templates` | `messages:send` | The templates of the chat's number; send those with `sendable` |
 | `POST /chats/{id}/template` | `messages:send` | Sends an approved template                                     |
 
+- `GET /channels`: each has `id`, `name`, `phone` and `link`: `meta` (WhatsApp API) or `qr` (a
+  consultant's own number, see below).
 - `POST /chats`: `{ "phone": "+971501234567", "name": "…", "channelId": "…" }`. `name` and
-  `channelId` are optional; the main number is used by itself. Answers `{ conversationId, created }`.
+  `channelId` are optional; the main number is used by itself, or without one the key's person's own
+  QR number. Answers `{ conversationId, created }`.
 - `POST /chats/{id}/messages`: `{ "clientId": "<new UUID>", "body": "…" }`, up to 4,096 characters,
   and optionally `replyToMessageId`.
 - `POST /chats/{id}/template`: `{ "clientId": "<new UUID>", "templateId": "…", "body": { "first_name": "Ali" } }`,
@@ -76,11 +79,27 @@ and documents are listed with a message but cannot be downloaded here.
   or PDF are sent from the CRM only.
 - **`clientId`** is a UUID made by the caller. Repeat the same one when retrying: the message is
   never sent twice.
-- **Check `status` in the answer.** `201` means the CRM took the message; `status` is `sent`, or
-  `failed` with the reason in `error`. Delivered and read show later in the chat's messages.
+- **Check `status` in the answer.** `201` means the CRM took the message; `status` is `sent`,
+  `queued` (QR numbers) or `failed` with the reason in `error`. Delivered and read show later in the chat's messages.
 - **24-hour rule (Meta).** A text is only delivered within 24 hours of the customer's last message.
   After that, or for someone who never wrote, send an approved template.
 - A message to a chat nobody holds assigns the chat to the key's person, as a reply by hand does.
+
+### Numbers linked by QR code
+
+The interim channel until Meta approves the business (ADR 0073). Same requests, same access
+(`chats:read`, `messages:send`), with these differences:
+
+- `GET /channels` lists the numbers the key's person may use: their own, and their team's when they
+  may answer every chat of its owner. The chat always stays with the number's owner.
+- A sent message comes back as `queued`. Read `GET /chats/{id}/messages` a little later: it becomes
+  `sent`, `delivered`, `read`, or `failed` with the reason. A reply to someone who wrote in the last
+  24 hours goes at once; others wait their turn, 30 to 90 seconds apart.
+- `429`: the number reached its daily limit (30 unless changed in Settings). Do not retry before
+  tomorrow, and do not use another number instead.
+- `409`: the customer sent STOP, the same text went to 3 other people already, the number is not
+  connected, or WhatsApp restricts it. The `detail` says which. Do not retry.
+- Write to each person individually. There are no templates here, and no 24-hour rule.
 
 ## Limits and errors
 

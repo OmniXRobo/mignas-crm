@@ -172,7 +172,10 @@ export function Composer({
 
   return (
     <div className="relative shrink-0 border-t border-line bg-surface2 px-2 py-2 sm:px-3">
-      {c.windowOpen ? null : (
+      {c.windowOpen ? null : c.qr ? (
+        // No templates here (ADR 0073): the message waits its turn instead.
+        <p className="mb-2 text-center text-xs text-muted">{t('qrColdNote')}</p>
+      ) : (
         // More than 24 hours since the customer wrote. The CRM still sends (ADR 0055); Meta
         // decides, and usually only accepts a template now.
         <div className="mb-2 flex flex-col items-center gap-2 text-center text-xs text-muted sm:flex-row sm:justify-center">
@@ -289,15 +292,17 @@ export function Composer({
                   <Contact className="size-4 text-link" aria-hidden />
                   {t('attachContact')}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className={item}
-                  onSelect={() => {
-                    setDialog('products');
-                  }}
-                >
-                  <ShoppingBag className="size-4 text-link" aria-hidden />
-                  {t('attachProducts')}
-                </DropdownMenu.Item>
+                {c.qr ? null : (
+                  <DropdownMenu.Item
+                    className={item}
+                    onSelect={() => {
+                      setDialog('products');
+                    }}
+                  >
+                    <ShoppingBag className="size-4 text-link" aria-hidden />
+                    {t('attachProducts')}
+                  </DropdownMenu.Item>
+                )}
                 <DropdownMenu.Item
                   className={item}
                   onSelect={() => {
@@ -307,15 +312,17 @@ export function Composer({
                   <Zap className="size-4 text-link" aria-hidden />
                   {t('quickReplies')}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className={item}
-                  onSelect={() => {
-                    setDialog('template');
-                  }}
-                >
-                  <LayoutTemplate className="size-4 text-link" aria-hidden />
-                  {t('templates')}
-                </DropdownMenu.Item>
+                {c.qr ? null : (
+                  <DropdownMenu.Item
+                    className={item}
+                    onSelect={() => {
+                      setDialog('template');
+                    }}
+                  >
+                    <LayoutTemplate className="size-4 text-link" aria-hidden />
+                    {t('templates')}
+                  </DropdownMenu.Item>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
@@ -874,7 +881,7 @@ export function PhoneAppNote({ c }: { c: ConversationDetail }) {
     <div className="flex shrink-0 flex-col items-center gap-2 border-t border-line bg-surface2 px-4 py-2 text-center text-xs text-muted sm:flex-row sm:justify-center">
       <p className="flex items-center gap-1.5">
         <Smartphone className="size-4 shrink-0" aria-hidden />
-        {t('businessAppNote')}
+        {t(c.qr ? 'qrNote' : 'businessAppNote')}
       </p>
       {c.handover ? (
         <Button

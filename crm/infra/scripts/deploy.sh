@@ -172,6 +172,9 @@ if wait_healthy "$RELEASE_DIR" "$TAG"; then
   ln -sfn "$RELEASE_DIR" "$FLYDESK_ROOT/current"
   set_env_tag "$TAG"
   log "deploy $TAG healthy"
+  # An optional channel: trouble there is reported and does not roll the release back.
+  [[ "$(compose ps --format '{{.Health}}' whatsapp-qr 2>/dev/null | head -n1)" == "healthy" ]] \
+    || log "WARN: whatsapp-qr is not healthy (fd logs whatsapp-qr); QR WhatsApp numbers may be offline"
   staff_host="$(env_value STAFF_HOST)"
   if [[ -n "$staff_host" ]] && curl -fsS --max-time 10 --resolve "$staff_host:443:127.0.0.1" 2>/dev/null \
     "https://$staff_host/api/v1/health/ready" >/dev/null; then
@@ -190,7 +193,7 @@ fi
 
 log "deploy $TAG NOT healthy"
 compose ps
-compose logs --tail 80 api web worker || true
+compose logs --tail 80 api web worker whatsapp-qr || true
 
 if [[ -z "$PREV_TAG" || -z "$PREV_DIR" || ! -d "$PREV_DIR" ]]; then
   die "no previous release to roll back to"

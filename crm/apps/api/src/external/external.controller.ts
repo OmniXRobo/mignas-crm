@@ -177,12 +177,11 @@ export class ExternalController {
     @Staff() actor: StaffActor,
     @ZodBody(externalStartChatSchema) body: z.output<typeof externalStartChatSchema>,
   ): Promise<StartChatResult> {
-    const channelAccountId =
-      body.channelId ??
-      (await this.inbox.mainChannel({ organizationId: actor.organizationId, departmentId: null }))
-        ?.id;
+    const channelAccountId = body.channelId ?? (await this.inbox.defaultChannel(actor));
     if (!channelAccountId)
-      throw Problem.notConfigured('No main WhatsApp number is connected in the CRM.');
+      throw Problem.notConfigured(
+        'No main WhatsApp number is connected in the CRM. Choose a number with channelId.',
+      );
     return this.inbox.startChat(actor, { channelAccountId, phone: body.phone, name: body.name });
   }
 

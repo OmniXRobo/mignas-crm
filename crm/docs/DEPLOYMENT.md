@@ -18,14 +18,15 @@ Status: Phase 0 · 2026-09-26. Staging and production run the same Compose file
 Why 8 vCPU / 32 GB for production:
 
 - **Memory is the constraint, not CPU.** The container limits in `infra/docker-compose.yml` add up
-  to ~23 GB for the application and data services and ~6 GB for the observability profile, leaving
-  ~3 GB for the OS, Docker and short bursts:
+  to ~24 GB for the application and data services and ~6 GB for the observability profile, leaving
+  ~2 GB for the OS, Docker and short bursts:
 
   | Service          | Limit           | Why                                                                             |
   | ---------------- | --------------- | ------------------------------------------------------------------------------- |
   | postgres         | 10 GB           | `shared_buffers` 2.5 GB, the rest is work memory and page cache for the hot set |
   | clamav           | 3 GB            | signatures take ~1.3 GB and double briefly during the daily reload              |
   | api, worker      | 2 GB each       | Node heap + media processing (sharp/ffmpeg in the worker later)                 |
+  | whatsapp-qr      | 1 GB            | open WhatsApp connections, one file at a time (ADR 0073)                        |
   | redis            | 2 GB            | `maxmemory 1536mb`, `noeviction` (BullMQ), AOF rewrite headroom                 |
   | minio            | 2 GB            |                                                                                 |
   | web              | 1 GB            | Next.js server                                                                  |
@@ -138,12 +139,12 @@ Do this for staging first, then production.
 
 | Profile         | Services                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| (default)       | caddy, web, api, worker, postgres, pgbouncer, redis, minio, minio-init (one-shot), clamav                                             |
+| (default)       | caddy, web, api, worker, whatsapp-qr, postgres, pgbouncer, redis, minio, minio-init (one-shot), clamav                                |
 | `migrate`       | migrate (`prisma migrate deploy`, direct to Postgres), seed (idempotent)                                                              |
 | `observability` | prometheus, node-exporter, grafana, loki, alloy, docker-socket-proxy, uptime-kuma, glitchtip (+ glitchtip-postgres, glitchtip-valkey) |
 
 - Networks: `edge` (Caddy ↔ web/api/MinIO/status), `backend` (internal, no internet: databases),
-  `egress` (worker and freshclam outbound), `obs`, `glitchtip` (internal).
+  `egress` (worker, whatsapp-qr and freshclam outbound), `obs`, `glitchtip` (internal).
 - Only Caddy publishes public ports: 80/tcp, 443/tcp, 443/udp (HTTP/3). Admin UIs publish on
   `ADMIN_BIND_IP` only. Postgres, PgBouncer, Redis and the MinIO API are never published. Docker
   publishes ports around UFW, so never bind anything else to `0.0.0.0`.
@@ -156,6 +157,8 @@ Do this for staging first, then production.
   `clamav` (`CLAMAV_HOST`). If ClamAV is configured but down, uploads are refused. The API image
   includes ffmpeg for voice notes. Caddy's `Permissions-Policy` must allow `microphone=(self)` and
   `geolocation=(self)` for voice recording, calls and "use my location".
+- `whatsapp-qr` (ADR 0073) starts with the stack and does nothing until QR numbers are switched on
+  in Settings > WhatsApp. It needs outbound 443 only. Never scale it above one.
 - WhatsApp calls need nothing extra on the server: the browser talks to Meta's media servers
   directly. `WEBRTC_ICE_SERVERS` can add a TURN server later for networks that block UDP.
 - Live updates (ADR 0020): the API reads `REDIS_URL` (the same Redis as the worker) and streams
@@ -236,7 +239,7 @@ With WireGuard, browse to `http://10.8.0.1:<port>` while connected.
 4. `minio-init` (buckets, versioning, SSE, app user), `migrate`, then the idempotent `seed`.
    A failed migration stops here with the old release still serving.
 5. `up -d`, then waits (`HEALTH_TIMEOUT`, default 180 s) for api, web, worker and caddy to be
-   healthy and `/api/v1/health/ready` to pass.
+   healthy and `/api/v1/health/ready` to pass. `whatsapp-qr` only gives a warning.
 6. Healthy: records the tag in `state/current_tag` and `IMAGE_TAG` in `.env`, points
    `/srv/flydesk/current` at the release, prunes old releases and images.
    Unhealthy: restarts the previous release's images and exits non-zero.

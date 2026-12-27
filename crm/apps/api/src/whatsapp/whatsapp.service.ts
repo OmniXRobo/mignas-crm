@@ -122,7 +122,7 @@ export class WhatsAppService {
     const [app, accounts, depts, staff] = await Promise.all([
       this.prisma.db.metaApp.findUnique({ where: { organizationId: actor.organizationId } }),
       this.prisma.db.channelAccount.findMany({
-        where: { organizationId: actor.organizationId, kind: 'wa_number' },
+        where: { organizationId: actor.organizationId, kind: 'wa_number', linkMethod: 'meta' },
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.db.department.findMany({
@@ -246,7 +246,12 @@ export class WhatsAppService {
   ): Promise<{ id: string; check: ChannelCheck }> {
     const existing = id
       ? await this.prisma.db.channelAccount.findFirst({
-          where: { id, organizationId: actor.organizationId, kind: 'wa_number' },
+          where: {
+            id,
+            organizationId: actor.organizationId,
+            kind: 'wa_number',
+            linkMethod: 'meta',
+          },
         })
       : null;
     if (id && !existing) throw Problem.notFound();
@@ -314,7 +319,12 @@ export class WhatsAppService {
    */
   async check(actor: StaffActor, id: string): Promise<ChannelCheck> {
     const account = await this.prisma.db.channelAccount.findFirst({
-      where: { id, organizationId: actor.organizationId, kind: 'wa_number' },
+      where: {
+        id,
+        organizationId: actor.organizationId,
+        kind: 'wa_number',
+        linkMethod: 'meta',
+      },
     });
     if (!account?.phoneNumberId || !account.wabaId) throw Problem.notFound();
     if (!account.accessTokenEnc) throw Problem.notConfigured('Paste the access token first.');
@@ -401,7 +411,12 @@ export class WhatsAppService {
 
   async setEnabled(actor: StaffActor, id: string, enabled: boolean): Promise<void> {
     const account = await this.prisma.db.channelAccount.findFirst({
-      where: { id, organizationId: actor.organizationId, kind: 'wa_number' },
+      where: {
+        id,
+        organizationId: actor.organizationId,
+        kind: 'wa_number',
+        linkMethod: 'meta',
+      },
     });
     if (!account) throw Problem.notFound();
     await this.prisma.db.$transaction(async (tx) => {
@@ -426,7 +441,12 @@ export class WhatsAppService {
    */
   async setCalling(actor: StaffActor, id: string, enabled: boolean): Promise<void> {
     const account = await this.prisma.db.channelAccount.findFirst({
-      where: { id, organizationId: actor.organizationId, kind: 'wa_number' },
+      where: {
+        id,
+        organizationId: actor.organizationId,
+        kind: 'wa_number',
+        linkMethod: 'meta',
+      },
     });
     if (!account) throw Problem.notFound();
     if (!account.accessTokenEnc || !account.phoneNumberId)
@@ -612,7 +632,7 @@ export class WhatsAppService {
    */
   async requestBusinessAppSync(actor: StaffActor, id: string): Promise<BusinessAppStatus> {
     const account = await this.prisma.db.channelAccount.findFirst({
-      where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+      where: { id, organizationId: actor.organizationId, onBusinessApp: true, linkMethod: 'meta' },
     });
     if (!account?.phoneNumberId || !account.accessTokenEnc) throw Problem.notFound();
     if (!canSync(account))
@@ -674,14 +694,21 @@ export class WhatsAppService {
   async setBusinessAppOwner(actor: StaffActor, id: string, userId: string): Promise<void> {
     const account = await this.prisma.db.channelAccount.findFirst({
       where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+      include: { qrSession: { select: { wanted: true } } },
     });
     if (!account) throw Problem.notFound();
+    // A linked phone is one person's: it has to be unlinked before its chats go to someone else.
+    if (account.qrSession && account.qrSession.wanted !== 'off')
+      throw Problem.conflict('Unlink this WhatsApp number first.');
     const owner = await this.owner(actor, userId);
     if (account.ownerUserId === owner.id) return;
     await this.prisma.db.$transaction(async (tx) => {
       await tx.channelAccount.update({
         where: { id: account.id },
-        data: { ownerUserId: owner.id, autoAssignUserIds: [owner.id] },
+        data: {
+          ownerUserId: owner.id,
+          autoAssignUserIds: account.linkMethod === 'qr' ? [] : [owner.id],
+        },
       });
       const chats = await tx.conversation.findMany({
         where: { channelAccountId: account.id, NOT: { assigneeId: owner.id } },
@@ -724,6 +751,7 @@ export class WhatsAppService {
           organizationId: actor.organizationId,
           kind: 'wa_number',
           onBusinessApp: true,
+          linkMethod: 'meta',
           ownerUserId: actor.userId,
         },
         orderBy: { createdAt: 'asc' },
@@ -826,7 +854,7 @@ export class WhatsAppService {
   /** The number when the person may look after it: its owner, or the Founder (integration.manage). */
   private async ownedNumber(actor: StaffActor, id: string): Promise<ChannelAccount> {
     const a = await this.prisma.db.channelAccount.findFirst({
-      where: { id, organizationId: actor.organizationId, onBusinessApp: true },
+      where: { id, organizationId: actor.organizationId, onBusinessApp: true, linkMethod: 'meta' },
     });
     if (!a) throw Problem.notFound();
     if (a.ownerUserId !== actor.userId && !scopeFilter(actor, 'integration.manage'))
@@ -869,6 +897,7 @@ export class WhatsAppService {
         organizationId: actor.organizationId,
         kind: 'wa_number',
         onBusinessApp: true,
+        linkMethod: 'meta',
         ...(f.kind === 'department'
           ? {
               ownerUserId: {

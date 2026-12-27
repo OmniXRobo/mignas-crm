@@ -15,6 +15,7 @@ import { api, ApiError } from '@/lib/api';
 import { runEmbeddedSignup, SignupError } from '@/lib/embedded-signup';
 import { useDates } from '@/lib/format';
 import { CatalogSetupCard } from '../inbox/catalog-setup';
+import { QrSetupCard } from '../whatsapp-qr/setup-card';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
 import { Badge } from '../ui/badge';
@@ -60,6 +61,7 @@ export function WhatsAppSetupPage() {
           <NumbersCard view={setup.data} />
           <CatalogSetupCard accounts={setup.data.accounts} />
           <PhoneAppCard view={setup.data} />
+          <QrSetupCard />
         </div>
       )}
     </Page>

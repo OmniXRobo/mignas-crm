@@ -277,7 +277,7 @@ async function fileMessage(
         mimeType: n.media.mimeType ?? null,
         fileName: n.media.fileName ?? null,
         sha256: n.media.sha256 ?? null,
-        externalMediaId: n.media.mediaId,
+        externalMediaId: n.media.mediaId || null,
       },
     });
   }
@@ -498,7 +498,7 @@ async function fillHistoryMedia(
       mimeType: n.media.mimeType ?? null,
       fileName: n.media.fileName ?? null,
       sha256: n.media.sha256 ?? null,
-      externalMediaId: n.media.mediaId,
+      externalMediaId: n.media.mediaId || null,
     },
   });
   return 'filled';

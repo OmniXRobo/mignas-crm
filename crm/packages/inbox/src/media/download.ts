@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { decryptField, type Keyring, type PrismaClient } from '@flydesk/db';
+import { type Attachment, decryptField, type Keyring, type PrismaClient } from '@flydesk/db';
 import { MAX_MEDIA_BYTES } from '@flydesk/shared';
 import { scanWithClamd } from './clamav.js';
 import { fetchMetaMedia, MetaMediaError } from './meta-media.js';
@@ -58,6 +58,43 @@ export async function downloadPendingMedia(deps: MediaDeps, batch = 5): Promise<
   return result;
 }
 
+/**
+ * Virus-scans a received file and keeps it in our storage. Returns why it was refused, or null
+ * once stored; throws when the scanner or storage is down, so the caller tries again.
+ */
+export async function storeMedia(
+  deps: Pick<MediaDeps, 'prisma' | 'store' | 'clamav'>,
+  att: Pick<Attachment, 'id' | 'organizationId' | 'createdAt' | 'mimeType' | 'sha256'>,
+  bytes: Uint8Array,
+  mime: string | undefined,
+): Promise<string | null> {
+  const digest = createHash('sha256').update(bytes).digest();
+  // Meta's docs do not say whether sha256 is hex or base64, so both are accepted.
+  const matches =
+    !att.sha256 ||
+    att.sha256 === digest.toString('hex') ||
+    att.sha256 === digest.toString('base64');
+  if (deps.clamav) {
+    const scan = await scanWithClamd(deps.clamav.host, deps.clamav.port, bytes);
+    if (!scan.clean) return `Blocked: the virus scanner found ${scan.signature}.`;
+  }
+  const mimeType = att.mimeType ?? mime ?? 'application/octet-stream';
+  const key = mediaKey(att.organizationId, att.id, att.createdAt);
+  await deps.store.put(key, bytes, mimeType);
+  await deps.prisma.attachment.update({
+    where: { id: att.id },
+    data: {
+      status: 'stored',
+      storageKey: key,
+      mimeType,
+      fileSize: bytes.byteLength,
+      sha256: digest.toString('hex'),
+      error: matches ? null : 'Checksum from WhatsApp did not match; stored as received.',
+    },
+  });
+  return null;
+}
+
 async function downloadOne(deps: MediaDeps, id: string): Promise<'stored' | 'failed' | 'retrying'> {
   const { prisma } = deps;
   const att = await prisma.attachment.findUniqueOrThrow({ where: { id } });
@@ -85,31 +122,13 @@ async function downloadOne(deps: MediaDeps, id: string): Promise<'stored' | 'fai
       account.phoneNumberId,
       MAX_MEDIA_BYTES,
     );
-    const hash = createHash('sha256').update(bytes);
-    const digest = hash.digest();
-    const expected = att.sha256 ?? info.sha256 ?? null;
-    // Meta's docs do not say whether sha256 is hex or base64, so both are accepted.
-    const matches =
-      !expected || expected === digest.toString('hex') || expected === digest.toString('base64');
-    if (deps.clamav) {
-      const scan = await scanWithClamd(deps.clamav.host, deps.clamav.port, bytes);
-      if (!scan.clean)
-        return await fail(`Blocked: the virus scanner found ${scan.signature}.`, false);
-    }
-    const mimeType = att.mimeType ?? info.mime_type ?? 'application/octet-stream';
-    const key = mediaKey(att.organizationId, att.id, att.createdAt);
-    await deps.store.put(key, bytes, mimeType);
-    await prisma.attachment.update({
-      where: { id },
-      data: {
-        status: 'stored',
-        storageKey: key,
-        mimeType,
-        fileSize: bytes.byteLength,
-        sha256: digest.toString('hex'),
-        error: matches ? null : 'Checksum from WhatsApp did not match; stored as received.',
-      },
-    });
+    const blocked = await storeMedia(
+      deps,
+      { ...att, sha256: att.sha256 ?? info.sha256 ?? null },
+      bytes,
+      info.mime_type,
+    );
+    if (blocked) return await fail(blocked, false);
     return 'stored';
   } catch (e) {
     if (e instanceof MetaMediaError) return fail(e.message, e.retryable);

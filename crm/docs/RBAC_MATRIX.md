@@ -151,6 +151,16 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 | My WhatsApp: connect, check, sync own number (`conversation.reply`) | O                       | O                    | O                 | O             | O                          | O     |
 | Consultants' WhatsApp numbers overview (`conversation.assign`)      | A                       | ✗                    | ✗                 | A             | A                          | ✗     |
 
+## WhatsApp by QR code (ADR 0073)
+
+| Resource · action                                                         | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ------------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Switch on, daily limits, link for someone (`integration.manage`)          | Founder only            | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+| Own number: link, code, reconnect, unlink (`conversation.reply`)          | O                       | O                    | O                 | O             | O                          | O     |
+| Write from a colleague's number, chat stays theirs (`conversation.reply`) | A                       | ✗                    | ✗                 | A             | D                          | ✗     |
+
+The Founder can also see the code of, reconnect and unlink any number. Nobody else can.
+
 ## Company email (ADR 0065)
 
 | Resource · action                                             | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |

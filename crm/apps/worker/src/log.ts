@@ -9,7 +9,7 @@ export interface Log {
   debug(msg: string, fields?: Record<string, unknown>): void;
 }
 
-export function createLog(min: Level = 'info'): Log {
+export function createLog(min: Level = 'info', service = 'worker'): Log {
   const write =
     (level: Level) =>
     (msg: string, fields: Record<string, unknown> = {}): void => {
@@ -17,7 +17,7 @@ export function createLog(min: Level = 'info'): Log {
       const line = JSON.stringify({
         time: new Date().toISOString(),
         level,
-        service: 'worker',
+        service,
         msg,
         ...fields,
       });

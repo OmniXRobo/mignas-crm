@@ -67,7 +67,7 @@ dump instead (below) and accept the data written since.
 ## Restore
 
 Always restore into a scratch container first, check, and only then replace production data.
-Stop writers before replacing production data: `fd stop web api worker`.
+Stop writers before replacing production data: `fd stop web api worker whatsapp-qr`.
 
 ### Point in time (pgBackRest)
 
@@ -78,7 +78,7 @@ Stop writers before replacing production data: `fd stop web api worker`.
 3. Replace production:
 
    ```bash
-   fd stop web api worker pgbouncer
+   fd stop web api worker whatsapp-qr pgbouncer
    fd stop postgres
    fd run --rm --no-deps --user postgres postgres \
      pgbackrest --stanza=flydesk --repo=1 --delta --type=time \
@@ -89,6 +89,9 @@ Stop writers before replacing production data: `fd stop web api worker`.
    fd up -d
    ```
 
+   Numbers linked by QR code (ADR 0073) go back to old connection keys. If messages on one stay
+   unreadable, unlink it and scan again.
+
 4. Take a new full backup (`--repo=1 --type=full backup`); the restore starts a new timeline.
 5. Record the incident: what was lost (writes after the target time), who was told.
 
@@ -97,7 +100,7 @@ Stop writers before replacing production data: `fd stop web api worker`.
 ```bash
 ls -1t /srv/flydesk/backups/                                  # newest first
 infra/scripts/restore-test.sh --dump /srv/flydesk/backups/<file>.dump   # check it first
-fd stop web api worker pgbouncer
+fd stop web api worker whatsapp-qr pgbouncer
 fd exec -T postgres pg_restore -U flydesk -d flydesk --clean --if-exists --no-owner --exit-on-error \
   < /srv/flydesk/backups/<file>.dump
 fd up -d
@@ -134,14 +137,14 @@ leaves, or at once if a key may have leaked.
    # /srv/flydesk/.env
    FIELD_ENCRYPTION_KEYS=1:<old>,2:<new>
    FIELD_ENCRYPTION_ACTIVE_KEY=1
-   fd up -d api worker
+   fd up -d api worker whatsapp-qr
    ```
 
 3. Make it active and restart again:
 
    ```bash
    FIELD_ENCRYPTION_ACTIVE_KEY=2
-   fd up -d api worker
+   fd up -d api worker whatsapp-qr
    ```
 
    Check: sign in, open a record with an encrypted field, confirm it reads; the audit log shows no
@@ -160,15 +163,15 @@ exposed), and prioritise the re-encryption job.
 
 Edit `/srv/flydesk/.env`, then restart what uses the secret. Store the new value offline first.
 
-| Secret                   | Also change                                                                       | Restart                         |
-| ------------------------ | --------------------------------------------------------------------------------- | ------------------------------- |
-| `POSTGRES_PASSWORD`      | `fd exec postgres psql -U flydesk -c "ALTER USER flydesk PASSWORD '<new>'"` first | `fd up -d pgbouncer api worker` |
-| `REDIS_PASSWORD`         | –                                                                                 | `fd up -d redis api worker`     |
-| `MINIO_APP_SECRET_KEY`   | `mc admin user add fd flydesk-app <new>` (overwrites)                             | `fd up -d api worker`           |
-| `MINIO_ROOT_PASSWORD`    | –                                                                                 | `fd up -d minio`                |
-| `GRAFANA_ADMIN_PASSWORD` | change in Grafana too (the env only seeds the first start)                        | –                               |
-| `PGBACKREST_CIPHER_PASS` | cannot change for an existing repository: create a new repository path and stanza | –                               |
-| CI SSH key               | new key in `authorized_keys` and GitHub secrets, then remove the old key          | –                               |
+| Secret                   | Also change                                                                       | Restart                                     |
+| ------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------- |
+| `POSTGRES_PASSWORD`      | `fd exec postgres psql -U flydesk -c "ALTER USER flydesk PASSWORD '<new>'"` first | `fd up -d pgbouncer api worker whatsapp-qr` |
+| `REDIS_PASSWORD`         | –                                                                                 | `fd up -d redis api worker whatsapp-qr`     |
+| `MINIO_APP_SECRET_KEY`   | `mc admin user add fd flydesk-app <new>` (overwrites)                             | `fd up -d api worker whatsapp-qr`           |
+| `MINIO_ROOT_PASSWORD`    | –                                                                                 | `fd up -d minio`                            |
+| `GRAFANA_ADMIN_PASSWORD` | change in Grafana too (the env only seeds the first start)                        | –                                           |
+| `PGBACKREST_CIPHER_PASS` | cannot change for an existing repository: create a new repository path and stanza | –                                           |
+| CI SSH key               | new key in `authorized_keys` and GitHub secrets, then remove the old key          | –                                           |
 
 ## First Founder account
 
@@ -304,6 +307,25 @@ export (`contacts.jsonl`, `messages/`, `media.jsonl`) works the same way without
    up to the last Respond.io day, and run it with the same `--until`. Starting later would lose
    staff replies sent from Respond.io after that export. Keep the reports with the backups; they
    hold customer names and phones.
+
+## WhatsApp by QR code
+
+Service `whatsapp-qr` (ADR 0073): the worker image with `node dist/qr-main.js`. `/health` on port
+4100 inside the container says whether it is active and how many phones are connected.
+`fd logs whatsapp-qr` shows connections and failed sends, never message text.
+
+| Settings or My WhatsApp says          | Do                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| The connection service is not running | `fd up -d whatsapp-qr`, then its log                                         |
+| The server could not reach WhatsApp   | Outbound 443 to `web.whatsapp.com` is blocked, or WhatsApp is down           |
+| Reconnecting for more than an hour    | Check that the phone is online and the server reaches `web.whatsapp.com:443` |
+| Logged out                            | The device was removed on the phone or by WhatsApp: scan again               |
+| WhatsApp limits this number           | Only replies go out. Wait; do not move the messages to another number        |
+| A number was banned                   | Unlink it. Appeal inside the WhatsApp Business app                           |
+
+Stop everything at once: `fd stop whatsapp-qr`. Phones stay linked and waiting messages expire
+after 3 hours. To log the phones out, unlink them in Settings first. Run one copy only; a second
+one waits.
 
 ## Running the end-to-end tests
 

@@ -460,8 +460,11 @@ export interface ConversationDetail extends ConversationSummary {
   department: { key: string; name: string } | null;
   /** What the viewer may do here. */
   can: { reply: boolean; assign: boolean; claim: boolean; call: boolean };
-  /** Why replying is blocked, if it is: the number is paused/not connected, or no permission. */
-  replyBlockedReason: 'channel_unavailable' | 'no_permission' | null;
+  /**
+   * Why replying is blocked, if it is: the number is paused or not connected, no permission, or
+   * the customer wrote STOP on a QR-linked number (ADR 0073).
+   */
+  replyBlockedReason: 'channel_unavailable' | 'no_permission' | 'opted_out' | null;
   /**
    * False when more than 24 hours passed since the customer last wrote. The CRM still sends
    * (ADR 0055); Meta usually refuses anything but a template then, and the chat says so.
@@ -472,6 +475,11 @@ export interface ConversationDetail extends ConversationSummary {
    * go out on that number through the Cloud API and also show on the consultant's phone (ADR 0053).
    */
   businessApp: boolean;
+  /**
+   * True on a number linked by QR code (ADR 0073): no templates, products or 24-hour window, but
+   * a daily limit, and messages wait their turn before they go out.
+   */
+  qr: boolean;
   /**
    * For a chat on a consultant's phone app (ADR 0034): the main number it can be continued on in
    * the CRM, or null when there is none. Null for every other chat.
@@ -581,6 +589,8 @@ export interface ChannelOption {
   id: string;
   name: string;
   displayPhone: string | null;
+  /** `qr`: a consultant's number linked by QR code (ADR 0073), with daily limits. */
+  link: 'meta' | 'qr';
 }
 
 // ───────────── Contact details ─────────────
