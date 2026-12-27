@@ -5,7 +5,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { LIVE_CHANNEL, type LiveEvent, type LiveTopic } from '@flydesk/shared';
+import { LIVE_CHANNEL, type LiveEvent, type LiveTopic, QR_LEASE_KEY } from '@flydesk/shared';
 import { Redis } from 'ioredis';
 import { ENV, type Env } from '../config/env.js';
 
@@ -86,6 +86,12 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.deliver(raw);
+  }
+
+  /** Whether the QR WhatsApp gateway (ADR 0073) is up: it renews this key while it runs. */
+  async gatewayRunning(): Promise<boolean> {
+    if (this.pub?.status !== 'ready') return false;
+    return this.pub.exists(QR_LEASE_KEY).then(Boolean, () => false);
   }
 
   /** Marks a colleague as writing in a chat, shared across API instances through Redis. */

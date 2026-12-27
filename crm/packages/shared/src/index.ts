@@ -24,3 +24,4 @@ export * from './contracts/email.js';
 export * from './contracts/lead-register.js';
 export * from './contracts/social-buffer.js';
 export * from './contracts/api-keys.js';
+export * from './contracts/whatsapp-qr.js';

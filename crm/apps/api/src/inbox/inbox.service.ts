@@ -37,7 +37,7 @@ import {
   scopeFilter,
   type updateChatContactSchema,
 } from '@flydesk/shared';
-import { mediaKey, previewOf, resolveContact, type StoredObject } from '@flydesk/inbox';
+import { linkLeads, mediaKey, previewOf, resolveContact, type StoredObject } from '@flydesk/inbox';
 import type { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffActor } from '../auth/principal.js';
@@ -47,6 +47,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { visibleUsers } from '../users/founder-privacy.js';
 import { fieldValues, toFieldView } from './client-fields.js';
 import { GraphClient } from '../whatsapp/graph.client.js';
+import { WhatsAppQrService } from '../whatsapp/whatsapp-qr.service.js';
 import { MediaService } from '../media/media.service.js';
 
 const TOKEN_CONTEXT = 'channel_account.access_token';
@@ -76,6 +77,7 @@ export class InboxService {
     private readonly crypto: FieldCrypto,
     private readonly graph: GraphClient,
     private readonly media: MediaService,
+    private readonly qr: WhatsAppQrService,
   ) {}
 
   // ───────────── Access ─────────────
@@ -321,7 +323,15 @@ export class InboxService {
     const windowOpen = Boolean(
       row.lastInboundAt && Date.now() < row.lastInboundAt.getTime() + SERVICE_WINDOW_MS,
     );
-    const channelOk = row.channelAccount.enabled && Boolean(row.channelAccount.accessTokenEnc);
+    const qr = row.channelAccount.linkMethod === 'qr';
+    const [linked, optedOut] = qr
+      ? await Promise.all([
+          this.qr.isLive(row.channelAccount),
+          this.qr.optedOut(row.organizationId, row.contactId),
+        ])
+      : [false, false];
+    const channelOk =
+      row.channelAccount.enabled && (qr ? linked : Boolean(row.channelAccount.accessTokenEnc));
     // A consultant's phone-app number: replies work here as on any number (ADR 0053), but the
     // chat stays with the number's owner and calls happen on the phone (ADR 0034).
     const onPhone = row.channelAccount.onBusinessApp;
@@ -352,8 +362,15 @@ export class InboxService {
         call: canReply && channelOk && row.channelAccount.callingEnabled && !onPhone,
       },
       businessApp: onPhone,
+      qr,
       handover: main ? { channelName: main.name } : null,
-      replyBlockedReason: !canReply ? 'no_permission' : !channelOk ? 'channel_unavailable' : null,
+      replyBlockedReason: !canReply
+        ? 'no_permission'
+        : !channelOk
+          ? 'channel_unavailable'
+          : optedOut
+            ? 'opted_out'
+            : null,
       windowOpen,
     };
   }
@@ -675,7 +692,9 @@ export class InboxService {
     });
     if (existing) return this.messageView(actor, row.id, existing.id);
     const account = row.channelAccount;
-    if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId)
+    const qr = account.linkMethod === 'qr';
+    if (qr) await this.qr.assertSendable(account, out.content);
+    else if (!account.enabled || !account.accessTokenEnc || !account.phoneNumberId)
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
     // The 24-hour rule is Meta's (ADR 0055): the CRM no longer refuses a message itself. Meta
     // refuses it (error 131047) and the message shows as not delivered, with a clear reason.
@@ -690,12 +709,29 @@ export class InboxService {
 
     const createdAt = new Date();
     const attachmentId = out.file ? randomUUID() : null;
+    // Looked at before the file is stored, so a refused message leaves nothing behind.
+    const place = qr
+      ? {
+          account,
+          messageId: clientId,
+          messageCreatedAt: createdAt,
+          conversationId: row.id,
+          contactId: row.contactId,
+          sentByUserId: actor.userId,
+          bulk: Boolean(out.forwardedFrom),
+          lastInboundAt: row.lastInboundAt,
+          fingerprint: await this.fingerprint(out),
+        }
+      : null;
+    if (place) await this.prisma.db.$transaction((tx) => this.qr.checkLimits(tx, place));
     let storageKey = out.file?.storageKey ?? null;
     if (out.file && !storageKey && out.file.bytes && attachmentId) {
       storageKey = mediaKey(row.organizationId, attachmentId, createdAt);
       await this.media.storage().put(storageKey, out.file.bytes, out.file.mimeType);
     }
     await this.prisma.db.$transaction(async (tx) => {
+      // A number linked by QR code (ADR 0073): the gateway sends it when its turn comes.
+      if (place) await this.qr.enqueue(tx, place);
       await tx.message.create({
         data: {
           id: clientId,
@@ -764,6 +800,9 @@ export class InboxService {
       });
     });
 
+    if (qr || !account.accessTokenEnc || !account.phoneNumberId)
+      return this.messageView(actor, row.id, clientId);
+
     const token = this.crypto.decrypt(account.accessTokenEnc, TOKEN_CONTEXT);
     let mediaId: string | null = null;
     let failure: { message: string; code: number | null } | null = null;
@@ -823,6 +862,15 @@ export class InboxService {
         });
     });
     return this.messageView(actor, row.id, clientId);
+  }
+
+  /** What a message says or carries, to recognise the same one going to many people. */
+  private async fingerprint(out: Outgoing): Promise<string> {
+    const bytes = out.file
+      ? (out.file.bytes ??
+        (out.file.storageKey ? await this.media.storage().bytes(out.file.storageKey) : null))
+      : null;
+    return this.qr.fingerprint(out.content, bytes);
   }
 
   private async messageView(
@@ -1204,7 +1252,54 @@ export class InboxService {
       orderBy: { name: 'asc' },
       select: { id: true, name: true, displayPhone: true },
     });
-    return rows;
+    const qr = (await this.qr.liveNumbers(actor.organizationId)).filter((a) =>
+      this.mayUseQr(actor, a),
+    );
+    return [
+      ...rows.map((r) => ({ ...r, link: 'meta' as const })),
+      ...qr.map((r) => ({
+        id: r.id,
+        name: r.name,
+        displayPhone: r.displayPhone,
+        link: 'qr' as const,
+      })),
+    ];
+  }
+
+  /**
+   * A QR number (ADR 0073) can be used by its owner, and by people who may reply in every chat
+   * the owner has, such as a manager or an app working as one. The chat stays the owner's.
+   */
+  private mayUseQr(
+    actor: StaffActor,
+    a: { ownerUserId: string | null; departmentId: string | null; branchId: string },
+  ): boolean {
+    return (
+      a.ownerUserId !== null &&
+      this.allowed(actor, 'conversation.reply', {
+        assigneeId: a.ownerUserId,
+        departmentId: a.departmentId,
+        branchId: a.branchId,
+      })
+    );
+  }
+
+  /**
+   * The number a connected app writes from when it names none: the main one, else its own QR
+   * number, else the only QR number it may use.
+   */
+  async defaultChannel(actor: StaffActor): Promise<string | null> {
+    const main = await this.mainChannel({
+      organizationId: actor.organizationId,
+      departmentId: null,
+    });
+    if (main) return main.id;
+    const usable = (await this.qr.liveNumbers(actor.organizationId)).filter((a) =>
+      this.mayUseQr(actor, a),
+    );
+    const own = usable.filter((a) => a.ownerUserId === actor.userId);
+    if (own.length) return own.length === 1 ? (own[0]?.id ?? null) : null;
+    return usable.length === 1 ? (usable[0]?.id ?? null) : null;
   }
 
   /**
@@ -1224,14 +1319,24 @@ export class InboxService {
     const account = await this.prisma.db.channelAccount.findFirst({
       where: { id: input.channelAccountId, organizationId: actor.organizationId },
     });
-    if (!account?.enabled || !account.accessTokenEnc || !account.phoneNumberId)
+    const qr = account?.linkMethod === 'qr';
+    if (
+      !account?.enabled ||
+      (qr ? !(await this.qr.isLive(account)) : !account.accessTokenEnc || !account.phoneNumberId)
+    )
       throw Problem.conflict('This WhatsApp number is paused or not connected.');
-    if (account.onBusinessApp && account.ownerUserId !== actor.userId)
+    if (
+      qr
+        ? !this.mayUseQr(actor, account)
+        : account.onBusinessApp && account.ownerUserId !== actor.userId
+    )
       throw Problem.conflict('Only the consultant who owns this number can start chats on it.');
-    const phoneNumberId = account.phoneNumberId;
+    const lockKey = account.phoneNumberId ?? account.id;
+    // Every chat on a QR number is its owner's, whoever starts it.
+    const holder = (qr ? account.ownerUserId : null) ?? actor.userId;
     const result = await this.prisma.db.$transaction(async (tx) => {
       // The same lock the webhook filing takes, so a reply arriving now never makes a second contact.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${phoneNumberId}))::text AS locked`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text AS locked`;
       const before = await tx.contactIdentity.findFirst({
         where: { organizationId: actor.organizationId, channel: 'whatsapp', waId },
         select: { id: true },
@@ -1257,15 +1362,23 @@ export class InboxService {
             channelAccountId: account.id,
             contactId,
             departmentId: account.departmentId,
-            assigneeId: actor.userId,
+            assigneeId: holder,
           },
         }));
+      if (qr)
+        await linkLeads(
+          tx,
+          account.organizationId,
+          contactId,
+          conversation.id,
+          account.ownerUserId,
+        );
       if (!existing)
         await recordAssignment(tx, {
           organizationId: account.organizationId,
           conversationId: conversation.id,
           from: null,
-          to: actor.userId,
+          to: holder,
           by: actor.userId,
           method: 'new_chat',
         });
@@ -1434,7 +1547,8 @@ export class InboxService {
   async autoAssign(actor: StaffActor): Promise<AutoAssignView[]> {
     if (!scopeFilter(actor, 'conversation.assign')) throw Problem.forbidden();
     const accounts = await this.prisma.db.channelAccount.findMany({
-      where: { organizationId: actor.organizationId, kind: 'wa_number' },
+      // Chats on a QR number are always its owner's (ADR 0073).
+      where: { organizationId: actor.organizationId, kind: 'wa_number', linkMethod: 'meta' },
       orderBy: { createdAt: 'asc' },
     });
     const views: AutoAssignView[] = [];
@@ -1455,7 +1569,12 @@ export class InboxService {
     input: AutoAssignInput,
   ): Promise<AutoAssignView> {
     const account = await this.prisma.db.channelAccount.findFirst({
-      where: { id: channelAccountId, organizationId: actor.organizationId, kind: 'wa_number' },
+      where: {
+        id: channelAccountId,
+        organizationId: actor.organizationId,
+        kind: 'wa_number',
+        linkMethod: 'meta',
+      },
     });
     if (!account) throw Problem.notFound();
     if (!this.canEditAutoAssign(actor, account.departmentId)) throw Problem.forbidden();

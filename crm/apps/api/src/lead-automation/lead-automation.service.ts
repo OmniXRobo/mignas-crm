@@ -898,11 +898,15 @@ export class LeadAutomationService {
     }
     const now = new Date();
     await this.prisma.db.$transaction(async (tx) => {
-      if (lead.conversationId) {
-        const conv = await tx.conversation.findUnique({
-          where: { id: lead.conversationId },
-          select: { assigneeId: true },
-        });
+      const conv = lead.conversationId
+        ? await tx.conversation.findUnique({
+            where: { id: lead.conversationId },
+            select: { assigneeId: true, channelAccount: { select: { onBusinessApp: true } } },
+          })
+        : null;
+      // A chat on a consultant's own number stays with them (ADR 0034, 0073): only the lead moves.
+      const stays = Boolean(conv?.channelAccount.onBusinessApp);
+      if (lead.conversationId && !stays) {
         await tx.conversation.update({
           where: { id: lead.conversationId },
           data: { assigneeId: body.userId, version: { increment: 1 } },
@@ -928,6 +932,7 @@ export class LeadAutomationService {
           stage: 'manual',
           reason: body.reason,
           firstResponseAt: null,
+          ...(stays && conv?.assigneeId !== body.userId ? { conversationId: null } : {}),
           pastAssigneeIds: body.userId
             ? [...new Set([...lead.pastAssigneeIds, body.userId])]
             : lead.pastAssigneeIds,

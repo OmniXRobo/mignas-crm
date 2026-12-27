@@ -128,12 +128,17 @@ export async function sweepEscalations(
           }
           const reason = `No reply within ${String(rule.responseMinutes)} minutes (${rule.name}).`;
           const supervisors = notify ? rule.supervisorIds : [];
+          let stays = false;
           if (to) {
-            if (fresh.conversationId) {
-              const conv = await tx.conversation.findUnique({
-                where: { id: fresh.conversationId },
-                select: { assigneeId: true },
-              });
+            const conv = fresh.conversationId
+              ? await tx.conversation.findUnique({
+                  where: { id: fresh.conversationId },
+                  select: { assigneeId: true, channelAccount: { select: { onBusinessApp: true } } },
+                })
+              : null;
+            // A chat on a consultant's own number stays with them; only the lead moves (ADR 0073).
+            stays = Boolean(conv?.channelAccount.onBusinessApp);
+            if (fresh.conversationId && !stays) {
               await tx.conversation.update({
                 where: { id: fresh.conversationId },
                 data: { assigneeId: to, version: { increment: 1 } },
@@ -159,6 +164,7 @@ export async function sweepEscalations(
                 ? {
                     assigneeId: to,
                     assignedAt: now,
+                    ...(stays ? { conversationId: null } : {}),
                     pastAssigneeIds: [...new Set([...fresh.pastAssigneeIds, to])],
                   }
                 : {}),

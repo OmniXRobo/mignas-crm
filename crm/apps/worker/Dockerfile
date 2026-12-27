@@ -3,7 +3,8 @@
 #   docker build -f apps/worker/Dockerfile -t flydesk-worker .
 # Same pipeline as apps/api/Dockerfile: turbo prune → pnpm fetch → offline install → build →
 # pnpm deploy --prod. No HTTP port except the health endpoint on WORKER_HEALTH_PORT (GET /health).
-# Run with an init process (`init: true` in compose).
+# Run with an init process (`init: true` in compose). The same image runs the QR WhatsApp gateway
+# with `node dist/qr-main.js` (ADR 0073).
 
 ARG NODE_IMAGE=node:22-alpine
 ARG TURBO_VERSION=2.11.4

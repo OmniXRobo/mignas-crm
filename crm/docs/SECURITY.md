@@ -59,6 +59,15 @@ Internet → Caddy → (web | api) → Postgres/Redis/MinIO (private network) ·
 | Flood / DoS      | Enqueue-only handler (< 200 ms), body size limit, rate limit per source, queue backpressure     |
 | Silent failure   | Scheduled `subscribed_apps` health check; alert on zero inbound for N minutes in business hours |
 
+### 3.4a WhatsApp by QR code (ADR 0073)
+
+| Threat                                    | Controls                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Stolen session reads and sends as someone | Keys encrypted per number (AES-256-GCM), never in a response or log; unlinking logs out and deletes them |
+| QR code seen by someone else              | Owner and Founder only, encrypted at rest, expires in seconds, `no-store`                                |
+| Spam or a ban                             | Daily limit, random gaps, same-message limit and STOP enforced on the server                             |
+| Library compromised                       | Exact versions, install scripts blocked, own container with no published port                            |
+
 ### 3.5 Client portal
 
 | Threat                          | Controls                                                                                               |

@@ -103,6 +103,9 @@ export function NewChatDialog({
               )}
             </Field>
           ) : null}
+          {channels.data.find((c) => c.id === channelId)?.link === 'qr' ? (
+            <p className="text-sm text-muted">{t('newChatQrNote')}</p>
+          ) : null}
           <Field label={t('newChatPhone')} error={errors.phone} hint={t('newChatPhoneHint')}>
             {(p) => (
               <Input

@@ -57,6 +57,8 @@ model Organization {
   leadImports         LeadImport[]
   attendanceSettings  AttendanceSettings?
   shifts              AttendanceShift[]
+  qrSessions          WhatsAppQrSession[]
+  waOptOuts           WhatsAppOptOut[]
 
   @@map("organizations")
 }
@@ -579,6 +581,7 @@ model Contact {
   identities    ContactIdentity[]
   conversations Conversation[]
   statusChanges ClientStatusChange[]
+  waOptOuts     WhatsAppOptOut[]
 
   @@index([organizationId, displayName])
   @@index([statusId])
@@ -636,6 +639,9 @@ model ChannelAccount {
   /// A consultant's number that stays in the WhatsApp Business phone app and is mirrored here
   /// (Meta "coexistence", ADR 0034). Its chats are read-only in the CRM: replies happen on the phone.
   onBusinessApp      Boolean            @default(false) @map("on_business_app")
+  /// `meta` (Cloud API) or `qr` (linked device, ADR 0073). QR numbers also have onBusinessApp set:
+  /// every chat on them is the owner's.
+  linkMethod         String             @default("meta") @map("link_method")
   /// The Commerce Manager catalogue linked to this number, for sending products (ADR 0042).
   catalogId          String?            @map("catalog_id")
   /// The consultant whose phone this number is on. Every chat on it is theirs.
@@ -661,13 +667,108 @@ model ChannelAccount {
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   createdBy          String?            @map("created_by") @db.Uuid
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
-  branch        Branch         @relation(fields: [branchId], references: [id])
+  organization  Organization       @relation(fields: [organizationId], references: [id])
+  branch        Branch             @relation(fields: [branchId], references: [id])
   conversations Conversation[]
   calls         Call[]
   adSources     AdSource[]
+  qrSession     WhatsAppQrSession?
 
   @@map("channel_accounts")
+}
+
+/// A consultant's WhatsApp number linked by QR code (ADR 0073): what staff want and what the
+/// gateway reports. The keys here can read the phone's chats, so they are encrypted.
+model WhatsAppQrSession {
+  channelAccountId String    @id @map("channel_account_id") @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  /// off, link, on, unlink.
+  wanted           String    @default("off")
+  /// Raised by staff actions; the gateway restarts the connection when it changes.
+  revision         Int       @default(0)
+  /// See QrStatus in packages/shared/src/contracts/whatsapp-qr.ts.
+  status           String    @default("connecting")
+  statusAt         DateTime  @default(now()) @map("status_at") @db.Timestamptz(3)
+  problem          String?
+  /// AES-256-GCM (context `whatsapp_qr.code:<account>`).
+  qrEnc            Bytes?    @map("qr_enc")
+  qrExpiresAt      DateTime? @map("qr_expires_at") @db.Timestamptz(3)
+  /// AES-256-GCM (context `whatsapp_qr.creds:<account>`).
+  credsEnc         Bytes?    @map("creds_enc")
+  /// The phone's number, digits only; kept after unlinking.
+  waId             String?   @map("wa_id")
+  /// Messages a day; null uses the business's default.
+  dailyCap         Int?      @map("daily_cap")
+  lastConnectedAt  DateTime? @map("last_connected_at") @db.Timestamptz(3)
+  nextPacedAt      DateTime? @map("next_paced_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  channelAccount ChannelAccount   @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  keys           WhatsAppQrKey[]
+  sends          WhatsAppQrSend[]
+
+  // Also a partial unique index: one live session per phone and business (migration 0050).
+  @@index([organizationId])
+  @@index([wanted])
+  @@map("whatsapp_qr_sessions")
+}
+
+/// The Signal keys of a linked device, each AES-256-GCM (context `whatsapp_qr.key:…`).
+model WhatsAppQrKey {
+  channelAccountId String   @map("channel_account_id") @db.Uuid
+  type             String
+  keyId            String   @map("key_id")
+  valueEnc         Bytes    @map("value_enc")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session WhatsAppQrSession @relation(fields: [channelAccountId], references: [channelAccountId], onDelete: Cascade)
+
+  @@id([channelAccountId, type, keyId])
+  @@map("whatsapp_qr_keys")
+}
+
+/// Every message sent from the CRM on a QR number: the queue, the daily count and the log.
+model WhatsAppQrSend {
+  /// The message's own id.
+  id               String    @id @db.Uuid
+  messageCreatedAt DateTime  @map("message_created_at") @db.Timestamptz(3)
+  organizationId   String    @map("organization_id") @db.Uuid
+  channelAccountId String    @map("channel_account_id") @db.Uuid
+  conversationId   String    @map("conversation_id") @db.Uuid
+  contactId        String    @map("contact_id") @db.Uuid
+  sentByUserId     String?   @map("sent_by_user_id") @db.Uuid
+  apiKeyId         String?   @map("api_key_id") @db.Uuid
+  /// Cold or bulk: waits the random gap and must not repeat the same text to many people.
+  paced            Boolean
+  fingerprint      String
+  /// queued, sending, sent, failed.
+  status           String    @default("queued")
+  error            String?
+  attemptedAt      DateTime? @map("attempted_at") @db.Timestamptz(3)
+  sentAt           DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session WhatsAppQrSession @relation(fields: [channelAccountId], references: [channelAccountId], onDelete: Cascade)
+
+  // Also a partial index on waiting rows (migration 0050).
+  @@index([channelAccountId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("whatsapp_qr_sends")
+}
+
+/// Customers who wrote STOP on a QR number (ADR 0073); removed when they write START.
+model WhatsAppOptOut {
+  organizationId String   @map("organization_id") @db.Uuid
+  contactId      String   @map("contact_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, contactId])
+  @@map("whatsapp_opt_outs")
 }
 
 /// One thread per contact per channel account, like a WhatsApp chat.

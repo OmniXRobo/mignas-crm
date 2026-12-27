@@ -15,6 +15,7 @@ import { api } from '@/lib/api';
 import { runEmbeddedSignup, SignupError } from '@/lib/embedded-signup';
 import { useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
+import { MyQrSection } from '../whatsapp-qr/my-section';
 import { Page } from '../staff-shell';
 import { useToast } from '../toast';
 import { Badge } from '../ui/badge';
@@ -92,6 +93,7 @@ export function MyWhatsAppPage() {
         </Link>
       }
     >
+      <MyQrSection />
       <QueryState query={q}>
         {view ? (
           <>

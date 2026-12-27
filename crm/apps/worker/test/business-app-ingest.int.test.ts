@@ -130,7 +130,7 @@ describe('live messages on the phone app', () => {
     expect(handed).toMatchObject({ toUserId: saraId, method: 'business_app' });
   });
 
-  it('files the customer’s replies on that number without unread counts or notifications', async () => {
+  it('files the customer’s replies on that number as unread, without notifications', async () => {
     await deliver(
       webhook('messages', {
         contacts: [{ profile: { name: 'Nadia' }, wa_id: '971501230001', user_id: 'AE.P1' }],
@@ -147,7 +147,8 @@ describe('live messages on the phone app', () => {
       }),
     );
     const chat = await chatFor('AE.P1');
-    expect(chat).toMatchObject({ assigneeId: saraId, unreadCount: 0, lastMessageDir: 'inbound' });
+    // Unread since consultants work these chats in the CRM (ADR 0062).
+    expect(chat).toMatchObject({ assigneeId: saraId, unreadCount: 1, lastMessageDir: 'inbound' });
     const m = await prisma.message.findFirstOrThrow({ where: { externalId: 'wamid.in1' } });
     // origin keeps it out of the push sweep (apps/worker/src/jobs/push.ts).
     expect(m).toMatchObject({ direction: 'inbound', origin: 'business_app' });

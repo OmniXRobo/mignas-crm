@@ -443,6 +443,8 @@ erDiagram
 
 **Company email (ADR 0065, migration 0044):** `MAIL_SERVER (organization_id PK, imap_host, imap_port, smtp_host, smtp_port, smtp_security tls|starttls, domains text[])`; `MAIL_ACCOUNT (user_id UK, address, display_name, password_enc (FieldCrypto), signature, status connected|error, last_error, last_checked_at, version)`. Mail itself stays on the mail server and is read live over IMAP.
 
+**WhatsApp by QR code (ADR 0073, migration 0050):** `CHANNEL_ACCOUNT` gains `link_method (meta|qr)`; `WHATSAPP_QR_SESSION (channel_account_id PK, organization_id, wanted off|link|on|unlink, revision, status, problem, qr_enc, qr_expires_at, creds_enc, wa_id UK per org while on, daily_cap, next_paced_at)`; `WHATSAPP_QR_KEY (channel_account_id + kind + key PK, value_enc)`; `WHATSAPP_QR_SEND (id = message id, conversation_id, contact_id, sent_by_user_id, api_key_id, kind, paced, fingerprint, status queued|sending|sent|failed, error)`; `WHATSAPP_OPT_OUT (organization_id + contact_id PK)`.
+
 ## 7. Platform
 
 `AUTOMATION` → `AUTOMATION_VERSION` → `AUTOMATION_RUN`; `BOT_FLOW`; `TASK`; `CALENDAR_EVENT`; `NOTIFICATION`; `KNOWLEDGE_ARTICLE`; `OUTBOX`; `IMPORT_JOB`; `MIGRATION_RECORD_MAP (source, source_type, source_id → entity_type, entity_id)`; `DATA_SUBJECT_REQUEST`; `API_KEY`; `OUTGOING_WEBHOOK`.

@@ -23,7 +23,13 @@ blockExoticSubdeps: true
 # cross-spawn 7.1.0 fixes CVE-2026-137199 and CVE-2026-137198 (Prisma's dev tooling pulls it in).
 # vite 8.3.8 fixes CVE-2026-140097 (critical) and CVE-2026-112942 (Vitest pulls it in, and the
 # migrate image carries the db package's dev dependencies). Pinned exactly: a caret range kept 8.3.1.
+# protococktail is Baileys' message format (ADR 0073). Baileys 7.2.4 was built and released with this
+# version; a caret range would take each new WhatsApp format unreviewed.
+# Baileys asks for pino 9, whose newest release was published without provenance, so trustPolicy
+# refuses it. It gets the pino 10 the API already uses; 10 only dropped Node 18.
 overrides:
+  protococktail: '3.1058448691.0'
+  baileys>pino: '^10.3.1'
   body-parser: '^2.4.0'
   multer: '^2.5.0'
   qs: '^6.16.1'

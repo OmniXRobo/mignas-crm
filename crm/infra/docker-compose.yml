@@ -7,7 +7,8 @@
 # Normally infra/scripts/deploy.sh drives all of this.
 #
 # Profiles
-#   (none)          caddy, web, api, worker, postgres, pgbouncer, redis, minio, minio-init, clamav
+#   (none)          caddy, web, api, worker, whatsapp-qr, postgres, pgbouncer, redis, minio,
+#                   minio-init, clamav
 #   migrate         one-shot jobs: migrate (prisma migrate deploy) and seed
 #   observability   prometheus, grafana, loki, alloy (log shipper), node-exporter, uptime-kuma,
 #                   glitchtip (+ its own postgres and valkey), docker-socket-proxy
@@ -200,6 +201,41 @@ services:
     deploy:
       resources:
         limits: { cpus: '2.0', memory: 2g }
+
+  # Consultants' WhatsApp linked by QR code (ADR 0073). Holds the open connections to WhatsApp, so
+  # it is one process apart from the worker; a second copy waits for the first to let go. It does
+  # nothing until an administrator switches QR numbers on in Settings → WhatsApp.
+  whatsapp-qr:
+    <<: *app
+    image: ghcr.io/${GHCR_OWNER}/flydesk-worker:${IMAGE_TAG}
+    command: ['node', 'dist/qr-main.js']
+    # Time to finish the message being sent and to store the connection keys.
+    stop_grace_period: 30s
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      DATABASE_POOL_MAX: ${WHATSAPP_QR_DATABASE_POOL_MAX:-5}
+      REDIS_URL: *redis-url
+      WORKER_HEALTH_PORT: '4100'
+      LOG_LEVEL: ${WORKER_LOG_LEVEL:-info}
+      # The linked-device keys are encrypted with these; so are the codes shown to scan.
+      FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:?set FIELD_ENCRYPTION_KEYS}
+      FIELD_ENCRYPTION_ACTIVE_KEY: ${FIELD_ENCRYPTION_ACTIVE_KEY:?set FIELD_ENCRYPTION_ACTIVE_KEY}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${MINIO_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?set MINIO_APP_ACCESS_KEY}
+      S3_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?set MINIO_APP_SECRET_KEY}
+      S3_MEDIA_BUCKET: flydesk-media
+      CLAMAV_HOST: clamav
+    networks: [backend, egress]
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 1g }
 
   # One-shot: apply Prisma migrations directly against Postgres (not through PgBouncer).
   migrate:
@@ -672,7 +708,7 @@ networks:
   # Databases and internal services. No route to the internet.
   backend:
     internal: true
-  # Outbound-only for the worker and freshclam.
+  # Outbound-only for the worker, the QR WhatsApp gateway and freshclam.
   egress:
   # Observability stack (Uptime Kuma and GlitchTip need outbound for checks and e-mail).
   obs:
