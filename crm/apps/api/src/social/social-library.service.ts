@@ -139,6 +139,16 @@ function nextPosition(media: { position: number }[]): number {
   return media.reduce((max, m) => Math.max(max, m.position + 1), 0);
 }
 
+/** JPEG, PNG or WebP by the first bytes: the browser's type and the name can be missing or wrong. */
+function isPhoto(bytes: Uint8Array): boolean {
+  const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+  return (
+    head.startsWith('\xff\xd8\xff') ||
+    head.startsWith('\x89PNG') ||
+    (head.startsWith('RIFF') && head.endsWith('WEBP'))
+  );
+}
+
 /** MP4 files start with a box whose type is `ftyp` (ISO/IEC 14496-12). */
 function isMp4(bytes: Uint8Array): boolean {
   return (
@@ -884,10 +894,12 @@ export class SocialLibraryService {
       file.buffer.byteLength,
     );
     // MP4 and iPhone MOV files start with an `ftyp` box; other videos (WebM…) are told by type.
-    const heic = /^(heic|heix|mif1|msf1)$/.test(
-      Buffer.from(bytes.subarray(8, 12)).toString('latin1'),
-    );
-    const video = (isMp4(bytes) && !heic) || file.mimetype.startsWith('video/');
+    // HEIC and AVIF photos use the same box, with their own brands.
+    const brand = isMp4(bytes) ? Buffer.from(bytes.subarray(8, 12)).toString('latin1') : '';
+    const avif = /^(avif|avis)$/.test(brand);
+    const heic = /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand);
+    const photoBytes = isPhoto(bytes) || heic || avif;
+    const video = !photoBytes && (isMp4(bytes) || file.mimetype.startsWith('video/'));
     if (video && bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
       throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
     if (!video && bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)

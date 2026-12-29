@@ -26,6 +26,7 @@ import {
   sweepProfiles,
   sweepPublish,
   recoverStuckPublishing,
+  sweepMetrics,
   sweepProtection,
   sweepSchedules,
   pruneBufferRequests,
@@ -191,7 +192,8 @@ const health = createServer((req, res) => {
             leadsWorker.isRunning() &&
             pushWorker.isRunning() &&
             storeWorker.isRunning() &&
-            socialWorker.isRunning(),
+            socialWorker.isRunning() &&
+            metricsWorker.isRunning(),
         }),
       );
     })
@@ -354,6 +356,17 @@ await socialQueue.upsertJobScheduler(
   'social-protection',
   { every: 60_000 },
   { name: 'social.protection' },
+);
+// The report's figures (ADR 0074): each account once an hour. Its own queue, so a slow platform
+// never delays a post.
+const metricsQueue = new Queue('social-metrics', {
+  connection: redis,
+  defaultJobOptions: JOB_RETENTION,
+});
+await metricsQueue.upsertJobScheduler(
+  'social-metrics',
+  { every: 300_000 },
+  { name: 'social.metrics' },
 );
 
 const worker = new Worker(
@@ -541,7 +554,8 @@ const socialWorker = new Worker(
         const r = await sweepSocialApprovals(prisma, push);
         if (r.posts) log.info('social approval alerts', r);
         const p = await sweepPublishingAlerts(prisma, push);
-        if (p.failures || p.reminders || p.holds) log.info('social publishing alerts', p);
+        if (p.failures || p.reminders || p.holds || p.expiring)
+          log.info('social publishing alerts', p);
         return { ...r, ...p };
       }
       case 'social.schedules': {
@@ -561,6 +575,10 @@ const socialWorker = new Worker(
         const r = await sweepProtection(social);
         if (r.opened) {
           log.warn('social publishing paused on accounts', r);
+          live(['social']);
+        }
+        if (r.lifted) {
+          log.info('social publishing resumed on accounts', r);
           live(['social']);
         }
         return r;
@@ -583,6 +601,19 @@ const socialWorker = new Worker(
   },
   { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
 );
+const metricsWorker = new Worker(
+  'social-metrics',
+  async () => {
+    if (!social) return { off: true };
+    const r = await sweepMetrics(social);
+    if (r.accounts) log.info('social figures read', r);
+    return r;
+  },
+  { connection: redis.duplicate({ maxRetriesPerRequest: null }), concurrency: 1 },
+);
+metricsWorker.on('failed', (job, err) => {
+  log.error('social figures failed', { id: job?.id, error: err.message });
+});
 socialWorker.on('failed', (job, err) => {
   log.error('social job failed', { job: job?.name, id: job?.id, error: err.message });
 });
@@ -645,6 +676,7 @@ async function shutdown(signal: string): Promise<void> {
     pushWorker.close(),
     storeWorker.close(),
     socialWorker.close(),
+    metricsWorker.close(),
   ]);
   await Promise.all([
     maintenance.close(),
@@ -654,6 +686,7 @@ async function shutdown(signal: string): Promise<void> {
     pushQueue.close(),
     storeQueue.close(),
     socialQueue.close(),
+    metricsQueue.close(),
   ]);
   redis.disconnect();
   await prisma.$disconnect();

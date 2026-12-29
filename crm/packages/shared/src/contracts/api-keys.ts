@@ -6,7 +6,13 @@ import { sendTemplateSchema } from './templates.js';
  * Connected apps (ADR 0072): an outside program, such as an AI assistant, works in the CRM with
  * an API key. A key acts as one member of staff and can never do more than that person may.
  */
-export const API_ACCESS = ['leads:read', 'leads:write', 'chats:read', 'messages:send'] as const;
+export const API_ACCESS = [
+  'leads:read',
+  'leads:write',
+  'chats:read',
+  'messages:send',
+  'social:read',
+] as const;
 export type ApiAccess = (typeof API_ACCESS)[number];
 
 /**
@@ -19,6 +25,8 @@ export const API_ACCESS_PERMISSIONS: Record<ApiAccess, readonly PermissionKey[]>
   'leads:write': ['lead.read', 'lead.update', 'lead.import', 'conversation.read'],
   'chats:read': ['conversation.read'],
   'messages:send': ['conversation.read', 'conversation.reply'],
+  // The social media report only (ADR 0074): nothing under it can post, change or connect.
+  'social:read': ['social_report.read'],
 };
 
 export function apiAccessPermissions(access: readonly string[]): Set<PermissionKey> {

@@ -146,6 +146,7 @@ const ADMIN_GRANTS: Grant[] = [
   g('social_account.manage', 'all'),
   g('social_post.create', 'all'),
   g('social_post.approve', 'all'),
+  g('social_report.read', 'all'),
   // Everyone's attendance (read comes from the team leader grants at `all`); attendance settings
   // and closing a shift someone forgot to sign out of (ADR 0048).
   g('attendance.manage', 'all'),
@@ -167,6 +168,7 @@ const SOCIAL_MANAGER_GRANTS: Grant[] = [
   g('social_account.manage', 'all'),
   g('social_post.create', 'all'),
   g('social_post.approve', 'all'),
+  g('social_report.read', 'all'),
 ];
 
 /**

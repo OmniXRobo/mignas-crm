@@ -375,18 +375,28 @@ export interface SocialBufferJobsView {
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,!?;:'"]/gi;
 
+const EMOJI_RE =
+  /\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)[\uFE0F\p{EMod}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{EMod}]*)*/gu;
+
 /**
  * X's weighted length (docs.x.com "Counting characters", twitter-text v3): every link counts as
  * 23 characters; characters up to U+10FF (Latin, Arabic and the like) and some punctuation count
- * once, everything else (CJK, emoji) twice.
+ * once, everything else (CJK) twice. An emoji counts 2 however many code points make it up (skin
+ * tones, flags, families).
  */
 export function xWeightedLength(text: string): number {
   let n = 0;
-  const withoutUrls = text.replace(URL_RE, () => {
-    n += 23;
-    return '';
-  });
-  for (const ch of withoutUrls) {
+  const plain = text
+    .normalize('NFC')
+    .replace(URL_RE, () => {
+      n += 23;
+      return '';
+    })
+    .replace(EMOJI_RE, () => {
+      n += 2;
+      return '';
+    });
+  for (const ch of plain) {
     const cp = ch.codePointAt(0) ?? 0;
     const light =
       (cp >= 0 && cp <= 4351) ||

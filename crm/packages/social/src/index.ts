@@ -11,6 +11,7 @@ export * from './sign-in.js';
 export * from './pauses.js';
 export * from './posts.js';
 export * from './poll.js';
+export * from './metrics.js';
 export * from './replies.js';
 export * from './discover.js';
 export * from './meta-check.js';

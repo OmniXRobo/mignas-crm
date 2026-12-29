@@ -77,3 +77,16 @@ CREATE TABLE social_account_metrics_daily (
 );
 CREATE INDEX social_account_metrics_daily_organization_id_day_idx
   ON social_account_metrics_daily (organization_id, day);
+
+-- The report's own permission: everyone who works on social posts or accounts can already see
+-- the results it sums up, so they get it, in seeded and custom roles alike.
+INSERT INTO role_permissions (role_id, permission_key, scope, approval)
+SELECT DISTINCT p.role_id, 'social_report.read', 'all'::"Scope", false
+FROM role_permissions p
+WHERE p.permission_key IN ('social_post.create', 'social_post.approve', 'social_account.manage')
+ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id, permission_key, scope, approval)
+SELECT r.id, 'social_report.read', 'all'::"Scope", false
+FROM roles r
+WHERE r.system AND r.key IN ('founder', 'owner')
+ON CONFLICT DO NOTHING;

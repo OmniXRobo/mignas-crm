@@ -6,7 +6,6 @@ import {
   type SocialLibraryOptions,
   X_MAX_WEIGHT,
   X_THREAD_MAX,
-  xThread,
   xWeightedLength,
 } from '@flydesk/shared';
 import { Plus, Trash2 } from 'lucide-react';
@@ -35,7 +34,6 @@ function Count({ text }: { text: string }) {
  * the board.
  */
 export function BufferOptions({
-  caption,
   accounts,
   boardId,
   onBoard,
@@ -44,7 +42,6 @@ export function BufferOptions({
   thread,
   onThread,
 }: {
-  caption: string;
   /** The chosen accounts that publish through Buffer. */
   accounts: SocialLibraryOptions['accounts'];
   boardId: string;
@@ -112,15 +109,6 @@ export function BufferOptions({
       {short ? <p className="text-xs text-muted">{t('shortened')}</p> : null}
       {toX ? (
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="font-medium">{t('first')}</span>
-            <Count text={caption} />
-          </div>
-          {thread.length === 0 && xWeightedLength(caption) > X_MAX_WEIGHT ? (
-            <p className="text-xs text-muted" role="status">
-              {t('autoThread', { n: xThread(caption).length })}
-            </p>
-          ) : null}
           {thread.map((x, i) => (
             <div key={i} className="flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2">

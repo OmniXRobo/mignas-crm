@@ -250,6 +250,23 @@ function postsByIdQuery(n: number): string {
   return `query CrmPostStatus(${vars}) {\n  ${fields}\n}`;
 }
 
+/** What the network reported for a sent post, as Buffer passes it on (needs an insights key). */
+export interface BufferPostMetrics {
+  id: string;
+  metrics: { type: string; value: number | null }[];
+  updatedAt: string | null;
+}
+
+function metricsQuery(n: number): string {
+  const vars = Array.from({ length: n }, (_, i) => `$id${String(i)}: PostId!`).join(', ');
+  const fields = Array.from(
+    { length: n },
+    (_, i) =>
+      `p${String(i)}: post(input: { id: $id${String(i)} }) { id metrics { type value } metricsUpdatedAt }`,
+  ).join('\n  ');
+  return `query CrmPostMetrics(${vars}) {\n  ${fields}\n}`;
+}
+
 type RawPost = Omit<BufferPost, 'error'> & { error?: { message?: string } | null };
 const toPost = (p: RawPost): BufferPost => ({
   id: p.id,
@@ -581,6 +598,40 @@ export class BufferClient {
       }
       throw e;
     }
+    return out;
+  }
+
+  /** The figures of up to 25 sent posts, in one request that never uses the reserve. */
+  async metrics(ids: string[]): Promise<Map<string, BufferPostMetrics>> {
+    const batch = ids.slice(0, MAX_POSTS_PER_CHECK);
+    if (!batch.length) return new Map();
+    const d = await this.gql<
+      Record<
+        string,
+        {
+          id: string;
+          metrics?: { type?: string; value?: number | null }[] | null;
+          metricsUpdatedAt?: string | null;
+        } | null
+      >
+    >(
+      'postMetrics',
+      metricsQuery(batch.length),
+      Object.fromEntries(batch.map((id, i) => [`id${String(i)}`, id])),
+      false,
+    );
+    const out = new Map<string, BufferPostMetrics>();
+    batch.forEach((id, i) => {
+      const p = d[`p${String(i)}`];
+      if (p)
+        out.set(id, {
+          id,
+          metrics: (p.metrics ?? []).flatMap((m) =>
+            m.type ? [{ type: m.type, value: m.value ?? null }] : [],
+          ),
+          updatedAt: p.metricsUpdatedAt ?? null,
+        });
+    });
     return out;
   }
 

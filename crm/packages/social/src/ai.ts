@@ -583,6 +583,17 @@ export async function cutImage(
 /** How far a photo's shape may differ from the frame before it is fitted instead of cut (6%). */
 const SAFE_CROP = 0.06;
 
+/**
+ * Decodes a photo as phones, browsers and image tools do (ADR 0074). The image library stops at
+ * every warning by default, which refused valid photos with harmless oddities (Samsung's extra
+ * bytes, unusual colour profiles, metadata a tool wrote badly). A file that is cut off or cannot
+ * be decoded is still refused.
+ */
+const lenient = (src: Uint8Array) => sharp(src, { failOn: 'truncated' });
+
+const DAMAGED_PHOTO =
+  'This photo is damaged or was not completely saved. Open it, save it again and retry.';
+
 /** Picture formats accepted when staff upload their own post photo. */
 const OWN_PHOTO_FORMATS: ReadonlySet<string> = new Set(['jpeg', 'png', 'webp']);
 
@@ -593,13 +604,17 @@ const OWN_PHOTO_FORMATS: ReadonlySet<string> = new Set(['jpeg', 'png', 'webp']);
 export async function readOwnPhoto(src: Uint8Array): Promise<Uint8Array> {
   let format: string | undefined;
   try {
-    format = (await sharp(src).metadata()).format;
+    format = (await lenient(src).metadata()).format;
   } catch {
     throw new SocialApiError('This file is not a picture. Choose a JPEG, PNG or WebP photo.');
   }
   if (!format || !OWN_PHOTO_FORMATS.has(format))
     throw new SocialApiError('Choose a JPEG, PNG or WebP photo.');
-  return new Uint8Array(await sharp(src).rotate().toBuffer());
+  try {
+    return new Uint8Array(await lenient(src).rotate().toBuffer());
+  } catch {
+    throw new SocialApiError(DAMAGED_PHOTO);
+  }
 }
 
 /**
@@ -611,25 +626,28 @@ export async function readOwnPhoto(src: Uint8Array): Promise<Uint8Array> {
 export async function libraryPhoto(
   src: Uint8Array,
 ): Promise<{ bytes: Uint8Array; width: number; height: number }> {
-  let format: string | undefined;
+  let meta: { format?: string; compression?: string };
   try {
-    format = (await sharp(src).metadata()).format;
+    meta = await lenient(src).metadata();
   } catch {
-    throw new SocialApiError('This file is not a picture. Choose a JPEG, PNG or WebP photo.');
+    throw new SocialApiError(
+      'This file is not a picture the CRM can read. Choose a JPEG, PNG or WebP photo.',
+    );
   }
-  if (!format || !OWN_PHOTO_FORMATS.has(format))
-    throw new SocialApiError('Choose a JPEG, PNG or WebP photo.');
+  const avif = meta.format === 'heif' && meta.compression === 'av1';
+  if (!meta.format || !(OWN_PHOTO_FORMATS.has(meta.format) || avif))
+    throw new SocialApiError(
+      `This is a ${(meta.format ?? 'different').toUpperCase()} file. Choose a JPEG, PNG or WebP photo.`,
+    );
   let out;
   try {
-    out = await sharp(src)
+    out = await lenient(src)
       .rotate()
       .flatten({ background: '#ffffff' })
       .jpeg({ quality: 90, mozjpeg: true })
       .toBuffer({ resolveWithObject: true });
   } catch {
-    throw new SocialApiError(
-      'This photo could not be read. It may be damaged: save it again and retry.',
-    );
+    throw new SocialApiError(DAMAGED_PHOTO);
   }
   return { bytes: new Uint8Array(out.data), width: out.info.width, height: out.info.height };
 }

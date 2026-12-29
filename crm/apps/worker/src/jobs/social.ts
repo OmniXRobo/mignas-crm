@@ -1,7 +1,9 @@
 import type { PrismaClient } from '@flydesk/db';
 import { claimLeadNotifications } from '@flydesk/inbox';
+import { REPORT_PLATFORM_LABEL } from '@flydesk/shared';
 import {
   claimApprovalAlerts,
+  claimExpiryAlerts,
   claimFailureAlerts,
   claimHoldAlerts,
   claimManualReminders,
@@ -107,12 +109,13 @@ export async function sweepPublishingAlerts(
   prisma: PrismaClient,
   sender: PushSender | null,
   now = new Date(),
-): Promise<{ failures: number; reminders: number; holds: number; sent: number }> {
-  if (!sender) return { failures: 0, reminders: 0, holds: 0, sent: 0 };
+): Promise<{ failures: number; reminders: number; holds: number; expiring: number; sent: number }> {
+  if (!sender) return { failures: 0, reminders: 0, holds: 0, expiring: 0, sent: 0 };
   const failures = await claimFailureAlerts({ prisma }, now);
   const reminders = await claimManualReminders({ prisma }, now);
   const holds = await claimHoldAlerts({ prisma }, now);
   const buffer = await claimBufferAlerts({ prisma }, now);
+  const expiring = await claimExpiryAlerts({ prisma }, now);
   const r = await pushAll(
     prisma,
     sender,
@@ -139,6 +142,14 @@ export async function sweepPublishingAlerts(
         url: `/social/manage?tab=grouplib`,
         userIds: h.userIds,
       })),
+      // A sign-in about to end (ADR 0074), told before posts start to fail.
+      ...expiring.map((a) => ({
+        id: `social-sign-in-${a.accountId}-${a.end.toISOString().slice(0, 10)}`,
+        title: `${REPORT_PLATFORM_LABEL[a.platform]} sign-in ends soon`,
+        body: `${a.name}: connect it again before ${a.end.toISOString().slice(0, 10)}, or posts there stop.`,
+        url: '/social/manage?tab=accounts',
+        userIds: a.userIds,
+      })),
       // X through Buffer (ADR 0070): key expiry and API usage warnings for administrators.
       ...buffer.map((b) => ({ ...b, url: '/social/buffer' })),
     ],
@@ -148,6 +159,7 @@ export async function sweepPublishingAlerts(
     failures: failures.length,
     reminders: reminders.length,
     holds: holds.length,
+    expiring: expiring.length,
     sent: r.sent,
   };
 }

@@ -4,6 +4,7 @@ import {
   CONTENT_POST_TYPES,
   type ContentPostType,
   formatSpec,
+  composeCaption,
   formatsFor,
   mediaProblem,
   type PostType,
@@ -21,6 +22,7 @@ import {
   type SocialScheduleView,
   isNameOnlyGroupUrl,
   type BufferMode,
+  xCaptionProblem,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -36,7 +38,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { api, upload } from '@/lib/api';
-import { isoToZonedInput, zonedInputToIso } from '@/lib/format';
+import { isoToZonedInput, useDates, zonedInputToIso } from '@/lib/format';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
@@ -47,6 +49,7 @@ import { Check } from '../../ui/tabs';
 import { useToast } from '../../toast';
 import { PLATFORM_LABEL, PlatformIcon } from '../platform';
 import { BufferOptions } from '../buffer-compose';
+import { ScheduleChecks, XCounter, useSchedulePreview } from './checks';
 import { OPTIONS_KEY, fieldError, mediaUrl } from './common';
 import { useAllGroups } from './groups-simple';
 
@@ -54,7 +57,7 @@ const CONTENTS_KEY = ['social', 'library', 'contents'] as const;
 const textarea = 'w-full rounded-lg border border-line bg-surface p-3 text-sm';
 
 /** Photos and videos the library takes; iPhone HEIC photos and MOV videos are converted. */
-const MEDIA_ACCEPT = 'image/*,video/*,.heic,.heif,.mov,.m4v';
+const MEDIA_ACCEPT = 'image/*,video/*,.jpg,.jpeg,.jfif,.png,.webp,.avif,.heic,.heif,.mp4,.mov,.m4v';
 
 /** A phone number typed as the WhatsApp link becomes a wa.me link. */
 export function whatsappLink(v: string): string | null {
@@ -66,7 +69,12 @@ export function whatsappLink(v: string): string | null {
 
 const isVideo = (f: File) =>
   f.type.startsWith('video/') || /\.(mov|m4v|mp4|webm|avi|mkv)$/i.test(f.name);
-const isImage = (f: File) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name);
+/**
+ * By type or by name: Windows gives no type for some JPG and WebP files. The server decides by the
+ * file's content.
+ */
+const isImage = (f: File) =>
+  f.type.startsWith('image/') || /\.(jpe?g|jfif|png|webp|avif|heic|heif)$/i.test(f.name);
 
 /**
  * Create Post (ADR 0061): a post written by hand or by the AI, its photos and videos, and then
@@ -726,6 +734,7 @@ function MediaCard({
   const [perPlatform, setPerPlatform] = useState(content.media.some((m) => m.platforms.length));
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const [preparing, setPreparing] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState<unknown>(null);
   const remove = useMutation({
@@ -758,6 +767,7 @@ function MediaCard({
     for (const file of files) {
       setBusy(file.name);
       setProgress(0);
+      setPreparing(false);
       try {
         const form = new FormData();
         form.set('file', file);
@@ -768,6 +778,10 @@ function MediaCard({
           `/social/library/contents/${content.id}/media${q.size ? `?${q.toString()}` : ''}`,
           form,
           setProgress,
+          'staff',
+          () => {
+            setPreparing(true);
+          },
         );
         onChange(latest);
       } catch (e) {
@@ -872,7 +886,9 @@ function MediaCard({
 
       {busy ? (
         <p role="status" className="text-sm text-muted">
-          {t('media.uploading', { name: busy, pct: Math.round(progress * 100) })}
+          {preparing
+            ? t('media.preparing', { name: busy })
+            : t('media.uploading', { name: busy, pct: Math.round(progress * 100) })}
         </p>
       ) : null}
       {problems.map((p) => (
@@ -1034,6 +1050,7 @@ function PublishCard({
 }) {
   const t = useTranslations('socialSimple');
   const toast = useToast();
+  const dates = useDates();
   const qc = useQueryClient();
   const zone = options.settings.timeZone;
   const groups = useAllGroups();
@@ -1102,65 +1119,84 @@ function PublishCard({
   });
   const reasons = new Map((recommend.data?.groups ?? []).map((g) => [g.destinationId, g] as const));
 
+  const [again, setAgain] = useState(false);
+  const [asThread, setAsThread] = useState(false);
+  const request = (now: boolean) => ({
+    contentId: content.id,
+    name: null,
+    kind: now ? 'now' : daily ? 'recurring' : 'once',
+    accountIds,
+    destinationIds: [...destinationIds, ...groupIds],
+    groupIds: [],
+    timeZone: zone,
+    startAt: !now && !daily && date && time ? zonedInputToIso(`${date}T${time}`, zone) : null,
+    recurrence:
+      !now && daily
+        ? {
+            freq: 'daily',
+            interval: 1,
+            times: [time],
+            weekdays: [],
+            monthDays: [],
+            startDate: date,
+            endDate: toDate || null,
+            maxRuns: null,
+          }
+        : null,
+    providerOptions: viaBuffer
+      ? {
+          bufferMode,
+          thread: bufferAccounts.some((a) => a.platform === 'x')
+            ? thread.map((x) => x.trim()).filter(Boolean)
+            : [],
+          pinterestBoardId: boardId || null,
+          longAsThread: asThread,
+        }
+      : null,
+    groupOptions: groupIds.length
+      ? {
+          mode: groupMode,
+          includeFacebook: true,
+          includeLinkedin: true,
+          minScore: null,
+          maxPerCampaign: null,
+          maxPer24h: null,
+          maxPerBatch: null,
+          excludePublished: false,
+        }
+      : null,
+    allowDuplicate: again,
+  });
+  const nothing = accountIds.length + destinationIds.length + groupIds.length === 0;
+  const endBeforeStart = daily && toDate && toDate < date;
+  const timed = Boolean(date && time && !endBeforeStart);
+  // What the server would refuse or change, shown while the person still edits (ADR 0074).
+  const preview = useSchedulePreview(
+    { ...request(false), destinationIds, groupOptions: null, allowDuplicate: false },
+    accountIds.length > 0 && timed,
+  );
+  const duplicates = accountIds.length > 0 ? (preview.data?.duplicates ?? []) : [];
+  const xAccounts = options.accounts.filter((a) => a.platform === 'x' && accountIds.includes(a.id));
+  const xText = composeCaption(content);
+  const xThreads = xAccounts.length > 0 && xAccounts.every((a) => a.via === 'buffer');
+  const xBlocked =
+    xAccounts.length > 0 && xCaptionProblem(xText, { threads: xThreads && asThread }) !== null;
   const save = useMutation({
     mutationFn: (now: boolean) =>
-      api<SocialScheduleView>('/social/library/schedules', {
-        body: {
-          contentId: content.id,
-          name: null,
-          kind: now ? 'now' : daily ? 'recurring' : 'once',
-          accountIds,
-          destinationIds: [...destinationIds, ...groupIds],
-          groupIds: [],
-          timeZone: zone,
-          startAt: !now && !daily ? zonedInputToIso(`${date}T${time}`, zone) : null,
-          recurrence:
-            !now && daily
-              ? {
-                  freq: 'daily',
-                  interval: 1,
-                  times: [time],
-                  weekdays: [],
-                  monthDays: [],
-                  startDate: date,
-                  endDate: toDate || null,
-                  maxRuns: null,
-                }
-              : null,
-          providerOptions: viaBuffer
-            ? {
-                bufferMode,
-                thread: bufferAccounts.some((a) => a.platform === 'x')
-                  ? thread.map((x) => x.trim()).filter(Boolean)
-                  : [],
-                pinterestBoardId: boardId || null,
-              }
-            : null,
-          groupOptions: groupIds.length
-            ? {
-                mode: groupMode,
-                includeFacebook: true,
-                includeLinkedin: true,
-                minScore: null,
-                maxPerCampaign: null,
-                maxPer24h: null,
-                maxPerBatch: null,
-                excludePublished: false,
-              }
-            : null,
-        },
-      }),
+      api<SocialScheduleView>('/social/library/schedules', { body: request(now) }),
     onSuccess: (s) => {
       void qc.invalidateQueries({ queryKey: ['social'] });
       toast(
-        s.status === 'awaiting_approval' ? t('publish.savedForApproval') : t('publish.saved'),
+        s.shiftedFrom && s.startAt
+          ? t('checks.shifted', { to: dates.dateTime(s.startAt) })
+          : s.status === 'awaiting_approval'
+            ? t('publish.savedForApproval')
+            : t('publish.saved'),
         'success',
       );
       onDone();
     },
   });
-  const nothing = accountIds.length + destinationIds.length + groupIds.length === 0;
-  const endBeforeStart = daily && toDate && toDate < date;
 
   return (
     <Card className="flex flex-col gap-4">
@@ -1224,9 +1260,12 @@ function PublishCard({
         ) : null}
       </section>
 
+      {xAccounts.length ? (
+        <XCounter text={xText} canThread={xThreads} asThread={asThread} onThread={setAsThread} />
+      ) : null}
+
       {viaBuffer ? (
         <BufferOptions
-          caption={content.caption}
           accounts={bufferAccounts}
           boardId={boardId}
           onBoard={setBoardId}
@@ -1429,6 +1468,12 @@ function PublishCard({
         </p>
       </section>
 
+      {accountIds.length ? (
+        <ScheduleChecks preview={preview.data} again={again} onAgain={setAgain} />
+      ) : null}
+      {fieldError(save.error, 'captions') ? (
+        <p className="text-sm text-danger">{fieldError(save.error, 'captions')}</p>
+      ) : null}
       {fieldError(save.error, 'accountIds') ? (
         <p className="text-sm text-danger">{fieldError(save.error, 'accountIds')}</p>
       ) : null}
@@ -1436,7 +1481,7 @@ function PublishCard({
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           variant="secondary"
-          disabled={nothing || save.isPending}
+          disabled={nothing || save.isPending || xBlocked || (duplicates.length > 0 && !again)}
           onClick={() => {
             save.mutate(true);
           }}
@@ -1446,7 +1491,7 @@ function PublishCard({
         </Button>
         <Button
           busy={save.isPending}
-          disabled={nothing || Boolean(endBeforeStart) || !date || !time}
+          disabled={nothing || !timed || xBlocked || (duplicates.length > 0 && !again)}
           onClick={() => {
             save.mutate(false);
           }}

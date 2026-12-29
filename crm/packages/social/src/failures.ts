@@ -26,6 +26,7 @@ export function failureKind(e: unknown): FailureKind {
   if (code !== null && META_CONTENT.has(code)) return 'content';
   if (code !== null && META_TRANSIENT.has(code)) return 'transient';
   if (e.status >= 500 || e.status === 408) return 'transient';
+  if (holdKindForError(e)) return 'account';
   if (e.status === 0) return isUnreachable(e) || e.transient ? 'transient' : 'content';
   if (e.status === 400 || e.status === 413 || e.status === 415 || e.status === 422)
     return 'content';

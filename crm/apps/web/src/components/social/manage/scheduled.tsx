@@ -6,7 +6,7 @@ import { BellRing, Pause, Pencil, Play, X } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 import { isoToZonedInput, useDates, zonedInputToIso } from '@/lib/format';
 import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
@@ -192,6 +192,11 @@ function ScheduleRow({
         {s.nextRunAt ? t('scheduled.next', { at: d.dateTime(s.nextRunAt) }) : null}
         {s.runCount ? ` · ${t('scheduled.runs', { n: s.runCount })}` : ''}
       </p>
+      {s.shiftedFrom && s.startAt ? (
+        <p className="text-xs text-warning">
+          {t('checks.movedFrom', { from: d.dateTime(s.shiftedFrom) })}
+        </p>
+      ) : null}
       {s.lastError ? <p className="text-xs text-danger">{s.lastError}</p> : null}
       {editing ? (
         <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
@@ -323,6 +328,24 @@ function ScheduleRow({
         </div>
       ) : null}
       <ProblemNote error={patch.error} />
+      {fieldError(patch.error, 'captions') ? (
+        <p className="text-sm text-danger">{fieldError(patch.error, 'captions')}</p>
+      ) : null}
+      {patch.error instanceof ApiError &&
+      patch.error.status === 409 &&
+      patch.error.message.startsWith('Duplicate post') ? (
+        <div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              patch.mutate({ ...patch.variables, allowDuplicate: true });
+            }}
+          >
+            {t('checks.again')}
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }

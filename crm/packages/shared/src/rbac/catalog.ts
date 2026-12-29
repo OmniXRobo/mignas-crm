@@ -41,6 +41,8 @@ export const RESOURCES = {
   social_inbox: ['read', 'reply', 'assign'],
   social_post: ['create', 'approve'],
   social_account: ['manage'],
+  /** The social media report and its exports (ADR 0074). */
+  social_report: ['read'],
 
   // Attendance and field tracking (ADR 0048)
   attendance: ['record', 'read', 'manage'],

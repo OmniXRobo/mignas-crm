@@ -23,6 +23,7 @@ import { AiSettingsCard } from '../ai-settings';
 import { PLATFORM_LABEL, PlatformIcon } from '../platform';
 import { RulesCard } from './accounts';
 import { PlatformCard } from '../settings';
+import { SignInNote } from '../sign-in-note';
 import { DestinationsCard } from './accounts';
 import { GroupsCard } from './groups-simple';
 import { HoldsCard } from './group-library';
@@ -232,9 +233,13 @@ function AccountLine({ account }: { account: SocialSetupView['accounts'][number]
   });
   const status = !account.enabled
     ? { tone: 'neutral' as const, label: t('accounts.status.off') }
-    : account.authFailed || account.lastError
-      ? { tone: 'danger' as const, label: t('accounts.status.problem') }
-      : { tone: 'success' as const, label: t('accounts.status.connected') };
+    : account.signIn.state === 'expired'
+      ? { tone: 'danger' as const, label: t('accounts.status.expired') }
+      : account.signIn.state === 'expiring'
+        ? { tone: 'warning' as const, label: t('accounts.status.expiring') }
+        : account.authFailed || account.lastError
+          ? { tone: 'danger' as const, label: t('accounts.status.problem') }
+          : { tone: 'success' as const, label: t('accounts.status.connected') };
   return (
     <li className="flex flex-col gap-1 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -268,6 +273,7 @@ function AccountLine({ account }: { account: SocialSetupView['accounts'][number]
           {t('accounts.checkedAt', { at: d.dateTime(account.verifiedAt) })}
         </p>
       ) : null}
+      <SignInNote account={account} />
       <ProblemNote error={check.error} />
     </li>
   );

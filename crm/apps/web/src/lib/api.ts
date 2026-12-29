@@ -81,6 +81,11 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** An upload that sends nothing for this long has stalled. */
+const UPLOAD_STALL_MS = 60_000;
+/** Longest wait for the server after the last byte: scanning and converting a long video. */
+const UPLOAD_ANSWER_MS = 10 * 60_000;
+
 /**
  * Multipart upload with progress (fetch cannot report upload progress). Same session handling as
  * `api`: a 401 triggers one silent refresh and a retry.
@@ -90,17 +95,34 @@ export async function upload<T>(
   form: FormData,
   onProgress?: (fraction: number) => void,
   audience: Audience = 'staff',
+  /** The whole file arrived; the server is now checking and converting it. */
+  onUploaded?: () => void,
 ): Promise<T> {
   const send = () =>
     new Promise<Response>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      // Every upload ends: with an answer, an error, or this limit once nothing moves any more.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const wait = (ms: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          xhr.abort();
+        }, ms);
+      };
+      wait(UPLOAD_STALL_MS);
       xhr.open('POST', `/api/v1${path}`);
       xhr.withCredentials = true;
       xhr.responseType = 'text';
       xhr.upload.onprogress = (e) => {
+        wait(UPLOAD_STALL_MS);
         if (e.lengthComputable) onProgress?.(e.loaded / e.total);
       };
+      xhr.upload.onload = () => {
+        wait(UPLOAD_ANSWER_MS);
+        onUploaded?.();
+      };
       xhr.onload = () => {
+        clearTimeout(timer);
         const headers = new Headers();
         const type = xhr.getResponseHeader('content-type');
         if (type) headers.set('content-type', type);
@@ -112,7 +134,19 @@ export async function upload<T>(
         );
       };
       xhr.onerror = () => {
+        clearTimeout(timer);
         reject(new TypeError('Network error'));
+      };
+      xhr.onabort = () => {
+        clearTimeout(timer);
+        reject(
+          new ApiError(504, {
+            type: 'about:blank',
+            title: 'The upload did not finish. Check the connection and try again.',
+            status: 504,
+            requestId: 'unknown',
+          }),
+        );
       };
       xhr.send(form);
     });
