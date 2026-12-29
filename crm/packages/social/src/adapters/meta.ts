@@ -370,6 +370,7 @@ export const instagram: SocialAdapter = {
     }
     const tries = input.video ? VIDEO_CONTAINER_TRIES : CONTAINER_TRIES;
     const wait = input.video ? VIDEO_CONTAINER_WAIT_MS : CONTAINER_WAIT_MS;
+    let ready = false;
     for (let i = 0; i < tries; i++) {
       const s = await call<{ status_code?: string; status?: string }>(
         ctx.fetch,
@@ -377,11 +378,22 @@ export const instagram: SocialAdapter = {
         graph(ctx, `${creationId}?fields=status_code,status`),
         { headers: auth(ctx) },
       );
-      if (s.data.status_code === 'FINISHED') break;
-      if (s.data.status_code === 'ERROR' || s.data.status_code === 'EXPIRED')
+      if (s.data.status_code === 'FINISHED') {
+        ready = true;
+        break;
+      }
+      if (s.data.status_code === 'EXPIRED')
+        throw SocialApiError.notReady('Instagram took too long to use the file.');
+      if (s.data.status_code === 'ERROR')
         throw new SocialApiError(`Instagram could not use the file: ${s.data.status ?? 'error'}`);
       await new Promise((r) => setTimeout(r, wait));
     }
+    // Publishing a container that is not finished is refused (code 9007) and would count as a
+    // failed post: wait and try again instead (ADR 0074).
+    if (!ready)
+      throw SocialApiError.notReady(
+        'Instagram is still preparing the file. The CRM tries again shortly.',
+      );
     const pub = await call<{ id?: string }>(
       ctx.fetch,
       'Instagram',

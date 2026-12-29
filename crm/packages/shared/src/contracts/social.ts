@@ -287,6 +287,11 @@ export interface SocialAccountView {
   /** When Check connection last passed for this account. */
   verifiedAt: string | null;
   tokenExpiresAt: string | null;
+  /**
+   * When the account must be connected again (ADR 0074). `unknown`: the platform renews the access
+   * token but does not say when the sign-in itself ends.
+   */
+  signIn: { state: 'ok' | 'unknown' | 'expiring' | 'expired'; expiresAt: string | null };
   lastError: string | null;
   lastErrorAt: string | null;
   connectedAt: string;

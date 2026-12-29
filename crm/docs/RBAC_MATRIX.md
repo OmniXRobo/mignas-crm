@@ -67,7 +67,9 @@ Chats (Founder, 2026-09-27): every staff role handles chats. A chat assigned to 
 | Posts and plans · ask for AI drafts          | A               | A     | ✗           | A                    | ✗                            | ✗      |
 | Posts · approve, reject, edit, publish       | A               | A     | ✗           | A                    | ✗                            | ✗      |
 
-Permissions: `social_inbox.read/reply/assign`, `social_account.manage`, `social_post.create/approve`.
+Permissions: `social_inbox.read/reply/assign`, `social_account.manage`, `social_post.create/approve`,
+`social_report.read` (ADR 0074: the social media report, its exports and the dashboard card; given to
+every role that may create or approve posts or manage accounts).
 Approvers get a phone notification when a draft is ready. With the module off every route answers 404.
 
 ## Attendance (ADR 0048, module `attendance`)

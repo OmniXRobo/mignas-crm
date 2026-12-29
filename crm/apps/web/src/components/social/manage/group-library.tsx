@@ -312,6 +312,15 @@ export function HoldsCard({ holds, canManage }: { holds: HoldView[]; canManage: 
               <p className="text-xs text-muted">
                 {h.message} · {d.dateTime(h.createdAt)}
               </p>
+              <p className="text-xs">
+                {h.retryAt
+                  ? t('holdRetry', { at: d.dateTime(h.retryAt) })
+                  : t(
+                      `holdNext.${h.kind === 'token_expired' || h.kind === 'permission' ? 'reconnect' : 'person'}`,
+                    )}
+                {h.waiting ? ` ${t('holdWaiting', { n: h.waiting })}` : ''}
+                {h.skipped ? ` ${t('holdSkipped', { n: h.skipped })}` : ''}
+              </p>
             </div>
             {canManage ? (
               <Button
@@ -322,7 +331,7 @@ export function HoldsCard({ holds, canManage }: { holds: HoldView[]; canManage: 
                 }}
               >
                 <Play className="size-4" aria-hidden />
-                {t('resume')}
+                {h.retryAt ? t('resumeNow') : t('resume')}
               </Button>
             ) : null}
           </li>
@@ -346,9 +355,13 @@ function ResumeDialog({ hold, onClose }: { hold: HoldView; onClose: () => void }
   const toast = useToast();
   const [note, setNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [waiting, setWaiting] = useState<'send' | 'skip'>('send');
+  const account = hold.scope === 'account';
   const save = useMutation({
     mutationFn: () =>
-      api(`/social/group-library/holds/${hold.id}/resolve`, { body: { note, confirmed } }),
+      api(`/social/group-library/holds/${hold.id}/resolve`, {
+        body: { note, confirmed, waiting: account ? waiting : 'skip' },
+      }),
     onSuccess: () => {
       toast(t('resumed'));
       void qc.invalidateQueries({ queryKey: ['social'] });
@@ -377,6 +390,27 @@ function ResumeDialog({ hold, onClose }: { hold: HoldView; onClose: () => void }
             />
           )}
         </Field>
+        {account && hold.waiting + hold.skipped > 0 ? (
+          <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3 text-sm">
+            <legend className="px-1 font-medium">
+              {t('waitingTitle', { n: hold.waiting + hold.skipped })}
+            </legend>
+            {(['send', 'skip'] as const).map((k) => (
+              <label key={k} className="flex items-start gap-2">
+                <input
+                  type="radio"
+                  name="waiting"
+                  className="mt-1 accent-primary"
+                  checked={waiting === k}
+                  onChange={() => {
+                    setWaiting(k);
+                  }}
+                />
+                {t(`waitingOption.${k}`)}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
         <Check checked={confirmed} onChange={setConfirmed} label={t('resumeConfirm')} />
         <ProblemNote error={save.error} />
         <div className="flex justify-end gap-2">

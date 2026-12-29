@@ -445,6 +445,8 @@ erDiagram
 
 **WhatsApp by QR code (ADR 0073, migration 0050):** `CHANNEL_ACCOUNT` gains `link_method (meta|qr)`; `WHATSAPP_QR_SESSION (channel_account_id PK, organization_id, wanted off|link|on|unlink, revision, status, problem, qr_enc, qr_expires_at, creds_enc, wa_id UK per org while on, daily_cap, next_paced_at)`; `WHATSAPP_QR_KEY (channel_account_id + kind + key PK, value_enc)`; `WHATSAPP_QR_SEND (id = message id, conversation_id, contact_id, sent_by_user_id, api_key_id, kind, paced, fingerprint, status queued|sending|sent|failed, error)`; `WHATSAPP_OPT_OUT (organization_id + contact_id PK)`.
 
+**Social report and pauses (ADR 0074, migration 0051):** `SOCIAL_POST_METRICS (target_id PK, account_id, platform, views, reach, engagement, likes, comments, shares, saves, clicks — null when not given, unavailable {metric: reason}, synced_at, tried_at, error)`; `SOCIAL_ACCOUNT_METRICS_DAILY (account_id + day PK, followers, synced_at)`. `social_publishing_holds.retry_at`; `social_post_targets.not_before, failure_kind, fingerprint`; `social_schedules.allow_duplicate, shifted_from`; `social_accounts.sign_in_expires_at, expiry_notified_at, metrics_synced_at, metrics_tried_at, metrics_error`.
+
 ## 7. Platform
 
 `AUTOMATION` → `AUTOMATION_VERSION` → `AUTOMATION_RUN`; `BOT_FLOW`; `TASK`; `CALENDAR_EVENT`; `NOTIFICATION`; `KNOWLEDGE_ARTICLE`; `OUTBOX`; `IMPORT_JOB`; `MIGRATION_RECORD_MAP (source, source_type, source_id → entity_type, entity_id)`; `DATA_SUBJECT_REQUEST`; `API_KEY`; `OUTGOING_WEBHOOK`.

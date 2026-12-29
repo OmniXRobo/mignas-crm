@@ -26,11 +26,15 @@ import {
   usageRecorder,
   resolveDestinations,
   SocialApiError,
+  findDuplicates,
+  findSlot,
+  freeSlotFor,
+  type RunPlan,
+  signInStatus,
 } from '@flydesk/social';
 import {
   type calendarMoveSchema,
   type GroupOptions,
-  type GroupRunPreview,
   groupUrlKey,
   isGroupKind,
   LIBRARY_IMAGE_MAX_BYTES,
@@ -89,6 +93,10 @@ import {
   PLATFORM_FORMATS,
   POST_TYPES,
   type PostType,
+  type SocialDuplicate,
+  type SocialSchedulePreview,
+  type SocialSignInWarning,
+  xWeightedLength,
 } from '@flydesk/shared';
 
 /** The picture shape a format wants: tall for Reels, Stories, Shorts and Pins, else 4:5. */
@@ -128,6 +136,16 @@ type ScheduleRow = Prisma.SocialScheduleGetPayload<{
 /** After the last file, also when earlier files were removed and left a gap. */
 function nextPosition(media: { position: number }[]): number {
   return media.reduce((max, m) => Math.max(max, m.position + 1), 0);
+}
+
+/** JPEG, PNG or WebP by the first bytes: the browser's type and the name can be missing or wrong. */
+function isPhoto(bytes: Uint8Array): boolean {
+  const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+  return (
+    head.startsWith('\xff\xd8\xff') ||
+    head.startsWith('\x89PNG') ||
+    (head.startsWith('RIFF') && head.endsWith('WEBP'))
+  );
 }
 
 /** MP4 files start with a box whose type is `ftyp` (ISO/IEC 14496-12). */
@@ -875,10 +893,12 @@ export class SocialLibraryService {
       file.buffer.byteLength,
     );
     // MP4 and iPhone MOV files start with an `ftyp` box; other videos (WebM…) are told by type.
-    const heic = /^(heic|heix|mif1|msf1)$/.test(
-      Buffer.from(bytes.subarray(8, 12)).toString('latin1'),
-    );
-    const video = (isMp4(bytes) && !heic) || file.mimetype.startsWith('video/');
+    // HEIC and AVIF photos use the same box, with their own brands.
+    const brand = isMp4(bytes) ? Buffer.from(bytes.subarray(8, 12)).toString('latin1') : '';
+    const avif = /^(avif|avis)$/.test(brand);
+    const heic = /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand);
+    const photoBytes = isPhoto(bytes) || heic || avif;
+    const video = !photoBytes && (isMp4(bytes) || file.mimetype.startsWith('video/'));
     if (video && bytes.byteLength > LIBRARY_VIDEO_MAX_BYTES)
       throw Problem.validation([{ path: 'file', message: 'Videos can be up to 200 MB.' }]);
     if (!video && bytes.byteLength > LIBRARY_IMAGE_MAX_BYTES)
@@ -1071,6 +1091,7 @@ export class SocialLibraryService {
         })),
         timeZone: s.timeZone,
         startAt: s.startAt?.toISOString() ?? null,
+        shiftedFrom: s.shiftedFrom?.toISOString() ?? null,
         recurrence: rule?.success ? rule.data : null,
         runCount: s.runCount,
         nextRunAt: s.nextRunAt?.toISOString() ?? null,
@@ -1144,6 +1165,85 @@ export class SocialLibraryService {
       ]);
   }
 
+  /**
+   * What stands in the way of a post at `at` (ADR 0074): X captions over 280 characters, the same
+   * post on the same account within the duplicate window, and a time already taken, with the next
+   * free one. Used by the preview and, again, when the schedule is saved.
+   */
+  private async precheck(
+    actor: StaffActor,
+    q: {
+      content: ContentRow;
+      schedule: {
+        accountIds: string[];
+        destinationIds: string[];
+        groupIds: string[];
+        captions: unknown;
+        providerOptions?: unknown;
+      };
+      at: Date;
+      scheduleId?: string | null;
+      plan?: RunPlan;
+    },
+  ): Promise<{
+    plan: RunPlan;
+    duplicates: SocialDuplicate[];
+    slot: Awaited<ReturnType<typeof findSlot>>;
+  }> {
+    const org = actor.organizationId;
+    const plan =
+      q.plan ??
+      (await planRun(
+        { prisma: this.prisma.db, store: null },
+        { id: q.scheduleId ?? 'precheck', organizationId: org, ...q.schedule },
+        q.content,
+        { skipCuts: true },
+      ));
+    const ids = plan.targets.map((t) => t.accountId);
+    if (!ids.length) return { plan, duplicates: [], slot: { free: true } };
+    const settings = await loadPublishingSettings(this.prisma.db, org);
+    const accounts = await this.prisma.db.socialAccount.findMany({
+      where: { id: { in: ids }, organizationId: org },
+      select: { id: true, name: true, platform: true },
+    });
+    const request = {
+      organizationId: org,
+      accounts,
+      at: q.at,
+      settings,
+      ignore: { scheduleId: q.scheduleId ?? null },
+    };
+    const [duplicates, slot] = await Promise.all([
+      findDuplicates(this.prisma.db, {
+        ...request,
+        contentId: q.content.id,
+        fingerprints: new Map(plan.targets.map((t) => [t.accountId, t.fingerprint])),
+      }),
+      findSlot(this.prisma.db, request),
+    ]);
+    return { plan, duplicates, slot };
+  }
+
+  private refuseTooLong(plan: RunPlan): void {
+    if (plan.tooLong.length)
+      throw Problem.validation(
+        plan.tooLong.map((x) => ({ path: 'captions', message: `${x.name}: ${x.message}` })),
+      );
+  }
+
+  private refuseDuplicates(duplicates: SocialDuplicate[], timeZone: string): void {
+    const d = duplicates[0];
+    if (!d) return;
+    const when = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(d.at));
+    throw Problem.conflict(
+      `Duplicate post: “${d.title}” ${d.state === 'published' ? 'went' : 'already goes'} to ${d.accountName} (${SOCIAL_PLATFORM_INFO[d.platform].label}) on ${when}${duplicates.length > 1 ? `, and to ${String(duplicates.length - 1)} more accounts` : ''}. Change the text or the files, choose another time, or confirm that it should be posted again.`,
+    );
+  }
+
   async createSchedule(
     actor: StaffActor,
     body: z.output<typeof socialScheduleInputSchema>,
@@ -1153,7 +1253,7 @@ export class SocialLibraryService {
     if (content.status === 'archived')
       throw Problem.conflict('Archived content cannot be scheduled; restore it first.');
     await this.checkTargets(actor, body.accountIds, body.destinationIds, body.groupIds);
-    const startAt = body.startAt ? new Date(body.startAt) : null;
+    let startAt = body.startAt ? new Date(body.startAt) : null;
     if (
       (body.kind === 'once' || body.kind === 'manual') &&
       startAt &&
@@ -1168,6 +1268,29 @@ export class SocialLibraryService {
     const status: ScheduleStatus =
       body.kind === 'draft' ? 'draft' : approved ? 'active' : 'awaiting_approval';
     const now = new Date();
+    // A time that is taken moves to the next free one, before anyone relies on it (ADR 0074).
+    let shiftedFrom: Date | null = null;
+    if (body.kind !== 'draft') {
+      const check = await this.precheck(actor, {
+        content,
+        schedule: body,
+        at:
+          firstRun(
+            { kind: body.kind, startAt, timeZone: body.timeZone, recurrence: body.recurrence },
+            now,
+          ) ?? now,
+      });
+      this.refuseTooLong(check.plan);
+      if (!body.allowDuplicate) this.refuseDuplicates(check.duplicates, body.timeZone);
+      if (body.kind === 'once' && startAt && !check.slot.free) {
+        if (!check.slot.to)
+          throw Problem.conflict(
+            `${check.slot.accountName} has no free time in the 14 days after this one. Choose another time.`,
+          );
+        shiftedFrom = startAt;
+        startAt = check.slot.to;
+      }
+    }
     const next =
       status === 'active'
         ? firstRun(
@@ -1193,6 +1316,8 @@ export class SocialLibraryService {
           groupOptions: body.groupOptions ?? undefined,
           rotationContentIds: body.rotationContentIds,
           ...(body.providerOptions ? { providerOptions: body.providerOptions } : {}),
+          allowDuplicate: body.allowDuplicate,
+          shiftedFrom,
           nextRunAt: next,
           approvedBy: approved && status === 'active' ? actor.userId : null,
           approvedAt: approved && status === 'active' ? now : null,
@@ -1206,6 +1331,8 @@ export class SocialLibraryService {
         kind: body.kind,
         status,
         nextRunAt: next?.toISOString() ?? null,
+        ...(shiftedFrom ? { shiftedFrom: shiftedFrom.toISOString() } : {}),
+        ...(body.allowDuplicate ? { allowDuplicate: true } : {}),
         rotation: body.rotationContentIds.length,
       });
       return s.id;
@@ -1279,7 +1406,7 @@ export class SocialLibraryService {
         ]);
       await this.checkRotation(actor, fields.rotationContentIds);
     }
-    const startAt =
+    let startAt =
       fields.startAt !== undefined ? (fields.startAt ? new Date(fields.startAt) : null) : s.startAt;
     let status = s.status as ScheduleStatus;
     const now = new Date();
@@ -1303,6 +1430,39 @@ export class SocialLibraryService {
     if (edited && status === 'active' && !this.canApprove(actor) && settings.requireApproval) {
       status = 'awaiting_approval';
       approvedBy = null;
+    }
+    // Changing where or when it goes, or letting it run, checks it again (ADR 0074).
+    let shiftedFrom: Date | null = null;
+    const moved = Boolean(
+      fields.accountIds ?? fields.groupIds ?? fields.startAt ?? fields.recurrence,
+    );
+    const starts = action === 'approve' || action === 'resume';
+    if (
+      s.kind !== 'draft' &&
+      s.runCount === 0 &&
+      (status === 'active' || status === 'awaiting_approval') &&
+      (moved || starts || fields.providerOptions !== undefined)
+    ) {
+      const check = await this.precheck(actor, {
+        content: await this.content(actor, s.contentId),
+        schedule: {
+          accountIds: fields.accountIds ?? s.accountIds,
+          destinationIds: fields.destinationIds ?? s.destinationIds,
+          groupIds: fields.groupIds ?? s.groupIds,
+          captions: s.captions,
+          providerOptions:
+            fields.providerOptions !== undefined ? fields.providerOptions : s.providerOptions,
+        },
+        at: firstRun({ kind: s.kind, startAt, timeZone, recurrence }, now) ?? now,
+        scheduleId: id,
+      });
+      this.refuseTooLong(check.plan);
+      if (moved && !(fields.allowDuplicate ?? s.allowDuplicate))
+        this.refuseDuplicates(check.duplicates, timeZone);
+      if (s.kind === 'once' && startAt && startAt > now && !check.slot.free && check.slot.to) {
+        shiftedFrom = startAt;
+        startAt = check.slot.to;
+      }
     }
     const nextRunAt =
       status === 'active'
@@ -1330,7 +1490,8 @@ export class SocialLibraryService {
             ? { providerOptions: fields.providerOptions ?? Prisma.DbNull }
             : {}),
           ...(fields.timeZone ? { timeZone: fields.timeZone } : {}),
-          ...(fields.startAt !== undefined ? { startAt } : {}),
+          ...(fields.startAt !== undefined || shiftedFrom ? { startAt, shiftedFrom } : {}),
+          ...(fields.allowDuplicate !== undefined ? { allowDuplicate: fields.allowDuplicate } : {}),
           ...(fields.recurrence !== undefined
             ? { recurrence: fields.recurrence ?? undefined }
             : {}),
@@ -1508,24 +1669,47 @@ export class SocialLibraryService {
   }
 
   /** Drag and drop: a single scheduled post (not a recurring run) to another time. */
-  async move(actor: StaffActor, body: z.output<typeof calendarMoveSchema>): Promise<void> {
+  async move(
+    actor: StaffActor,
+    body: z.output<typeof calendarMoveSchema>,
+  ): Promise<{ scheduledFor: string; shiftedFrom: string | null }> {
     this.writer(actor);
     const p = await this.prisma.db.socialPost.findFirst({
       where: { id: body.postId, organizationId: actor.organizationId },
+      include: {
+        targets: {
+          where: { status: 'pending' },
+          select: { account: { select: { id: true, name: true, platform: true } } },
+        },
+      },
     });
     if (!p) throw Problem.notFound();
     if (p.version !== body.version) throw Problem.conflict();
     if (!['scheduled', 'awaiting_approval', 'draft_failed'].includes(p.status))
       throw Problem.conflict('Only posts that have not gone out can be moved.');
-    const at = new Date(body.scheduledFor);
-    if (at.getTime() < Date.now() + 60_000)
+    const asked = new Date(body.scheduledFor);
+    if (asked.getTime() < Date.now() + 60_000)
       throw Problem.validation([{ path: 'scheduledFor', message: 'Choose a time in the future.' }]);
+    const slot = p.targets.length
+      ? await findSlot(this.prisma.db, {
+          organizationId: actor.organizationId,
+          accounts: p.targets.map((t) => t.account),
+          at: asked,
+          settings: await loadPublishingSettings(this.prisma.db, actor.organizationId),
+          ignore: { postId: p.id },
+        })
+      : { free: true as const };
+    const at = slot.free ? asked : (slot.to ?? asked);
     await this.prisma.db.$transaction(async (tx) => {
       const r = await tx.socialPost.updateMany({
         where: { id: p.id, version: body.version },
         data: { scheduledFor: at, version: { increment: 1 } },
       });
       if (!r.count) throw Problem.conflict();
+      await tx.socialPostTarget.updateMany({
+        where: { postId: p.id, status: 'pending' },
+        data: { notBefore: null },
+      });
       await tx.socialManualTask.updateMany({
         where: { postId: p.id, status: 'pending' },
         data: { dueAt: at, notifiedAt: null },
@@ -1535,6 +1719,10 @@ export class SocialLibraryService {
         to: at.toISOString(),
       });
     });
+    return {
+      scheduledFor: at.toISOString(),
+      shiftedFrom: at > asked ? asked.toISOString() : null,
+    };
   }
 
   // ───────────── History ─────────────
@@ -1613,12 +1801,24 @@ export class SocialLibraryService {
     // pass them as they are now, so changing the rules is enough to send it.
     const held = (await openHolds(this.prisma.db, actor.organizationId)).accounts.get(t.accountId);
     if (held) throw Problem.conflict(`Publishing on this account is paused: ${held}`);
+    let notBefore: Date | null = null;
     if (t.status === 'skipped' && t.post.contentId) {
       const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+      const now = new Date();
+      const slot = await freeSlotFor(this.prisma.db, {
+        organizationId: actor.organizationId,
+        accountId: t.accountId,
+        slot: now,
+        settings,
+        excludePostId: t.postId,
+      });
+      if (slot > now) notBefore = slot;
       const block = await complianceBlock(this.prisma.db, {
+        organizationId: actor.organizationId,
         accountId: t.accountId,
         contentId: t.post.contentId,
-        slot: new Date(),
+        fingerprint: t.fingerprint,
+        slot,
         settings,
         scheduleId: t.post.scheduleId,
         excludePostId: t.postId,
@@ -1628,7 +1828,7 @@ export class SocialLibraryService {
     await this.prisma.db.$transaction(async (tx) => {
       await tx.socialPostTarget.update({
         where: { id: t.id },
-        data: { status: 'pending', attempts: 0, error: null },
+        data: { status: 'pending', attempts: 0, error: null, failureKind: null, notBefore },
       });
       // A post that went to X through Buffer (ADR 0070) is tried again in the Buffer queue.
       await tx.socialBufferJob.updateMany({
@@ -1888,7 +2088,10 @@ export class SocialLibraryService {
           parentId: true,
           enabled: true,
           credentialsEnc: true,
+          name: true,
+          platform: true,
           tokenExpiresAt: true,
+          signInExpiresAt: true,
           lastError: true,
         },
       }),
@@ -1925,8 +2128,25 @@ export class SocialLibraryService {
       )
       .slice(0, 10);
     const failures = await this.history(actor, { status: 'failed', page: 1 });
-    const soon = now.getTime() + 7 * 86_400_000;
+    const signIns = accounts
+      .filter((a) => a.enabled && !a.parentId)
+      .flatMap((a): SocialSignInWarning[] => {
+        const st = signInStatus(a, now);
+        return st.state === 'expired' || st.state === 'expiring'
+          ? [
+              {
+                accountId: a.id,
+                accountName: a.name,
+                platform: a.platform,
+                expiresAt: st.end?.toISOString() ?? null,
+                state: st.state,
+              },
+            ]
+          : [];
+      })
+      .sort((a, b) => (a.expiresAt ?? '').localeCompare(b.expiresAt ?? ''));
     return {
+      signIns,
       library: { total, templates, archived },
       posts: {
         scheduled,
@@ -1946,8 +2166,7 @@ export class SocialLibraryService {
             a.enabled && (a.parentId ? Boolean(p?.enabled && p.credentialsEnc) : a.credentialsEnc)
           );
         }).length,
-        expiringSoon: accounts.filter((a) => a.tokenExpiresAt && a.tokenExpiresAt.getTime() < soon)
-          .length,
+        expiringSoon: signIns.length,
         withErrors: accounts.filter((a) => a.lastError).length,
         manual: manualDest,
       },
@@ -1962,11 +2181,7 @@ export class SocialLibraryService {
   async previewSchedule(
     actor: StaffActor,
     body: z.output<typeof socialScheduleInputSchema>,
-  ): Promise<{
-    automatic: { accountId: string; platform: string }[];
-    manual: { name: string; reason: string }[];
-    groups: GroupRunPreview;
-  }> {
+  ): Promise<SocialSchedulePreview> {
     this.reader(actor);
     const content = await this.content(actor, body.contentId);
     const plan = await planRun(
@@ -2007,6 +2222,7 @@ export class SocialLibraryService {
           prepared.enforceDailyLimit,
         )
       : { planned: [], dropped: [] };
+    const check = await this.precheck(actor, { content, schedule: body, at: first, plan });
     const groupReason =
       'Facebook and LinkedIn offer no official API to post in groups, so it is posted by hand.';
     return {
@@ -2031,6 +2247,22 @@ export class SocialLibraryService {
           reason: d.reason,
         })),
       },
+      duplicates: check.duplicates,
+      shift:
+        body.kind !== 'now' && !check.slot.free && check.slot.to
+          ? {
+              from: first.toISOString(),
+              to: check.slot.to.toISOString(),
+              gapMinutes: check.slot.gapMinutes,
+              accountName: check.slot.accountName,
+            }
+          : null,
+      tooLong: check.plan.tooLong.map((x) => ({
+        accountId: x.accountId,
+        accountName: x.name,
+        length: xWeightedLength(x.caption.trim()),
+        message: x.message,
+      })),
     };
   }
 
@@ -2178,6 +2410,10 @@ export class SocialLibraryService {
                 : t.status === 'failed' || t.status === 'published'
                   ? t.error
                   : null,
+          waitsUntil:
+            t.status === 'pending' && t.notBefore && t.notBefore > t.post.scheduledFor
+              ? t.notBefore.toISOString()
+              : null,
           canRetry: t.status === 'failed' || t.status === 'skipped',
           caption: null,
           media: [],
@@ -2224,6 +2460,7 @@ export class SocialLibraryService {
                 : t.status === 'held'
                   ? `Publishing here is paused${t.problem ? `: ${t.problem}` : '.'}`
                   : null,
+          waitsUntil: null,
           canRetry: false,
           caption: t.caption,
           media: files,

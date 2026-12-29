@@ -16,6 +16,7 @@ import {
   countryList,
   type GroupOptions,
   groupOptionsSchema,
+  type GroupRunPreview,
   languageList,
   type SocialProtectionSettings,
 } from './social-groups.js';
@@ -283,6 +284,8 @@ export const socialScheduleInputSchema = z
     rotationContentIds: z.array(z.uuid()).max(100).default([]),
     /** X accounts that publish through Buffer (ADR 0070): mode and thread. */
     providerOptions: bufferProviderOptionsSchema.nullable().default(null),
+    /** The person saw the duplicate warning and wants to post it again anyway (ADR 0074). */
+    allowDuplicate: z.boolean().default(false),
   })
   .superRefine((s, ctx) => {
     if (s.rotationContentIds.length && s.kind !== 'recurring')
@@ -321,6 +324,7 @@ export const socialSchedulePatchSchema = z.object({
   groupOptions: groupOptionsSchema.nullable().optional(),
   rotationContentIds: z.array(z.uuid()).max(100).optional(),
   providerOptions: bufferProviderOptionsSchema.nullable().optional(),
+  allowDuplicate: z.boolean().optional(),
   timeZone: timeZone.optional(),
   startAt: z.iso.datetime({ offset: true }).nullable().optional(),
   recurrence: recurrenceSchema.nullable().optional(),
@@ -343,6 +347,8 @@ export interface SocialScheduleView {
   providerOptions: BufferProviderOptions | null;
   timeZone: string;
   startAt: string | null;
+  /** The time asked for, when the CRM moved the post to the next free one (ADR 0074). */
+  shiftedFrom: string | null;
   recurrence: RecurrenceRule | null;
   runCount: number;
   nextRunAt: string | null;
@@ -355,6 +361,29 @@ export interface SocialScheduleView {
   approvedBy: string | null;
   createdAt: string;
   version: number;
+}
+
+/** The same post on the same account within the duplicate window (ADR 0074). */
+export interface SocialDuplicate {
+  accountId: string;
+  accountName: string;
+  platform: SocialPlatform;
+  title: string;
+  at: string;
+  /** published, or waiting to go out. */
+  state: 'published' | 'waiting';
+}
+
+/** `POST /social/library/schedules/preview`: what would happen, before anything is saved. */
+export interface SocialSchedulePreview {
+  automatic: { accountId: string; platform: string }[];
+  manual: { name: string; reason: string }[];
+  groups: GroupRunPreview;
+  duplicates: SocialDuplicate[];
+  /** The time is taken on one of the accounts: the next free time the post will move to. */
+  shift: { from: string; to: string; gapMinutes: number; accountName: string } | null;
+  /** X captions over 280 characters: scheduling is refused until they are shorter. */
+  tooLong: { accountId: string; accountName: string; length: number; message: string }[];
 }
 
 // ───────────── Manual publishing tasks ─────────────
@@ -513,6 +542,14 @@ export const SOCIAL_PUBLISHING_SETTINGS_KEY = 'social.publishing';
 
 // ───────────── Dashboard ─────────────
 
+export interface SocialSignInWarning {
+  accountId: string;
+  accountName: string;
+  platform: SocialPlatform;
+  expiresAt: string | null;
+  state: 'expired' | 'expiring';
+}
+
 export interface SocialDashboardView {
   library: { total: number; templates: number; archived: number };
   posts: {
@@ -527,6 +564,8 @@ export interface SocialDashboardView {
   pausedRecurring: number;
   manualPending: number;
   accounts: { connected: number; expiringSoon: number; withErrors: number; manual: number };
+  /** Sign-ins that ended or are about to (ADR 0074), soonest first. */
+  signIns: SocialSignInWarning[];
   upcoming: SocialCalendarEvent[];
   recentFailures: SocialHistoryRow[];
   byPlatform: { platform: string; published: number; failed: number }[];
@@ -611,6 +650,8 @@ export interface SocialResultRow {
   status: ResultStatus;
   url: string | null;
   error: string | null;
+  /** Automatic and waiting: not before this time (moved, spaced out or tried again; ADR 0074). */
+  waitsUntil: string | null;
   /** A Retry button: failed automatic publications. */
   canRetry: boolean;
   /** Manual: the caption to copy and the files to download. */

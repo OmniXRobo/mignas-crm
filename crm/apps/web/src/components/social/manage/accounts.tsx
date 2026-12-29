@@ -104,6 +104,23 @@ function TasksCard() {
   );
 }
 
+/** Where to post when the task has no address of its own. */
+const PLATFORM_HOME: Record<string, string | undefined> = {
+  linkedin: 'https://www.linkedin.com/feed/',
+  linkedin_profile: 'https://www.linkedin.com/feed/',
+  snapchat: 'https://www.snapchat.com/',
+  tiktok: 'https://www.tiktok.com/upload',
+  youtube: 'https://studio.youtube.com/',
+  x: 'https://x.com/compose/post',
+  instagram: 'https://www.instagram.com/',
+  facebook: 'https://www.facebook.com/',
+  pinterest: 'https://www.pinterest.com/pin-creation-tool/',
+};
+
+/**
+ * One post to publish by hand (ADR 0051, 0074): why the CRM does not send it itself, what to do in
+ * order, the text and files ready to use, and where to say it is posted.
+ */
 export function TaskItem({ task }: { task: ManualTaskView }) {
   const t = useTranslations('socialManage');
   const d = useDates();
@@ -114,6 +131,8 @@ export function TaskItem({ task }: { task: ManualTaskView }) {
   const [moving, setMoving] = useState(false);
   const [newTime, setNewTime] = useState(() => isoToZonedInput(task.dueAt, d.timeZone));
   const group = isGroupKind(task.kind);
+  const waiting = task.status === 'pending';
+  const openUrl = task.destinationUrl ?? PLATFORM_HOME[task.kind] ?? null;
   const reschedule = useMutation({
     mutationFn: () =>
       api<{ dueAt: string }>(`/social/library/tasks/${task.id}/reschedule`, {
@@ -168,9 +187,33 @@ export function TaskItem({ task }: { task: ManualTaskView }) {
         </Badge>
       </div>
       <p className="text-xs text-muted">
-        {t('due', { at: d.dateTime(task.dueAt) })} · {task.reason}
+        {t('due', { at: d.dateTime(task.dueAt) })}
         {task.refCode ? ` · ${t('taskRef', { ref: task.refCode })}` : ''}
       </p>
+      <div className="flex flex-col gap-1 rounded-lg border border-line p-2 text-sm">
+        <p>
+          <span className="font-medium">{t('manualSteps.why')}</span> {task.reason}
+        </p>
+        {waiting ? (
+          <>
+            <p className="font-medium">{t('manualSteps.steps')}</p>
+            <ol className="ms-5 list-decimal text-muted">
+              <li>{t('manualSteps.copy')}</li>
+              {task.media.length ? (
+                <li>{t('manualSteps.files', { n: task.media.length })}</li>
+              ) : (
+                <li>{t('manualSteps.noFiles')}</li>
+              )}
+              <li>
+                {t.has(`manualSteps.open.${task.kind}`)
+                  ? t(`manualSteps.open.${task.kind}`)
+                  : t('manualSteps.open.other', { name: task.destinationName })}
+              </li>
+              <li>{t('manualSteps.done')}</li>
+            </ol>
+          </>
+        ) : null}
+      </div>
       {group ? (
         <p className="text-xs">
           {task.identityName ? t('postAs', { name: task.identityName }) : t('postAsAnyone')}
@@ -198,9 +241,9 @@ export function TaskItem({ task }: { task: ManualTaskView }) {
             {t('downloadFile', { n: i + 1 })}
           </a>
         ))}
-        {task.destinationUrl ? (
+        {openUrl ? (
           <a
-            href={task.destinationUrl}
+            href={openUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-3 text-sm text-link"

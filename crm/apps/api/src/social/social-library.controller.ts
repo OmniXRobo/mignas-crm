@@ -17,7 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
   calendarMoveSchema,
-  type GroupRunPreview,
+  type SocialSchedulePreview,
   LIBRARY_VIDEO_MAX_BYTES,
   manualDestinationInputSchema,
   type ManualDestinationView,
@@ -329,11 +329,7 @@ export class SocialLibraryController {
   preview(
     @Staff() actor: StaffActor,
     @ZodBody(socialScheduleInputSchema) body: z.output<typeof socialScheduleInputSchema>,
-  ): Promise<{
-    automatic: { accountId: string; platform: string }[];
-    manual: { name: string; reason: string }[];
-    groups: GroupRunPreview;
-  }> {
+  ): Promise<SocialSchedulePreview> {
     return this.library.previewSchedule(actor, body);
   }
 
@@ -366,13 +362,13 @@ export class SocialLibraryController {
   }
 
   @Post('calendar/move')
-  @HttpCode(204)
+  @HttpCode(200)
   @ApiZodBody(calendarMoveSchema)
   async move(
     @Staff() actor: StaffActor,
     @ZodBody(calendarMoveSchema) body: z.output<typeof calendarMoveSchema>,
-  ): Promise<void> {
-    await this.library.move(actor, body);
+  ): Promise<{ scheduledFor: string; shiftedFrom: string | null }> {
+    return this.library.move(actor, body);
   }
 
   @Get('history')

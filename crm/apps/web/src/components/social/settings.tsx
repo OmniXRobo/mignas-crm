@@ -40,6 +40,7 @@ import { Switch } from '../ui/switch';
 import { AiSettingsCard } from './ai-settings';
 import { BufferSettingsCard } from './buffer-settings';
 import { PLATFORM_LABEL, PlatformIcon } from './platform';
+import { SignInNote } from './sign-in-note';
 
 const KEY = ['social', 'setup'] as const;
 
@@ -279,8 +280,8 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
   const tokenTrouble =
     account.platform === 'facebook' &&
     (account.authFailed ||
-      (account.tokenExpiresAt !== null &&
-        new Date(account.tokenExpiresAt).getTime() < Date.now() + 7 * 24 * 60 * 60_000));
+      account.signIn.state === 'expired' ||
+      account.signIn.state === 'expiring');
   const toggle = useMutation({
     mutationFn: (enabled: boolean) =>
       api(`/social/setup/accounts/${account.id}`, { method: 'PATCH', body: { enabled } }),
@@ -404,11 +405,7 @@ function AccountRow({ account, canManage }: { account: SocialAccountView; canMan
           </>
         ) : null}
       </div>
-      {account.tokenExpiresAt ? (
-        <p className="text-xs text-muted">
-          {t('tokenUntil', { when: d.dateTime(account.tokenExpiresAt) })}
-        </p>
-      ) : null}
+      <SignInNote account={account} />
       {account.verifiedAt && !account.lastError ? (
         <p className="text-xs text-muted">
           {t('verifiedAt', { when: d.dateTime(account.verifiedAt) })}

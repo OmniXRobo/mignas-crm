@@ -11,6 +11,17 @@ const VARIANTS: Record<Variant, string> = {
   danger: 'bg-danger text-danger-fg hover:brightness-90',
 };
 
+const base = (variant: Variant, size: 'sm' | 'md') =>
+  cn(
+    'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition',
+    size === 'sm' ? 'h-8 px-3 text-sm' : 'h-10 px-4 text-sm',
+    VARIANTS[variant],
+  );
+
+/** A link that looks like a button (downloads). */
+export const buttonClass = (variant: Variant = 'primary', size: 'sm' | 'md' = 'md'): string =>
+  base(variant, size);
+
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -31,10 +42,8 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition',
+        base(variant, size),
         'disabled:cursor-not-allowed disabled:opacity-60',
-        size === 'sm' ? 'h-8 px-3 text-sm' : 'h-10 px-4 text-sm',
-        VARIANTS[variant],
         className,
       )}
     >

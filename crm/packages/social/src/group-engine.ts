@@ -10,6 +10,7 @@ import {
   type GroupRecommendResult,
   type HoldKind,
   isGroupKind,
+  RECONNECT_HOLDS,
   SOCIAL_PROTECTION_DEFAULTS,
   SOCIAL_PROTECTION_SETTINGS_KEY,
   type SocialProtectionSettings,
@@ -28,6 +29,10 @@ import {
   weightedScore,
 } from './groups.js';
 import { SocialApiError } from './http.js';
+import { loadPublishingSettings } from './library.js';
+import { accessToken, decryptCredentials, renewToken } from './oauth.js';
+import { auditRelease, dueHolds, holdRetryAt, releaseAccountHold } from './pauses.js';
+import { settlePost } from './posts.js';
 import type { SocialDeps } from './types.js';
 
 /**
@@ -153,6 +158,8 @@ export async function groupStats(
 
 export interface OpenHolds {
   accounts: Map<string, string>;
+  /** Paused accounts whose pause ends by itself or by connecting again: their posts wait. */
+  waiting: Set<string>;
   platforms: Map<string, string>;
   destinations: Map<string, string>;
 }
@@ -162,9 +169,17 @@ export async function openHolds(db: Db, organizationId: string): Promise<OpenHol
     where: { organizationId, resolvedAt: null },
     orderBy: { createdAt: 'asc' },
   });
-  const h: OpenHolds = { accounts: new Map(), platforms: new Map(), destinations: new Map() };
+  const h: OpenHolds = {
+    accounts: new Map(),
+    waiting: new Set(),
+    platforms: new Map(),
+    destinations: new Map(),
+  };
   for (const r of rows) {
-    if (r.scope === 'account' && r.accountId) h.accounts.set(r.accountId, r.message);
+    if (r.scope === 'account' && r.accountId) {
+      h.accounts.set(r.accountId, r.message);
+      if (r.retryAt || RECONNECT_HOLDS.includes(r.kind as HoldKind)) h.waiting.add(r.accountId);
+    }
     if (r.scope === 'platform' && r.platform) h.platforms.set(r.platform, r.message);
     if (r.scope === 'destination' && r.destinationId)
       h.destinations.set(r.destinationId, r.message);
@@ -720,7 +735,7 @@ const HOLD_TEXT: Record<HoldKind, string> = {
   permission: 'The platform refused permission to publish.',
   spam: 'The platform flagged the post as spam or blocked it for policy reasons.',
   rate_limit: "The platform's rate limit was reached.",
-  failures: 'Too many publications failed in 24 hours.',
+  failures: 'Several posts failed in a row.',
   warning: 'The platform warned the account used to post.',
   restriction: 'The platform restricted posting on the account used to post.',
   moderator_rejection: "The group's moderators rejected a post.",
@@ -758,8 +773,14 @@ export async function openHold(
   };
   const existing = await tx.socialPublishingHold.findFirst({ where });
   if (existing) return { id: existing.id, created: false };
+  const now = new Date();
+  const retryAt =
+    input.scope === 'account' && input.accountId && !input.createdBy
+      ? await holdRetryAt(tx, input.accountId, input.kind, now)
+      : null;
   const h = await tx.socialPublishingHold.create({
     data: {
+      retryAt,
       organizationId: input.organizationId,
       scope: input.scope,
       accountId: input.accountId ?? null,
@@ -801,52 +822,41 @@ export async function openHold(
 }
 
 /**
- * What a publishing error says about the account: a reason to stop publishing on it (expired
- * sign-in, missing permission, spam or policy block, rate limit) or null for ordinary failures.
- */
-export function holdKindForError(e: unknown): HoldKind | null {
-  if (!(e instanceof SocialApiError)) return null;
-  if (e.authExpired) return 'token_expired';
-  const code = e.meta?.code ?? null;
-  if (code === 368) return 'spam';
-  if (
-    code === 4 ||
-    code === 17 ||
-    code === 32 ||
-    code === 613 ||
-    code === 80001 ||
-    e.status === 429
-  )
-    return 'rate_limit';
-  if (code === 10 || (code !== null && code >= 200 && code <= 299)) return 'permission';
-  if (e.status === 403) {
-    if (/spam|abus|automat|duplicate|policy|restricted|suspend|blocked/i.test(e.message))
-      return 'spam';
-    return 'permission';
-  }
-  return null;
-}
-
-/**
- * Account protection that does not wait for a failed post: an account whose sign-in has expired
- * is paused before its next publication is tried.
+ * Account protection that does not wait for a failed post (ADR 0054, 0074).
+ *
+ * An access token that ran out is renewed when the platform gave a refresh token (X's last two
+ * hours, YouTube's one): only a sign-in that cannot be renewed pauses the account. Pauses that
+ * only needed time (rate limits, repeated failures) and sign-in pauses whose token works again
+ * are lifted here, and what waited goes out one post at a time.
  */
 export async function sweepProtection(
-  deps: Pick<SocialDeps, 'prisma'>,
+  deps: Pick<SocialDeps, 'prisma'> & Partial<SocialDeps>,
   now = new Date(),
-): Promise<{ opened: number }> {
+): Promise<{ opened: number; lifted: number }> {
+  const full = deps.keyring ? (deps as SocialDeps) : null;
+  let opened = 0;
+  let lifted = 0;
   const expired = await deps.prisma.socialAccount.findMany({
-    where: {
-      enabled: true,
-      credentialsEnc: { not: null },
-      tokenExpiresAt: { lte: now },
-      holds: { none: { resolvedAt: null } },
+    where: { enabled: true, credentialsEnc: { not: null }, tokenExpiresAt: { lte: now } },
+    select: {
+      id: true,
+      organizationId: true,
+      credentialsEnc: true,
+      holds: { where: { resolvedAt: null }, select: { id: true } },
     },
-    select: { id: true, organizationId: true },
     take: 100,
   });
-  let opened = 0;
   for (const a of expired) {
+    if (a.holds.length) continue;
+    if (full && a.credentialsEnc && isRenewable(full, a.credentialsEnc)) {
+      try {
+        await accessToken(full, a.id);
+        continue;
+      } catch (e) {
+        // The platform is down, or the app is missing: not a reason to say the sign-in ended.
+        if (!(e instanceof SocialApiError) || !e.authExpired) continue;
+      }
+    }
     const r = await deps.prisma.$transaction((tx) =>
       openHold(tx, {
         organizationId: a.organizationId,
@@ -858,7 +868,67 @@ export async function sweepProtection(
     );
     if (r.created) opened++;
   }
-  return { opened };
+  for (const h of await dueHolds(deps.prisma, now)) {
+    const accountId = h.accountId;
+    if (!accountId) continue;
+    const settings = await loadPublishingSettings(deps.prisma, h.organizationId);
+    const note = 'Resumed automatically after waiting.';
+    const r = await deps.prisma.$transaction(async (tx) => {
+      const done = await releaseAccountHold(
+        tx,
+        { ...h, accountId },
+        { by: null, note, waiting: 'recent', settings, now },
+      );
+      if (done) await auditRelease(tx, h, done, note);
+      return done;
+    });
+    if (!r) continue;
+    lifted++;
+    for (const id of r.postIds) await settlePost(deps.prisma, id);
+  }
+  // Pauses opened when a renewable token merely ran out (before ADR 0074), or when the platform
+  // refused it for a moment: tried again every hour.
+  if (full) {
+    const paused = await deps.prisma.socialPublishingHold.findMany({
+      where: { scope: 'account', kind: 'token_expired', resolvedAt: null, createdBy: null },
+      include: { account: { select: { id: true, enabled: true, credentialsEnc: true } } },
+      take: 50,
+    });
+    for (const h of paused) {
+      const a = h.account;
+      if (!a?.enabled || !a.credentialsEnc || !isRenewable(full, a.credentialsEnc)) continue;
+      const minute = Math.floor((now.getTime() - h.createdAt.getTime()) / 60_000);
+      if (minute % 60 !== 1) continue;
+      try {
+        await renewToken(full, a.id);
+      } catch {
+        continue;
+      }
+      const settings = await loadPublishingSettings(deps.prisma, h.organizationId);
+      const note = 'Resumed automatically: the sign-in was renewed.';
+      const r = await deps.prisma.$transaction(async (tx) => {
+        const done = await releaseAccountHold(
+          tx,
+          { ...h, accountId: a.id },
+          { by: null, note, waiting: 'recent', settings, now },
+        );
+        if (done) await auditRelease(tx, h, done, note);
+        return done;
+      });
+      if (!r) continue;
+      lifted++;
+      for (const id of r.postIds) await settlePost(deps.prisma, id);
+    }
+  }
+  return { opened, lifted };
+}
+
+function isRenewable(deps: SocialDeps, blob: Uint8Array): boolean {
+  try {
+    return Boolean(decryptCredentials(deps.keyring, blob).refreshToken);
+  } catch {
+    return false;
+  }
 }
 
 /** New holds whose administrators were not told yet, with who to tell (managers of social). */

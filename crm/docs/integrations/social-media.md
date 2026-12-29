@@ -218,6 +218,8 @@ Sources: docs.anthropic.com Messages API; platform.openai.com Responses API and 
 
 ## Unverified until first live use
 
+- The report's figures (social-metrics.md) are tested against recorded answers only. Compare the
+  first hourly read with each platform's own screen.
 - Instagram comment webhook payload field names for replies to replies (we file by `id` and
   `parent_id` as documented).
 - LinkedIn's refresh-token grant for Community Management apps (depends on LinkedIn's approval

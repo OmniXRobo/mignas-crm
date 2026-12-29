@@ -104,6 +104,11 @@ export const bufferProviderOptionsSchema = z.object({
     .default([]),
   /** Pinterest: the board for this post; left out, the account's usual board. */
   pinterestBoardId: z.string().trim().min(1).max(200).nullable().optional(),
+  /**
+   * A caption over X's 280 characters is refused (ADR 0074) unless the person chose to send it as
+   * a thread of several X posts. Only through Buffer.
+   */
+  longAsThread: z.boolean().default(false),
 });
 export type BufferProviderOptions = z.output<typeof bufferProviderOptionsSchema>;
 
@@ -370,18 +375,28 @@ export interface SocialBufferJobsView {
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,!?;:'"]/gi;
 
+const EMOJI_RE =
+  /\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)[\uFE0F\p{EMod}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{EMod}]*)*/gu;
+
 /**
  * X's weighted length (docs.x.com "Counting characters", twitter-text v3): every link counts as
  * 23 characters; characters up to U+10FF (Latin, Arabic and the like) and some punctuation count
- * once, everything else (CJK, emoji) twice.
+ * once, everything else (CJK) twice. An emoji counts 2 however many code points make it up (skin
+ * tones, flags, families).
  */
 export function xWeightedLength(text: string): number {
   let n = 0;
-  const withoutUrls = text.replace(URL_RE, () => {
-    n += 23;
-    return '';
-  });
-  for (const ch of withoutUrls) {
+  const plain = text
+    .normalize('NFC')
+    .replace(URL_RE, () => {
+      n += 23;
+      return '';
+    })
+    .replace(EMOJI_RE, () => {
+      n += 2;
+      return '';
+    });
+  for (const ch of plain) {
     const cp = ch.codePointAt(0) ?? 0;
     const light =
       (cp >= 0 && cp <= 4351) ||
@@ -460,6 +475,22 @@ export function xThread(text: string, max = X_MAX_WEIGHT): string[] {
       return true;
     });
   return pack(paragraphs.join('\n\n'), 0, max);
+}
+
+/**
+ * Why this caption cannot go to X (ADR 0074), or null. X counts 280 weighted characters a post:
+ * links count 23, emoji and Arabic by X's own weights. `threads`: the account publishes through
+ * Buffer and the person chose to send long captions as a thread.
+ */
+export function xCaptionProblem(caption: string, opts: { threads: boolean }): string | null {
+  const w = xWeightedLength(caption.trim());
+  if (w <= X_MAX_WEIGHT) return null;
+  if (!opts.threads)
+    return `The X post is ${String(w)} characters with its links and hashtags; X allows ${String(X_MAX_WEIGHT)}. Shorten it by ${String(w - X_MAX_WEIGHT)}.`;
+  const parts = xThread(caption).length;
+  return parts > X_THREAD_MAX
+    ? `The caption needs ${String(parts)} X posts; a thread can have at most ${String(X_THREAD_MAX)}.`
+    : null;
 }
 
 /** Why an X post cannot go through Buffer as it is, or an empty list. */

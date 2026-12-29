@@ -541,7 +541,7 @@ describe('Buffer connection settings', () => {
 });
 
 describe('publishing X posts through Buffer', () => {
-  it('sends a caption longer than one X post as a thread, not to a person', async () => {
+  it('refuses a caption over 280 characters, and sends it as a thread when that was chosen', async () => {
     const paragraph =
       'An established supermarket in a good retail location is available at an attractive asking price, fully operational with strong sales.';
     const c = (
@@ -558,9 +558,20 @@ describe('publishing X posts through Buffer', () => {
         })
         .expect(201)
     ).body as SocialContentView;
-    await admin
+    // Over 280 characters: refused with the count, unless a thread was chosen (ADR 0074).
+    const refused = await admin
       .post('/api/v1/social/library/schedules')
       .send({ contentId: c.id, kind: 'now', accountIds: [xAccountId] })
+      .expect(400);
+    expect(JSON.stringify(refused.body)).toMatch(/X post is \d+ characters.*X allows 280/);
+    await admin
+      .post('/api/v1/social/library/schedules')
+      .send({
+        contentId: c.id,
+        kind: 'now',
+        accountIds: [xAccountId],
+        providerOptions: { longAsThread: true },
+      })
       .expect(201);
     const now = new Date();
     await sweepSchedules(deps(), now);

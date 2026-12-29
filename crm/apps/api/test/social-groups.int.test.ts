@@ -622,7 +622,7 @@ describe('account protection', () => {
     // A new run while paused is skipped with the reason.
     await manager
       .post('/api/v1/social/library/schedules')
-      .send({ contentId: c.id, kind: 'now', accountIds: [accountId] })
+      .send({ contentId: c.id, kind: 'now', accountIds: [accountId], allowDuplicate: true })
       .expect(201);
     await sweepSchedules(deps());
     const skipped = await db.socialPostTarget.findFirst({

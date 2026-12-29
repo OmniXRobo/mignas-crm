@@ -205,6 +205,11 @@ function ResultLine({ row: r }: { row: SocialResultRow }) {
             {r.buffer.note ? <span dir="auto"> · {r.buffer.note}</span> : null}
           </p>
         ) : null}
+        {r.waitsUntil ? (
+          <p className="mt-1 max-w-[260px] text-xs text-muted">
+            {t(r.error ? 'history.triesAt' : 'history.movedTo', { at: d.dateTime(r.waitsUntil) })}
+          </p>
+        ) : null}
         {r.error ? (
           <p
             className={`mt-1 max-w-[260px] text-xs ${r.status === 'published' ? 'text-muted' : 'text-danger'}`}

@@ -101,6 +101,25 @@ The interim channel until Meta approves the business (ADR 0073). Same requests, 
   connected, or WhatsApp restricts it. The `detail` says which. Do not retry.
 - Write to each person individually. There are no templates here, and no 24-hour rule.
 
+## Social media report
+
+| Request                    | Access        | What it does                                       |
+| -------------------------- | ------------- | -------------------------------------------------- |
+| `GET /social/report`       | `social:read` | Figures per platform, totals, comparison, series   |
+| `GET /social/report/posts` | `social:read` | One entry per post: `{ total, posts, nextOffset }` |
+
+Read only: this access has no request that writes. The key's person needs the permission to see the
+report.
+
+Query: `period` (`daily`, `yesterday`, `weekly`, `custom`), `date` (`yyyy-mm-dd`, for daily and
+weekly; today when left out), `from` and `to` (for custom, at most 366 days). For posts also
+`platform`, `status`, `offset` and `limit` (1 to 200). Days are in the business's time zone,
+returned as `timeZone`.
+
+Each figure is `{ value, reason, partial, previous, change }`. **`value: null` means not available**,
+never zero; `reason` says why (docs/integrations/social-metrics.md). `partial: true` means some
+posts or accounts gave no figure, so the value is a minimum. `lastSyncedAt` is the last hourly read.
+
 ## Limits and errors
 
 300 requests a minute per address, and 30 a minute for each sending request. Over that: `429`.

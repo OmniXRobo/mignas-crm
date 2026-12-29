@@ -43,9 +43,7 @@ import { Check } from '../../ui/tabs';
 import { CONTENT_TONE, fieldError, formatBytes, mediaUrl } from './common';
 
 /** iPhone HEIC photos and MOV/HEVC videos are accepted and converted by the server (ADR 0061). */
-const MEDIA_ACCEPT =
-  'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/*,.mov,.m4v';
-const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+const MEDIA_ACCEPT = 'image/*,.jpg,.jpeg,.jfif,.png,.webp,.avif,.heic,.heif,video/*,.mp4,.mov,.m4v';
 
 /** An upload that failed, kept so it can be tried again without choosing the file again. */
 interface FailedUpload {
@@ -508,6 +506,8 @@ function ContentEditor({
   const [content, setContent] = useState<SocialContentView | null>(initial);
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial));
   const [progress, setProgress] = useState<number | null>(null);
+  /** Uploaded; the server is checking and converting it. */
+  const [preparing, setPreparing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setDraft((x) => ({ ...x, [k]: v }));
@@ -577,7 +577,7 @@ function ContentEditor({
   const precheck = (f: File): string | null => {
     if (f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(f.name))
       return f.size > LIBRARY_VIDEO_MAX_BYTES ? t('tooBigVideo', { name: f.name }) : null;
-    if (PHOTO_TYPES.has(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name))
+    if (f.type.startsWith('image/') || /\.(jpe?g|jfif|png|webp|avif|heic|heif)$/i.test(f.name))
       return f.size > LIBRARY_IMAGE_MAX_BYTES ? t('tooBigPhoto', { name: f.name }) : null;
     return t('wrongType', { name: f.name });
   };
@@ -604,6 +604,7 @@ function ContentEditor({
     for (const [i, f] of ok.entries()) {
       setCurrent({ name: f.name, left: ok.length - i });
       setProgress(0);
+      setPreparing(false);
       try {
         // A new item is saved first so its files have somewhere to go.
         if (!target) {
@@ -616,6 +617,10 @@ function ContentEditor({
           `/social/library/contents/${target.id}/media${replace ? `?replace=${replace}` : ''}`,
           form,
           setProgress,
+          'staff',
+          () => {
+            setPreparing(true);
+          },
         );
         target = saved;
         setContent(saved);
@@ -967,12 +972,12 @@ function ContentEditor({
           {current ? (
             <div className="flex flex-col gap-1" role="status">
               <p className="truncate text-xs text-muted" dir="auto">
-                {t('uploadingFile', { name: current.name })}
+                {t(preparing ? 'preparingFile' : 'uploadingFile', { name: current.name })}
                 {current.left > 1 ? ` · ${t('queued')} ${String(current.left - 1)}` : ''}
               </p>
               <progress
                 className="w-full"
-                value={progress ?? 0}
+                value={preparing ? undefined : (progress ?? 0)}
                 max={1}
                 aria-label={t('uploading')}
               />

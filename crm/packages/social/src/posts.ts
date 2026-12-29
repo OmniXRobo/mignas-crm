@@ -16,13 +16,8 @@ import {
   usageRecorder,
   writeDraft,
 } from './ai.js';
-import {
-  holdKindForError,
-  holdText,
-  loadProtectionSettings,
-  openHold,
-  openHolds,
-} from './group-engine.js';
+import { holdText, loadProtectionSettings, openHold, openHolds } from './group-engine.js';
+import { failureKind, holdKindForError, retryAfter } from './failures.js';
 import { SocialApiError } from './http.js';
 import { accessToken } from './oauth.js';
 import type { AccountRow, SocialDeps } from './types.js';
@@ -30,7 +25,6 @@ import type { AccountRow, SocialDeps } from './types.js';
 type Tx = Prisma.TransactionClient;
 
 export const MAX_DRAFT_ATTEMPTS = 3;
-export const MAX_PUBLISH_ATTEMPTS = 3;
 
 /** Accounts a post can go to: enabled, of this business, on a platform that publishes. */
 export async function publishableAccounts(
@@ -93,14 +87,6 @@ export function ownPhotoKey(
 
 export function isOwnPhotoKey(key: string | null | undefined): boolean {
   return Boolean(key && /\/own-\d+x\d+-[^/]+\.jpg$/.test(key));
-}
-
-/** Meta's throttling codes (Graph API "Rate Limiting") or HTTP 429 from any platform. */
-export function isRateLimited(e: unknown): boolean {
-  if (!(e instanceof SocialApiError)) return false;
-  if (e.status === 429) return true;
-  const code = e.meta?.code ?? null;
-  return code === 4 || code === 17 || code === 32 || code === 613 || code === 80001;
 }
 
 const errorText = (e: unknown) =>
@@ -316,7 +302,8 @@ async function accountRow(deps: SocialDeps, id: string): Promise<AccountRow | nu
 
 /**
  * Publishes approved posts whose time has come, on every target still pending. A target that
- * fails is tried again on the next sweeps (up to three times), unless its sign-in expired.
+ * fails is tried again (three times, or six over an hour when the platform had a temporary
+ * problem, ADR 0074), unless its sign-in expired.
  */
 export async function sweepPublish(
   deps: SocialDeps,
@@ -334,6 +321,7 @@ export async function sweepPublish(
         some: {
           status: 'pending',
           account: { publishVia: 'direct', holds: { none: { resolvedAt: null } } },
+          OR: [{ notBefore: null }, { notBefore: { lte: now } }],
         },
       },
     },
@@ -364,7 +352,7 @@ export async function sweepPublish(
       if (t.status !== 'pending') continue;
       if (viaBuffer.has(t.accountId)) continue;
       if (holds.accounts.has(t.accountId)) continue;
-      if (t.attempts > 0 && now.getTime() - t.updatedAt.getTime() < t.attempts * 60_000) continue;
+      if (t.notBefore && t.notBefore > now) continue;
       try {
         const adapter = adapterFor(t.platform);
         if (!adapter?.publish)
@@ -438,6 +426,7 @@ export async function sweepPublish(
             externalId: r.externalId,
             url: r.url,
             error: r.note ?? null,
+            failureKind: null,
             publishedAt: new Date(),
             publicToken: null,
             attempts: { increment: 1 },
@@ -476,16 +465,16 @@ export async function sweepPublish(
           continue;
         }
         const expired = e instanceof SocialApiError && e.authExpired;
-        // A platform's rate limit clears by itself: it gets a few more, slower tries.
-        const limited = isRateLimited(e);
-        const final =
-          expired || attempts >= (limited ? MAX_PUBLISH_ATTEMPTS + 3 : MAX_PUBLISH_ATTEMPTS);
+        const again = expired ? null : retryAfter(e, attempts, now);
+        const final = again === null;
         await deps.prisma.socialPostTarget.update({
           where: { id: t.id },
           data: {
             attempts,
             error: errorText(e),
             publicToken: null,
+            failureKind: failureKind(e),
+            notBefore: again,
             ...(final ? { status: 'failed' } : {}),
           },
         });
@@ -554,7 +543,11 @@ export async function settlePost(prisma: SocialDeps['prisma'], id: string): Prom
   return status;
 }
 
-/** Too many failed publications on one account in 24 hours pause it (ADR 0054). */
+/**
+ * Several failed publications in a row pause the account (ADR 0054). Only failures that may
+ * repeat for the next post count (ADR 0074): not a post the platform does not accept (its size,
+ * format or length), and none from before the last pause ended or the last post that worked.
+ */
 async function pauseAfterFailures(
   deps: SocialDeps,
   organizationId: string,
@@ -562,17 +555,49 @@ async function pauseAfterFailures(
   now: Date,
 ): Promise<void> {
   const settings = await loadProtectionSettings(deps.prisma, organizationId);
+  const [lastHold, lastGood] = await Promise.all([
+    deps.prisma.socialPublishingHold.findFirst({
+      where: { accountId, resolvedAt: { not: null } },
+      orderBy: { resolvedAt: 'desc' },
+      select: { resolvedAt: true },
+    }),
+    deps.prisma.socialPostTarget.findFirst({
+      where: { accountId, status: 'published', publishedAt: { not: null } },
+      orderBy: { publishedAt: 'desc' },
+      select: { publishedAt: true },
+    }),
+  ]);
+  const since = new Date(
+    Math.max(
+      now.getTime() - 86_400_000,
+      lastHold?.resolvedAt?.getTime() ?? 0,
+      lastGood?.publishedAt?.getTime() ?? 0,
+    ),
+  );
   const failed = await deps.prisma.socialPostTarget.count({
-    where: { accountId, status: 'failed', updatedAt: { gt: new Date(now.getTime() - 86_400_000) } },
+    where: {
+      accountId,
+      status: 'failed',
+      updatedAt: { gt: since },
+      failureKind: { in: ['transient', 'account'] },
+    },
   });
   if (failed < settings.pauseAfterProblems) return;
   await deps.prisma.$transaction(async (tx) => {
+    const last = await tx.socialPostTarget.findFirst({
+      where: { accountId, status: 'failed', failureKind: { in: ['transient', 'account'] } },
+      orderBy: { updatedAt: 'desc' },
+      select: { error: true },
+    });
     await openHold(tx, {
       organizationId,
       scope: 'account',
       accountId,
       kind: 'failures',
-      message: holdText('failures', `${String(failed)} failed in the last 24 hours.`),
+      message: holdText(
+        'failures',
+        `${String(failed)} failed, the last with: ${(last?.error ?? '').slice(0, 300)}`,
+      ),
     });
   });
 }

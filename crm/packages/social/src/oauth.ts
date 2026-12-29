@@ -155,9 +155,18 @@ interface TokenAnswer {
   access_token?: string;
   refresh_token?: string;
   expires_in?: number;
+  /**
+   * Seconds until the refresh token ends. Google sends it when access was granted for a limited
+   * time, LinkedIn with its refresh tokens; X does not say (docs read 2026-12-29).
+   */
+  refresh_token_expires_in?: number;
 }
 
-function toCredentials(a: TokenAnswer, previousRefresh: string | null): Credentials {
+function toCredentials(
+  a: TokenAnswer,
+  previousRefresh: string | null,
+  previousEnd: string | null = null,
+): Credentials {
   if (!a.access_token) throw new SocialApiError('The platform returned no access token.');
   return {
     accessToken: a.access_token,
@@ -166,7 +175,23 @@ function toCredentials(a: TokenAnswer, previousRefresh: string | null): Credenti
       typeof a.expires_in === 'number'
         ? new Date(Date.now() + a.expires_in * 1000).toISOString()
         : null,
+    refreshExpiresAt:
+      typeof a.refresh_token_expires_in === 'number' && a.refresh_token_expires_in > 0
+        ? new Date(Date.now() + a.refresh_token_expires_in * 1000).toISOString()
+        : // A new refresh token without an end does not keep the old one's.
+          a.refresh_token && a.refresh_token !== previousRefresh
+          ? null
+          : previousEnd,
   };
+}
+
+/**
+ * When a person must connect the account again, as far as the platform told us: the refresh
+ * token's end, or the access token's when it cannot be renewed. Null: unknown, or never.
+ */
+export function signInExpiresAt(c: Credentials): Date | null {
+  const end = c.refreshToken ? c.refreshExpiresAt : c.expiresAt;
+  return end ? new Date(end) : null;
 }
 
 async function tokenCall(
@@ -219,12 +244,26 @@ export async function refreshCredentials(
   platform: OAuthPlatform,
   app: { clientId: string; clientSecret: string },
   refreshToken: string,
+  previousEnd: string | null = null,
 ): Promise<Credentials> {
-  const a = await tokenCall(fetcher, platform, app.clientId, app.clientSecret, {
-    grant_type: 'refresh_token',
-    refresh_token: refreshToken,
-  });
-  return toCredentials(a, refreshToken);
+  let a: TokenAnswer;
+  try {
+    a = await tokenCall(fetcher, platform, app.clientId, app.clientSecret, {
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+  } catch (e) {
+    // The refresh token ended or was withdrawn (RFC 6749 "invalid_grant", sent with HTTP 400).
+    const code = e instanceof SocialApiError ? (e.body as { error?: unknown } | null)?.error : null;
+    if (e instanceof SocialApiError && code === 'invalid_grant')
+      throw new SocialApiError(
+        `The ${OAUTH[platform].label} sign-in for this account has ended. Connect it again in Settings → Social media.`,
+        401,
+        true,
+      );
+    throw e;
+  }
+  return toCredentials(a, refreshToken, previousEnd);
 }
 
 export function encryptCredentials(keyring: Keyring, c: Credentials): Uint8Array<ArrayBuffer> {
@@ -261,7 +300,6 @@ const REFRESH_MARGIN_MS = 5 * 60_000;
  * Instagram account uses its Facebook Page's token.
  */
 export async function accessToken(deps: SocialDeps, accountId: string): Promise<string> {
-  const fetcher = deps.fetch ?? fetch;
   const account = await deps.prisma.socialAccount.findUnique({ where: { id: accountId } });
   if (!account) throw new SocialApiError('The account is no longer connected.');
   if (account.parentId) return accessToken(deps, account.parentId);
@@ -270,6 +308,15 @@ export async function accessToken(deps: SocialDeps, accountId: string): Promise<
   const creds = decryptCredentials(deps.keyring, account.credentialsEnc);
   const expires = creds.expiresAt ? new Date(creds.expiresAt).getTime() : null;
   if (expires === null || expires - Date.now() > REFRESH_MARGIN_MS) return creds.accessToken;
+  return renewToken(deps, accountId);
+}
+
+/** Gets and saves a new access token with the account's refresh token. */
+export async function renewToken(deps: SocialDeps, accountId: string): Promise<string> {
+  const fetcher = deps.fetch ?? fetch;
+  const account = await deps.prisma.socialAccount.findUnique({ where: { id: accountId } });
+  if (!account?.credentialsEnc) throw new SocialApiError('The account is no longer connected.');
+  const creds = decryptCredentials(deps.keyring, account.credentialsEnc);
   const route = oauthRouteOf(account);
   // Share on LinkedIn gives no refresh token: a personal profile signs in again every 60 days.
   if (!route || !creds.refreshToken)
@@ -280,12 +327,19 @@ export async function accessToken(deps: SocialDeps, accountId: string): Promise<
     );
   const app = await loadOAuthApp(deps.prisma, deps.keyring, account.organizationId, route);
   if (!app) throw new SocialApiError('The developer app for this platform was removed.');
-  const fresh = await refreshCredentials(fetcher, route, app, creds.refreshToken);
+  const fresh = await refreshCredentials(
+    fetcher,
+    route,
+    app,
+    creds.refreshToken,
+    creds.refreshExpiresAt ?? null,
+  );
   await deps.prisma.socialAccount.update({
     where: { id: account.id },
     data: {
       credentialsEnc: encryptCredentials(deps.keyring, fresh),
       tokenExpiresAt: fresh.expiresAt ? new Date(fresh.expiresAt) : null,
+      signInExpiresAt: signInExpiresAt(fresh),
     },
   });
   return fresh.accessToken;

@@ -11,7 +11,8 @@ import {
   trackedLink,
   weightedScore,
 } from './groups.js';
-import { holdKindForError, paceScope, selectForRun, type RankedGroup } from './group-engine.js';
+import { paceScope, selectForRun, type RankedGroup } from './group-engine.js';
+import { holdKindForError } from './failures.js';
 import { SocialApiError } from './http.js';
 
 const MIN = 60_000;

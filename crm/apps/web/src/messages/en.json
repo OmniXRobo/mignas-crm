@@ -1892,7 +1892,6 @@
     "paused": "Paused",
     "enabled": "Use this account",
     "disconnect": "Disconnect",
-    "tokenUntil": "Sign-in valid until {when}",
     "disconnectTitle": "Disconnect this account?",
     "disconnectBody": "The CRM forgets its sign-in and stops receiving and posting. Conversations already here stay.",
     "cancel": "Cancel",
@@ -2017,7 +2016,20 @@
     "profileAppTitle": "LinkedIn personal-profile app",
     "personalProfile": "Personal profile",
     "postingOnly": "Posting",
-    "viaBuffer": "Connect it in Buffer, then allow it under Publishing through Buffer in Settings > Social media."
+    "viaBuffer": "Connect it in Buffer, then allow it under Publishing through Buffer in Settings > Social media.",
+    "signInState": {
+      "expired": "The sign-in has ended, so nothing is published here.",
+      "expiring": "The sign-in ends on {at}.",
+      "until": "Signed in until {at}.",
+      "reconnect": {
+        "youtube": "Connect YouTube again with the same Google account, below under YouTube. If this happens every week, set the Google app to “In production” in Google Cloud: sign-ins of a testing app end after 7 days.",
+        "other": "Connect the account again below. Posts that wait then go out by themselves."
+      },
+      "unknown": {
+        "youtube": "Google does not say when this sign-in ends. You are told at once if it does. While the Google app is in testing, sign-ins end after 7 days.",
+        "other": "The platform does not say when this sign-in ends. You are told at once if it does."
+      }
+    }
   },
   "attendance": {
     "title": "Attendance",
@@ -2576,7 +2588,24 @@
     "cancel": "Cancel",
     "postAs": "Post as: {name}",
     "postAsAnyone": "No posting account linked: anyone with access can post it.",
-    "markModeration": "Posted, waiting for moderators"
+    "markModeration": "Posted, waiting for moderators",
+    "preparingFile": "{name} is uploaded. Checking and preparing it…",
+    "manualSteps": {
+      "why": "Why by hand:",
+      "steps": "What to do",
+      "copy": "Copy the caption below.",
+      "files": "{n, plural, one {Download the file.} other {Download the # files.}}",
+      "noFiles": "There are no files: this is a text post.",
+      "open": {
+        "linkedin": "Open LinkedIn, start a post, paste the caption and add the files.",
+        "linkedin_profile": "Open your LinkedIn profile, start a post, paste the caption and add the files.",
+        "linkedin_group": "Open the group, start a post, paste the caption and add the files.",
+        "snapchat": "Open Snapchat on your phone, add the file to your story or Spotlight and paste the caption.",
+        "facebook_group": "Open the group, start a post, paste the caption and add the files.",
+        "other": "Open {name}, paste the caption and add the files."
+      },
+      "done": "Come back here, paste the link if there is one, and press Mark as posted."
+    }
   },
   "leadAuto": {
     "title": "Lead automation",
@@ -3002,7 +3031,7 @@
     "campaignGroups": "{n, plural, one {# group} other {# groups}}",
     "calendarNote": "Group tasks also show on the publishing calendar by day, week and month.",
     "holds": "Paused publishing",
-    "holdsHelp": "Publishing pauses on its own after warnings, restrictions, expired access, permission errors, spam responses, repeated failures, moderator rejections and rate limits. It resumes only when a manager confirms.",
+    "holdsHelp": "Publishing pauses by itself when a platform warns, blocks or limits an account. Rate limits and repeated failures resume by themselves. An ended sign-in resumes once the account is connected again. Everything else waits for a manager.",
     "noHolds": "Nothing is paused.",
     "holdKind": {
       "token_expired": "Access expired",
@@ -3250,7 +3279,20 @@
     "summaryHolds": "{n, plural, one {# pause} other {# pauses}} waiting for a manager.",
     "summaryResults": "Last 30 days",
     "summaryResultsLine": "{done} posted · {rejected} rejected · {skipped} skipped",
-    "nextFree": "next {at}"
+    "nextFree": "next {at}",
+    "holdRetry": "Resumes by itself at {at}.",
+    "holdNext": {
+      "reconnect": "Connect the account again: publishing then resumes by itself.",
+      "person": "A manager must check the account and resume it."
+    },
+    "holdWaiting": "{n, plural, one {# post is} other {# posts are}} waiting.",
+    "holdSkipped": "{n, plural, one {# post was} other {# posts were}} left out.",
+    "resumeNow": "Resume now",
+    "waitingTitle": "{n, plural, one {# post} other {# posts}} held back by this pause",
+    "waitingOption": {
+      "send": "Send them now, one at a time with the usual time between posts",
+      "skip": "Leave out the ones that are too late"
+    }
   },
   "socialSimple": {
     "title": "Social media",
@@ -3260,7 +3302,8 @@
       "library": "Content Library",
       "create": "Create Post",
       "scheduled": "Scheduled Posts",
-      "history": "Publishing History"
+      "history": "Publishing History",
+      "report": "Report"
     },
     "accounts": {
       "title": "Connected accounts",
@@ -3275,7 +3318,9 @@
       "status": {
         "connected": "Connected",
         "problem": "Needs attention",
-        "off": "Switched off"
+        "off": "Switched off",
+        "expired": "Sign-in ended",
+        "expiring": "Sign-in ends soon"
       }
     },
     "support": {
@@ -3413,7 +3458,8 @@
       "badType": "{name} is not a photo or video.",
       "tooBig": "{name} is larger than {max}.",
       "sizes": "Recommended sizes and formats",
-      "formats": "Photos: JPEG, PNG, WebP or iPhone HEIC up to 15 MB. Videos: MP4 or iPhone MOV up to 200 MB (converted for the platforms). Photos made in other AI tools can be uploaded the same way."
+      "formats": "Photos: JPEG, PNG, WebP or iPhone HEIC up to 15 MB. Videos: MP4 or iPhone MOV up to 200 MB (converted for the platforms). Photos made in other AI tools can be uploaded the same way.",
+      "preparing": "{name} is uploaded. Checking and preparing it…"
     },
     "publish": {
       "title": "Where and when",
@@ -3528,7 +3574,9 @@
       "downloadVideo": "Download Video {n}",
       "prev": "Previous",
       "next": "Next",
-      "page": "Page {n}"
+      "page": "Page {n}",
+      "movedTo": "Goes out at {at}, to keep the time between posts.",
+      "triesAt": "Tries again at {at}."
     },
     "ai": {
       "title": "AI settings",
@@ -3629,6 +3677,20 @@
         "document": "Document",
         "pin": "Pin"
       }
+    },
+    "checks": {
+      "shift": "{account} already has a post within {n, plural, one {# minute} other {# minutes}} of {from}. This post moves to the next free time: {to}.",
+      "shifted": "Scheduled. The time was taken, so the post moved to {to}.",
+      "movedFrom": "Moved from {from} because another post was already there.",
+      "duplicate": "This post was already made. Check before you post it again.",
+      "duplicateSent": "“{title}” went to {account} ({platform}) on {at}.",
+      "duplicateWaiting": "“{title}” is already scheduled for {account} ({platform}) on {at}.",
+      "again": "Post it again anyway",
+      "xTitle": "Length on X",
+      "xHelp": "Counted with the links and hashtags. X counts every link as 23 characters.",
+      "xOver": "{n, plural, one {# character} other {# characters}} too long for X. Shorten the text, or untick the X account.",
+      "xAsThread": "Goes out as a thread of {n} X posts.",
+      "xThread": "Send it as a thread of {n} X posts"
     }
   },
   "workspace": {
@@ -4338,11 +4400,9 @@
         "queue": "Add to the Buffer queue",
         "next": "Next in the Buffer queue"
       },
-      "first": "X: first post (the caption)",
       "post": "Post {n}",
       "remove": "Remove post {n}",
       "add": "Add a post to the X thread",
-      "autoThread": "The caption is longer than one X post, so it goes out as a thread of {n} posts.",
       "board": "Pinterest board",
       "boardDefault": "The account's usual board",
       "boardHint": "Leave it to use the board chosen in Settings.",
@@ -4384,7 +4444,8 @@
       "leads_read": "Read leads",
       "leads_write": "Add and change leads",
       "chats_read": "Read WhatsApp chats",
-      "messages_send": "Send WhatsApp messages"
+      "messages_send": "Send WhatsApp messages",
+      "social_read": "Read the social media report"
     }
   },
   "whatsappQr": {
@@ -4477,5 +4538,103 @@
     "sent_read": "Read",
     "sent_played": "Played",
     "sent_failed": "Not sent"
+  },
+  "socialReport": {
+    "title": "Social media report",
+    "loading": "Loading the report…",
+    "period": "Report period",
+    "periods": {
+      "daily": "Day",
+      "weekly": "Week",
+      "custom": "Choose days"
+    },
+    "from": "From",
+    "to": "To",
+    "day": "Day of the report",
+    "earlier": "Earlier",
+    "later": "Later",
+    "pickDays": "Choose the first and last day, up to {n} days.",
+    "csv": "Table (CSV)",
+    "csvPosts": "Posts (CSV)",
+    "pdf": "PDF",
+    "range": "{same, select, yes {{from}} other {{from} to {to}}}, days in {zone} time.",
+    "compared": "Compared with {same, select, yes {{from}} other {{from} to {to}}}.",
+    "running": "This period has not ended yet.",
+    "synced": "Figures last synced {at}.",
+    "neverSynced": "Figures not synced yet: the CRM reads them every hour.",
+    "metric": {
+      "published": "Published",
+      "failed": "Failed",
+      "manual": "Posted by hand",
+      "views": "Views",
+      "reach": "Reach",
+      "engagement": "Engagement",
+      "followers": "Followers",
+      "messages": "Messages",
+      "leads": "Leads"
+    },
+    "post": {
+      "views": "Views",
+      "reach": "Reach",
+      "engagement": "Engagement",
+      "likes": "Likes",
+      "comments": "Comments",
+      "shares": "Shares",
+      "saves": "Saves",
+      "clicks": "Clicks"
+    },
+    "waiting": "{n, plural, one {# waiting} other {# waiting}}",
+    "same": "No change",
+    "before": "Before: {n}",
+    "unavailable": "Not available",
+    "partial": "Some posts or accounts gave no figure, so the real number is not fully known.",
+    "meaning": "Views, reach and engagement are what the posts of this period have reached so far, as each platform reports them. Reach adds up the posts, so one person can count more than once. Followers are the count on the last day.",
+    "whyMissing": "Why some figures are not available",
+    "reason": {
+      "not_connected": "No account is connected.",
+      "not_supported": "The platform does not give this figure.",
+      "permission": "The connection lacks the permission for it. Connect the account again with insights allowed.",
+      "not_ready": "The platform has not given it yet.",
+      "not_synced": "Not read yet. The CRM reads the figures every hour.",
+      "error": "The platform answered with an error.",
+      "no_history": "The CRM has no count for that day.",
+      "by_hand": "Posted by hand, so the CRM cannot read its figures.",
+      "leads_off": "Lead automation is off, so the CRM does not record where leads come from."
+    },
+    "chart": {
+      "posts_day": "Posts per day",
+      "posts_week": "Posts per week",
+      "posts_platform": "Posts per platform",
+      "views_day": "Views by day published",
+      "views_week": "Views by week published",
+      "views_platform": "Views per platform"
+    },
+    "noViews": "No platform has given views for these posts.",
+    "byPlatform": "By platform",
+    "platform": "Platform",
+    "lastSynced": "Last synced",
+    "other": "Other places and Meta ads",
+    "notConnected": "Not connected",
+    "syncProblem": "Last sync failed: {reason}",
+    "total": "Total",
+    "posts": "Posts ({n})",
+    "allPlatforms": "All platforms",
+    "status": "Status",
+    "allStatuses": "All statuses",
+    "statuses": {
+      "published": "Published",
+      "failed": "Failed",
+      "skipped": "Not published",
+      "manual_done": "Posted by hand",
+      "manual_waiting": "Waiting for you"
+    },
+    "noPosts": "No posts in these days.",
+    "more": "Show more",
+    "scheduledAt": "Scheduled {at}",
+    "publishedAt": "Published {at}",
+    "openPost": "Open the post",
+    "yesterday": "Yesterday on social media",
+    "open": "Open the report",
+    "widgetNote": "{day}, {zone} time."
   }
 }

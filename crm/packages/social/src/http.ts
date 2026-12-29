@@ -20,6 +20,15 @@ export class SocialApiError extends Error {
   ) {
     super(message);
   }
+
+  /** The platform is not ready yet (a file still being processed): the same call works later. */
+  transient = false;
+
+  static notReady(message: string): SocialApiError {
+    const e = new SocialApiError(message);
+    e.transient = true;
+    return e;
+  }
 }
 
 export type Fetch = typeof fetch;

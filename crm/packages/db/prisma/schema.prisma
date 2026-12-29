@@ -1830,6 +1830,15 @@ model SocialAccount {
   /// When Check connection (or a reconnect) last passed with the token the account uses (ADR 0057).
   verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(3)
   connectedBy    String?        @map("connected_by") @db.Uuid
+  /// When a person must connect the account again (ADR 0074): the refresh token's own end when the
+  /// platform told us, or the access token's when it cannot be refreshed. Null: not known, or never.
+  signInExpiresAt DateTime?     @map("sign_in_expires_at") @db.Timestamptz(3)
+  /// Managers were warned that the sign-in is about to end (cleared by connecting again).
+  expiryNotifiedAt DateTime?    @map("expiry_notified_at") @db.Timestamptz(3)
+  /// The hourly metrics sync (ADR 0074): last time it worked, and why it did not since.
+  metricsSyncedAt DateTime?     @map("metrics_synced_at") @db.Timestamptz(3)
+  metricsTriedAt DateTime?      @map("metrics_tried_at") @db.Timestamptz(3)
+  metricsError   String?        @map("metrics_error")
   /// X only (ADR 0070): `direct` publishes with the account's own X API token; `buffer` routes
   /// every publication through the business's Buffer integration. Never both for one post.
   publishVia     String         @default("direct") @map("publish_via")
@@ -1840,6 +1849,8 @@ model SocialAccount {
   threads      SocialThread[]
   targets      SocialPostTarget[]
   holds        SocialPublishingHold[]
+  postMetrics  SocialPostMetric[]
+  dailyMetrics SocialAccountMetricDaily[]
 
   @@unique([organizationId, platform, externalId])
   @@index([platform, externalId])
@@ -1981,6 +1992,13 @@ model SocialPostTarget {
   attempts       Int            @default(0)
   /// Random name under which the image is served publicly while Instagram fetches it.
   publicToken    String?        @unique @map("public_token")
+  /// Not sent before this (ADR 0074): moved to keep the gap between posts, spaced out after a
+  /// pause, or waiting to be tried again. Null: at the post's own time.
+  notBefore      DateTime?      @map("not_before") @db.Timestamptz(3)
+  /// Why it failed: transient, content or account (ADR 0074). Only account problems pause it.
+  failureKind    String?        @map("failure_kind")
+  /// sha256 of the text and files, to find the same post made from another library item.
+  fingerprint    String?
   publishedAt    DateTime?      @map("published_at") @db.Timestamptz(3)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1988,8 +2006,11 @@ model SocialPostTarget {
   post      SocialPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
   account   SocialAccount    @relation(fields: [accountId], references: [id])
   bufferJob SocialBufferJob?
+  metrics   SocialPostMetric?
 
   @@unique([postId, accountId])
+  @@index([accountId, fingerprint])
+  @@index([organizationId, status, publishedAt])
   @@map("social_post_targets")
 }
 
@@ -2343,6 +2364,10 @@ model SocialSchedule {
   rotationContentIds String[]  @default([]) @map("rotation_content_ids") @db.Uuid
   /// X through Buffer (ADR 0070), copied to each run's post: `{ bufferMode, thread }`.
   providerOptions    Json?     @map("provider_options")
+  /// A person was shown that this repeats another post and chose to post it anyway (ADR 0074).
+  allowDuplicate     Boolean   @default(false) @map("allow_duplicate")
+  /// The time asked for, when the CRM moved the post to the next free one (ADR 0074).
+  shiftedFrom        DateTime? @map("shifted_from") @db.Timestamptz(3)
   runCount           Int       @default(0) @map("run_count")
   nextRunAt          DateTime? @map("next_run_at") @db.Timestamptz(3)
   lastRunAt          DateTime? @map("last_run_at") @db.Timestamptz(3)
@@ -2467,6 +2492,8 @@ model SocialPublishingHold {
   createdBy      String?   @map("created_by") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   notifiedAt     DateTime? @map("notified_at") @db.Timestamptz(3)
+  /// When publishing is tried again by itself (ADR 0074); null: a person must resume it.
+  retryAt        DateTime? @map("retry_at") @db.Timestamptz(3)
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
   resolvedBy     String?   @map("resolved_by") @db.Uuid
   resolveNote    String?   @map("resolve_note")
@@ -2476,6 +2503,51 @@ model SocialPublishingHold {
   @@index([organizationId, resolvedAt])
   @@index([accountId, resolvedAt])
   @@map("social_publishing_holds")
+}
+
+/// The latest figures a platform gave for one published post (ADR 0074). A null figure was not
+/// given; `unavailable` says why, by figure. Nothing is ever estimated.
+model SocialPostMetric {
+  targetId       String         @id @map("target_id") @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  accountId      String         @map("account_id") @db.Uuid
+  platform       SocialPlatform
+  views          BigInt?
+  reach          BigInt?
+  engagement     BigInt?
+  likes          BigInt?
+  comments       BigInt?
+  shares         BigInt?
+  saves          BigInt?
+  clicks         BigInt?
+  /// `{ views: "reason code" }` for every figure the platform did not give.
+  unavailable    Json           @default("{}")
+  /// Last time the platform answered, and the last try.
+  syncedAt       DateTime?      @map("synced_at") @db.Timestamptz(3)
+  triedAt        DateTime       @map("tried_at") @db.Timestamptz(3)
+  error          String?
+
+  target  SocialPostTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  account SocialAccount    @relation(fields: [accountId], references: [id])
+
+  @@index([organizationId])
+  @@index([accountId])
+  @@map("social_post_metrics")
+}
+
+/// An account's follower count, one reading kept per business day (the last of the day).
+model SocialAccountMetricDaily {
+  accountId      String   @map("account_id") @db.Uuid
+  day            DateTime @db.Date
+  organizationId String   @map("organization_id") @db.Uuid
+  followers      BigInt
+  syncedAt       DateTime @map("synced_at") @db.Timestamptz(3)
+
+  account SocialAccount @relation(fields: [accountId], references: [id])
+
+  @@id([accountId, day])
+  @@index([organizationId, day])
+  @@map("social_account_metrics_daily")
 }
 
 /// A lead that came from a group post (its reference code), for group and campaign results.

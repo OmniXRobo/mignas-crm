@@ -75,6 +75,15 @@ Sources says so instead of showing a Fetch button that cannot work.
   most posts per account per local day (10), no repeat of the same content on an account within
   24 h, catch-up after downtime 60 min. These are the business's own safety rules, not platform
   limits.
+- A post closer than the minimum gap (and never closer than one minute) to another on the same
+  account moves to the next free time; the screen shows that time before and after saving (ADR 0074).
+- The same text and files on the same account inside the repeat window need a confirmation.
+- Pauses (ADR 0074): only failures of the account itself count. A pause for a rate limit starts at
+  15 minutes and one for repeated failures at 30; each repeat within a day doubles it, up to 12
+  hours, and then the CRM tries again by itself. An ended sign-in or a restriction waits for a
+  person: connect the account again, or press Check and resume. Posts that waited go out spaced
+  apart, or are skipped if the person says so.
+- Instagram files are checked until Instagram has finished reading them before publishing.
 - Platform rate limits (HTTP 429, Meta codes 4, 17, 32, 613, 80001) get three extra, slower tries;
   an expired token stops retries and is shown on the account in Settings.
 

@@ -18,8 +18,8 @@ import {
   SOCIAL_PUBLISHING_SETTINGS_KEY,
   type SocialPlatform,
   type SocialPublishingSettings,
-  X_THREAD_MAX,
-  xThread,
+  xCaptionProblem,
+  bufferProviderOptionsSchema,
   socialPublishingSettingsSchema,
   zonedParts,
   zonedTimeToUtc,
@@ -41,6 +41,8 @@ import {
   selectForRun,
   uniqueRef,
 } from './group-engine.js';
+import { PAUSED_PREFIX } from './pauses.js';
+import { nextFreeSlot, postFingerprint, takenByPosts } from './slots.js';
 import type { SocialDeps } from './types.js';
 
 type Tx = Prisma.TransactionClient;
@@ -79,6 +81,7 @@ interface FileRow {
   organizationId: string;
   kind: string;
   storageKey: string;
+  sha256?: string;
   cuts: unknown;
   /** Platforms this file is for; empty or missing: every platform (ADR 0061). */
   platforms?: string[];
@@ -172,85 +175,93 @@ function localDay(at: Date, timeZone: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/** Post statuses whose targets never reach the account: they do not count for the rules. */
-const GONE_POST_STATUSES = ['rejected', 'failed', 'draft_failed'];
-
 /**
- * Why this account may not get the post at `slot` under the business's posting rules, or null.
- * Checks the minimum gap between posts, the daily limit and repeats of the same content.
+ * Why this account may not get the post at `slot` under the business's posting rules, or null:
+ * the daily limit, and repeats of the same content (the same library item, or the same text with
+ * the same files). A time that is taken is not a reason: the post moves (`freeSlotFor`).
  */
 export async function complianceBlock(
   db: Db,
   input: {
+    organizationId: string;
     accountId: string;
     contentId: string;
+    fingerprint?: string | null;
     slot: Date;
     settings: SocialPublishingSettings;
     /** The run's schedule: its own earlier runs are wanted repeats, not duplicates (ADR 0061). */
     scheduleId?: string | null;
     /** A post tried again is not its own neighbour. */
     excludePostId?: string | null;
+    /** A person saw the duplicate warning and chose to post anyway (ADR 0074). */
+    allowDuplicate?: boolean;
   },
 ): Promise<string | null> {
   const { accountId, contentId, slot, settings } = input;
-  const live = { in: ['pending', 'published'] };
-  // Only posts that went out or still will: a rejected, failed or never-drafted post leaves
-  // nothing on the account, so it must not hold the next one back.
-  const going = { notIn: GONE_POST_STATUSES };
-  const others = input.excludePostId ? { id: { not: input.excludePostId } } : {};
-  if (settings.minIntervalMinutes > 0) {
-    const gap = settings.minIntervalMinutes * 60_000;
-    const near = await db.socialPostTarget.count({
-      where: {
-        accountId,
-        status: live,
-        post: {
-          scheduledFor: {
-            gt: new Date(slot.getTime() - gap),
-            lt: new Date(slot.getTime() + gap),
-          },
-          ...others,
-          status: going,
-        },
-      },
-    });
-    if (near > 0)
-      return `Another post goes to this account within ${String(settings.minIntervalMinutes)} minutes (posting rules). Change "Minutes between posts" under Connected accounts → Publishing rules.`;
-  }
   const day = localDay(slot, settings.timeZone);
-  const today = await db.socialPostTarget.count({
-    where: {
-      accountId,
-      status: live,
-      post: { ...others, scheduledFor: { gte: day.start, lt: day.end }, status: going },
-    },
-  });
-  if (today >= settings.maxPostsPerDay)
+  const ids = [accountId];
+  const today = await takenByPosts(
+    db,
+    input.organizationId,
+    ids,
+    new Date(day.start.getTime() - 1),
+    day.end,
+    { postId: input.excludePostId ?? null },
+  );
+  if (today.length >= settings.maxPostsPerDay)
     return `This account already has ${String(settings.maxPostsPerDay)} posts that day (posting rules). Change "Most posts per day" under Connected accounts → Publishing rules.`;
-  if (settings.duplicateWindowHours > 0) {
+  if (settings.duplicateWindowHours > 0 && !input.allowDuplicate) {
     const window = settings.duplicateWindowHours * 3_600_000;
-    const same = await db.socialPostTarget.count({
-      where: {
-        accountId,
-        status: live,
-        post: {
-          contentId,
-          ...(input.scheduleId
-            ? { OR: [{ scheduleId: null }, { scheduleId: { not: input.scheduleId } }] }
-            : {}),
-          scheduledFor: {
-            gt: new Date(slot.getTime() - window),
-            lt: new Date(slot.getTime() + window),
-          },
-          ...others,
-          status: going,
-        },
-      },
-    });
-    if (same > 0)
+    const near = await takenByPosts(
+      db,
+      input.organizationId,
+      ids,
+      new Date(slot.getTime() - window),
+      new Date(slot.getTime() + window),
+      { postId: input.excludePostId ?? null, scheduleId: input.scheduleId ?? null },
+    );
+    if (
+      near.some(
+        (t) =>
+          t.contentId === contentId ||
+          (t.fingerprint !== null && t.fingerprint === (input.fingerprint ?? '')),
+      )
+    )
       return `The same content goes to this account within ${String(settings.duplicateWindowHours)} hours (duplicate prevention).`;
   }
   return null;
+}
+
+/**
+ * The time this account can take a post at or after `slot`, keeping the business's gap between
+ * posts (ADR 0074). Without a gap set, the post keeps its time.
+ */
+export async function freeSlotFor(
+  db: Db,
+  input: {
+    organizationId: string;
+    accountId: string;
+    slot: Date;
+    settings: SocialPublishingSettings;
+    excludePostId?: string | null;
+  },
+): Promise<Date> {
+  const gap = input.settings.minIntervalMinutes * 60_000;
+  if (gap <= 0) return input.slot;
+  const taken = await takenByPosts(
+    db,
+    input.organizationId,
+    [input.accountId],
+    new Date(input.slot.getTime() - gap),
+    new Date(input.slot.getTime() + 14 * 86_400_000),
+    { postId: input.excludePostId ?? null },
+  );
+  const at = nextFreeSlot(
+    input.slot.getTime(),
+    taken.map((t) => t.at.getTime()),
+    gap,
+  );
+  return at === null ? input.slot : new Date(at);
 }
 
 /** Accounts and manual destinations a schedule reaches, with its publishing groups expanded. */
@@ -284,7 +295,11 @@ export interface RunPlan {
     postType: PostType;
     /** Second and later photos (multi-photo posts and carousels), cut to the same size. */
     extraImageKeys: string[];
+    /** The same text and files give the same value (ADR 0074). */
+    fingerprint: string;
   }[];
+  /** X captions over the limit: a schedule with one is refused (ADR 0074). */
+  tooLong: { accountId: string; name: string; caption: string; message: string }[];
   manual: {
     destinationId: string | null;
     kind: string;
@@ -351,6 +366,8 @@ interface ScheduleLike {
   destinationIds: string[];
   groupIds: string[];
   captions: unknown;
+  /** X through Buffer: whether a long caption may become a thread. */
+  providerOptions?: unknown;
 }
 
 /**
@@ -374,7 +391,8 @@ export async function planRun(
   /** Previews: say where it goes without cutting photos. */
   opts: { skipCuts?: boolean } = {},
 ): Promise<RunPlan> {
-  const plan: RunPlan = { targets: [], manual: [], groups: [] };
+  const plan: RunPlan = { targets: [], manual: [], tooLong: [], groups: [] };
+  const buffer = bufferProviderOptionsSchema.safeParse(schedule.providerOptions ?? {}).data;
   const where = await resolveDestinations(deps.prisma, schedule.organizationId, schedule);
   const overrides = new Map(
     ((schedule.captions ?? []) as { accountId: string; caption: string }[]).map((c) => [
@@ -511,14 +529,23 @@ export async function planRun(
       );
       continue;
     }
-    // Through Buffer a long caption goes out as an X thread (xThread, links count 23).
-    const asThread = viaBuffer && a.platform === 'x';
-    if (asThread ? xThread(caption).length > X_THREAD_MAX : caption.length > info.captionMax) {
-      manual(
-        asThread
-          ? `The caption needs more than ${String(X_THREAD_MAX)} X posts: shorten it there.`
-          : `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`,
-      );
+    // X counts 280 weighted characters; only when a person chose it does a longer caption go out
+    // as a thread, through Buffer (ADR 0070, 0074).
+    const problem280 =
+      a.platform === 'x'
+        ? (xCaptionProblem(caption, { threads: viaBuffer && Boolean(buffer?.longAsThread) }) ??
+          (viaBuffer
+            ? ((buffer?.thread ?? [])
+                .map((p) => xCaptionProblem(p, { threads: false }))
+                .find(Boolean) ?? null)
+            : null))
+        : caption.length > info.captionMax
+          ? `The caption is longer than ${info.label}'s ${String(info.captionMax)} characters: shorten it there.`
+          : null;
+    if (problem280) {
+      if (a.platform === 'x')
+        plan.tooLong.push({ accountId: a.id, name: a.name, caption, message: problem280 });
+      manual(problem280);
       continue;
     }
     const target: RunPlan['targets'][number] = {
@@ -531,6 +558,10 @@ export async function planRun(
       videoKey: usesVideo && video ? video.storageKey : null,
       postType: type,
       extraImageKeys: [],
+      fingerprint: postFingerprint(
+        caption,
+        content.media.flatMap((m) => (m.sha256 ? [m.sha256] : [])),
+      ),
     };
     plan.targets.push(target);
     if (!usesVideo && type !== 'text' && photos.length) {
@@ -620,6 +651,7 @@ export async function recordRun(
     groups?: PreparedGroups | null;
     /** X through Buffer (ADR 0070): the schedule's mode and thread, kept on the post. */
     providerOptions?: Prisma.JsonValue | null;
+    allowDuplicate?: boolean;
   },
 ): Promise<{ postId: string; targets: number; skipped: number; manual: number } | null> {
   if (input.scheduleId) {
@@ -629,22 +661,34 @@ export async function recordRun(
     });
     if (exists) return null;
   }
-  const targets: (RunPlan['targets'][number] & { skip: string | null })[] = [];
+  const targets: (RunPlan['targets'][number] & { skip: string | null; notBefore: Date | null })[] =
+    [];
   const holds = input.plan.targets.length ? await openHolds(tx, input.organizationId) : null;
   for (const t of input.plan.targets) {
     const held = holds?.accounts.get(t.accountId);
-    if (held) {
-      targets.push({ ...t, skip: `Publishing on this account is paused: ${held}` });
+    // A pause that ends by itself, or by connecting the account again, does not lose the post:
+    // it waits and goes out afterwards (ADR 0074).
+    if (held && !holds?.waiting.has(t.accountId)) {
+      targets.push({ ...t, skip: `${PAUSED_PREFIX} ${held}`, notBefore: null });
       continue;
     }
-    const skip = await complianceBlock(tx, {
+    const at = await freeSlotFor(tx, {
+      organizationId: input.organizationId,
       accountId: t.accountId,
-      contentId: input.contentId,
       slot: input.slot,
       settings: input.settings,
-      scheduleId: input.scheduleId,
     });
-    targets.push({ ...t, skip });
+    const skip = await complianceBlock(tx, {
+      organizationId: input.organizationId,
+      accountId: t.accountId,
+      contentId: input.contentId,
+      fingerprint: t.fingerprint,
+      slot: at,
+      settings: input.settings,
+      scheduleId: input.scheduleId,
+      allowDuplicate: input.allowDuplicate ?? false,
+    });
+    targets.push({ ...t, skip, notBefore: !skip && at > input.slot ? at : null });
   }
   const live = targets.filter((t) => !t.skip).length;
   const groupTasks = input.groups ? await groupTaskRows(tx, input) : [];
@@ -687,6 +731,8 @@ export async function recordRun(
           videoKey: t.videoKey,
           postType: t.postType,
           extraImageKeys: t.extraImageKeys,
+          fingerprint: t.fingerprint,
+          notBefore: t.notBefore,
           status: t.skip ? 'skipped' : 'pending',
           error: t.skip,
         })),
@@ -903,6 +949,7 @@ export async function sweepSchedules(
                 content,
                 groups,
                 providerOptions: fresh.providerOptions,
+                allowDuplicate: fresh.allowDuplicate,
               });
               if (!r) counted = false;
               else {

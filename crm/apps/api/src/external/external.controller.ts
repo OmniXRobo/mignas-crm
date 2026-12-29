@@ -28,12 +28,16 @@ import {
   type RegisterLeadView,
   type RegisterOptions,
   sendTextSchema,
+  socialReportPostsQuerySchema,
+  type SocialReportPostsView,
+  socialReportQuerySchema,
+  type SocialReportView,
   type StartChatResult,
   type TemplateList,
 } from '@flydesk/shared';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { ApiKeyAuth, Staff } from '../auth/decorators.js';
+import { ApiKeyAuth, RequiresModule, Staff } from '../auth/decorators.js';
 import type { StaffActor } from '../auth/principal.js';
 import { Problem } from '../common/problem.js';
 import { ApiZodBody, ZodBody, ZodPipe } from '../common/zod.js';
@@ -41,6 +45,7 @@ import { InboxService } from '../inbox/inbox.service.js';
 import { TemplatesService } from '../inbox/templates.service.js';
 import { LeadRecordsService } from '../lead-register/lead-records.service.js';
 import { LeadRegisterService } from '../lead-register/lead-register.service.js';
+import { SocialReportService } from '../social/social-report.service.js';
 import { LiveInterceptor } from '../live/live.interceptor.js';
 
 const beforeSchema = z.object({ before: z.iso.datetime({ offset: true }).optional() });
@@ -66,6 +71,7 @@ export class ExternalController {
     private readonly register: LeadRegisterService,
     private readonly inbox: InboxService,
     private readonly templates: TemplatesService,
+    private readonly social: SocialReportService,
   ) {}
 
   /** Connection test. */
@@ -216,5 +222,29 @@ export class ExternalController {
     @ZodBody(externalTemplateSchema) body: z.output<typeof externalTemplateSchema>,
   ): Promise<MessageView> {
     return this.templates.send(actor, id, body, undefined);
+  }
+
+  // ───────────── Social media report (read only, ADR 0074) ─────────────
+
+  @ApiKeyAuth('social:read')
+  @RequiresModule('social')
+  @Get('social/report')
+  socialReport(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(socialReportQuerySchema)) q: z.output<typeof socialReportQuerySchema>,
+  ): Promise<SocialReportView> {
+    return this.social.report(actor, q);
+  }
+
+  /** The posts behind the report's numbers, `limit` a page (at most 200). */
+  @ApiKeyAuth('social:read')
+  @RequiresModule('social')
+  @Get('social/report/posts')
+  socialReportPosts(
+    @Staff() actor: StaffActor,
+    @Query(new ZodPipe(socialReportPostsQuerySchema))
+    q: z.output<typeof socialReportPostsQuerySchema>,
+  ): Promise<SocialReportPostsView> {
+    return this.social.posts(actor, q);
   }
 }
