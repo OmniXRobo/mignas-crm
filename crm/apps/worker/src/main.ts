@@ -225,7 +225,7 @@ try {
         if (failed?.[0]) throw failed[0];
       },
     },
-    [MAINTENANCE, DOMAIN_EVENTS, 'media', 'leads', 'store', 'push', 'social'],
+    [MAINTENANCE, DOMAIN_EVENTS, 'media', 'leads', 'store', 'push', 'social', 'social-metrics'],
     {
       progress: (queue, n) => {
         log.info('removing old finished jobs', { queue, removed: n });

@@ -49,6 +49,7 @@ test('five screens, groups from an export, and a daily post', async ({ page }) =
     'Create Post',
     'Scheduled Posts',
     'Publishing History',
+    'Report',
   ]);
   await expect(page.getByRole('heading', { name: 'Connected accounts' })).toBeVisible();
   await expectAccessible(page);

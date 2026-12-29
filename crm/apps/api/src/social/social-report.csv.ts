@@ -135,7 +135,7 @@ export function reportCsv(
         'Status',
         `Scheduled (${r.timeZone})`,
         `Published (${r.timeZone})`,
-        ...POST_METRICS.map((m) => m[0]?.toUpperCase() + m.slice(1)),
+        ...POST_METRICS.map((m) => `${m.charAt(0).toUpperCase()}${m.slice(1)}`),
         'Reason or note',
         `Last synced (${r.timeZone})`,
       ]),

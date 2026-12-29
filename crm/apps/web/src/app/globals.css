@@ -71,3 +71,23 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Chart series (ADR 0074): told apart by people with colour blindness, each checked on its own
+   surface. Text never wears them. */
+:root {
+  --fd-chart-1: #257de0;
+  --fd-chart-2: #00b894;
+  --fd-chart-3: #f47230;
+}
+:root[data-mode='dark'] {
+  --fd-chart-1: #338ced;
+  --fd-chart-2: #00a888;
+  --fd-chart-3: #e76624;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-mode='system'] {
+    --fd-chart-1: #338ced;
+    --fd-chart-2: #00a888;
+    --fd-chart-3: #e76624;
+  }
+}

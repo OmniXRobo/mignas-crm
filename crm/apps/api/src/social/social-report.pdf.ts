@@ -41,14 +41,12 @@ const n = (v: number) => whole.format(v);
 
 /** Arabic is shaped as one run (letters joined, right to left) instead of word by word. */
 const options = (text: string): PDFKit.Mixins.TextOptions =>
-  /[\u0590-\u08FF]/.test(text)
-    ? ({ lineBreak: false, features: ['rlig'] } as PDFKit.Mixins.TextOptions)
-    : { lineBreak: false };
+  /[\u0590-\u08FF]/.test(text) ? { lineBreak: false, features: ['rlig'] } : { lineBreak: false };
 
 /** Characters the font has no letter for (emoji) and control characters are left out. */
 const clean = (s: string) =>
   s
-    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u200D\uFE0F]/gu, '')
+    .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u200D|\uFE0F/gu, '')
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim();
 
@@ -156,7 +154,6 @@ export function reportPdf(
   });
   y += 18;
   const reasons = new Set<string>();
-  let partial = false;
   const row = (label: string, figures: SocialReportView['totals'], font: Font) => {
     put(doc, label, left + 4, y + 5, first - 8, { font, size: 8.5 });
     REPORT_METRICS.forEach((m, i) => {
@@ -167,7 +164,6 @@ export function reportPdf(
         if (f.reason) reasons.add(`${METRIC_TEXT[m]}, ${label}: ${REASON_TEXT[f.reason]}`);
         return;
       }
-      partial ||= f.partial;
       put(doc, `${n(f.value)}${f.partial ? '*' : ''}`, x, y + 5, col - 6, {
         font,
         align: 'right',
@@ -192,7 +188,8 @@ export function reportPdf(
     doc.text(text, left, y, { width });
     y += h + 3;
   };
-  if (partial)
+  const lacks = (f: SocialReportView['totals']) => REPORT_METRICS.some((m) => f[m].partial);
+  if (lacks(r.totals) || r.rows.some((p) => lacks(p.figures)))
     note('* Some posts or accounts gave no figure, so the real number is higher or not known.');
   note(
     'Views, reach and engagement are what the posts published in the period have reached until the last sync, as the platforms report them. Reach adds up the posts, so one person can count more than once. Posts made by hand have no figures.',

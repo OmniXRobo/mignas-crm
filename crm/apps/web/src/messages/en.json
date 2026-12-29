@@ -1892,7 +1892,6 @@
     "paused": "Paused",
     "enabled": "Use this account",
     "disconnect": "Disconnect",
-    "tokenUntil": "Sign-in valid until {when}",
     "disconnectTitle": "Disconnect this account?",
     "disconnectBody": "The CRM forgets its sign-in and stops receiving and posting. Conversations already here stay.",
     "cancel": "Cancel",
@@ -3303,7 +3302,8 @@
       "library": "Content Library",
       "create": "Create Post",
       "scheduled": "Scheduled Posts",
-      "history": "Publishing History"
+      "history": "Publishing History",
+      "report": "Report"
     },
     "accounts": {
       "title": "Connected accounts",
@@ -4400,11 +4400,9 @@
         "queue": "Add to the Buffer queue",
         "next": "Next in the Buffer queue"
       },
-      "first": "X: first post (the caption)",
       "post": "Post {n}",
       "remove": "Remove post {n}",
       "add": "Add a post to the X thread",
-      "autoThread": "The caption is longer than one X post, so it goes out as a thread of {n} posts.",
       "board": "Pinterest board",
       "boardDefault": "The account's usual board",
       "boardHint": "Leave it to use the board chosen in Settings.",
@@ -4446,7 +4444,8 @@
       "leads_read": "Read leads",
       "leads_write": "Add and change leads",
       "chats_read": "Read WhatsApp chats",
-      "messages_send": "Send WhatsApp messages"
+      "messages_send": "Send WhatsApp messages",
+      "social_read": "Read the social media report"
     }
   },
   "whatsappQr": {
@@ -4539,5 +4538,103 @@
     "sent_read": "Read",
     "sent_played": "Played",
     "sent_failed": "Not sent"
+  },
+  "socialReport": {
+    "title": "Social media report",
+    "loading": "Loading the report…",
+    "period": "Report period",
+    "periods": {
+      "daily": "Day",
+      "weekly": "Week",
+      "custom": "Choose days"
+    },
+    "from": "From",
+    "to": "To",
+    "day": "Day of the report",
+    "earlier": "Earlier",
+    "later": "Later",
+    "pickDays": "Choose the first and last day, up to {n} days.",
+    "csv": "Table (CSV)",
+    "csvPosts": "Posts (CSV)",
+    "pdf": "PDF",
+    "range": "{same, select, yes {{from}} other {{from} to {to}}}, days in {zone} time.",
+    "compared": "Compared with {same, select, yes {{from}} other {{from} to {to}}}.",
+    "running": "This period has not ended yet.",
+    "synced": "Figures last synced {at}.",
+    "neverSynced": "Figures not synced yet: the CRM reads them every hour.",
+    "metric": {
+      "published": "Published",
+      "failed": "Failed",
+      "manual": "Posted by hand",
+      "views": "Views",
+      "reach": "Reach",
+      "engagement": "Engagement",
+      "followers": "Followers",
+      "messages": "Messages",
+      "leads": "Leads"
+    },
+    "post": {
+      "views": "Views",
+      "reach": "Reach",
+      "engagement": "Engagement",
+      "likes": "Likes",
+      "comments": "Comments",
+      "shares": "Shares",
+      "saves": "Saves",
+      "clicks": "Clicks"
+    },
+    "waiting": "{n, plural, one {# waiting} other {# waiting}}",
+    "same": "No change",
+    "before": "Before: {n}",
+    "unavailable": "Not available",
+    "partial": "Some posts or accounts gave no figure, so the real number is not fully known.",
+    "meaning": "Views, reach and engagement are what the posts of this period have reached so far, as each platform reports them. Reach adds up the posts, so one person can count more than once. Followers are the count on the last day.",
+    "whyMissing": "Why some figures are not available",
+    "reason": {
+      "not_connected": "No account is connected.",
+      "not_supported": "The platform does not give this figure.",
+      "permission": "The connection lacks the permission for it. Connect the account again with insights allowed.",
+      "not_ready": "The platform has not given it yet.",
+      "not_synced": "Not read yet. The CRM reads the figures every hour.",
+      "error": "The platform answered with an error.",
+      "no_history": "The CRM has no count for that day.",
+      "by_hand": "Posted by hand, so the CRM cannot read its figures.",
+      "leads_off": "Lead automation is off, so the CRM does not record where leads come from."
+    },
+    "chart": {
+      "posts_day": "Posts per day",
+      "posts_week": "Posts per week",
+      "posts_platform": "Posts per platform",
+      "views_day": "Views by day published",
+      "views_week": "Views by week published",
+      "views_platform": "Views per platform"
+    },
+    "noViews": "No platform has given views for these posts.",
+    "byPlatform": "By platform",
+    "platform": "Platform",
+    "lastSynced": "Last synced",
+    "other": "Other places and Meta ads",
+    "notConnected": "Not connected",
+    "syncProblem": "Last sync failed: {reason}",
+    "total": "Total",
+    "posts": "Posts ({n})",
+    "allPlatforms": "All platforms",
+    "status": "Status",
+    "allStatuses": "All statuses",
+    "statuses": {
+      "published": "Published",
+      "failed": "Failed",
+      "skipped": "Not published",
+      "manual_done": "Posted by hand",
+      "manual_waiting": "Waiting for you"
+    },
+    "noPosts": "No posts in these days.",
+    "more": "Show more",
+    "scheduledAt": "Scheduled {at}",
+    "publishedAt": "Published {at}",
+    "openPost": "Open the post",
+    "yesterday": "Yesterday on social media",
+    "open": "Open the report",
+    "widgetNote": "{day}, {zone} time."
   }
 }

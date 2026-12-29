@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { ChatDashboard } from '../inbox/dashboard';
+import { YesterdaySocial } from '../social/report/widget';
 import { type NavItem, navFor } from '../staff-shell';
 import { WorkSummary } from '../workspace/summary';
 import { Badge } from '../ui/badge';
@@ -70,6 +71,7 @@ export function HomePage() {
         </div>
       </div>
       {me.can('task.read') ? <WorkSummary /> : null}
+      {me.can('social_report.read') ? <YesterdaySocial /> : null}
       {me.can('conversation.read') ? (
         <ChatDashboard />
       ) : (

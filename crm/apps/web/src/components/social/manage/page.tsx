@@ -9,11 +9,12 @@ import { ConnectedAccountsTab } from './connected';
 import { useLibraryOptions } from './common';
 import { CreatePostTab } from './create-post';
 import { PublishingHistoryTab } from './results';
+import { SocialReport } from '../report/page';
 import { LibraryTab } from './library';
 import { ScheduledPostsTab } from './scheduled';
 
-/** The five screens of Social media management (ADR 0061). */
-const TABS = ['accounts', 'library', 'create', 'scheduled', 'history'] as const;
+/** The screens of Social media management (ADR 0061) and the report (ADR 0074). */
+const TABS = ['accounts', 'library', 'create', 'scheduled', 'history', 'report'] as const;
 export type SocialTab = (typeof TABS)[number];
 
 /** Addresses saved from the earlier, longer menu still open the right screen. */
@@ -86,6 +87,7 @@ export function SocialManagePage() {
             ) : null}
             {tab === 'scheduled' ? <ScheduledPostsTab options={options.data} /> : null}
             {tab === 'history' ? <PublishingHistoryTab /> : null}
+            {tab === 'report' ? <SocialReport /> : null}
           </>
         ) : null}
       </QueryState>
