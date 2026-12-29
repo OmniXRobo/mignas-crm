@@ -785,7 +785,10 @@ function MediaCard({
         );
         onChange(latest);
       } catch (e) {
-        setError(e);
+        // Say which file and what is wrong with it; the other files still go up.
+        const why = fieldError(e, 'file');
+        if (why) setProblems((all) => [...all, `${file.name}: ${why}`]);
+        else setError(e);
       }
     }
     setBusy(null);
@@ -892,7 +895,7 @@ function MediaCard({
         </p>
       ) : null}
       {problems.map((p) => (
-        <p key={p} className="text-sm text-danger">
+        <p key={p} role="alert" className="text-sm text-danger">
           {p}
         </p>
       ))}

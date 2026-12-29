@@ -140,12 +140,13 @@ export function XCounter({
           {n} / {X_MAX_WEIGHT}
         </span>
       </div>
-      <progress
-        className={cn('w-full', over > 0 ? 'accent-danger' : 'accent-primary')}
-        value={Math.min(n, X_MAX_WEIGHT)}
-        max={X_MAX_WEIGHT}
-        aria-label={t('xTitle')}
-      />
+      {/* The count above says the same in numbers. */}
+      <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-line">
+        <div
+          className={cn('h-full rounded-full', blocked ? 'bg-danger' : 'bg-primary')}
+          style={{ width: `${String(Math.min(100, (n / X_MAX_WEIGHT) * 100))}%` }}
+        />
+      </div>
       {blocked ? (
         <p role="alert" className="flex gap-2 text-danger">
           <AlertTriangle className="size-4 shrink-0" aria-hidden />
