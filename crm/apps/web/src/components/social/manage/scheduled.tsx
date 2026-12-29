@@ -50,7 +50,7 @@ export function ScheduledPostsTab({ options }: { options: SocialLibraryOptions }
       {viaBuffer ? (
         <p className="rounded-lg border border-line bg-surface2 p-3 text-sm">
           {t('scheduled.bufferNote')}{' '}
-          <Link href="/social/buffer" className="text-link hover:underline">
+          <Link href="/social/buffer" className="text-link underline">
             {t('scheduled.bufferOpen')}
           </Link>
         </p>
