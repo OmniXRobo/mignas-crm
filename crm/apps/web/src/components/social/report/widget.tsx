@@ -2,7 +2,7 @@
 
 import type { SocialReportView } from '@flydesk/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { useDates } from '@/lib/format';
@@ -17,6 +17,7 @@ const SHOWN = ['published', 'failed', 'manual', 'views', 'engagement', 'leads'] 
 /** Yesterday on social media, on the dashboard (ADR 0074), in the business's time zone. */
 export function YesterdaySocial() {
   const t = useTranslations('socialReport');
+  const f = useFormatter();
   const d = useDates();
   const me = useMe();
   const q = useQuery({
@@ -52,7 +53,13 @@ export function YesterdaySocial() {
               ))}
             </dl>
             <p className="text-xs text-muted">
-              {t('widgetNote', { day: q.data.from, zone: q.data.timeZone })}{' '}
+              {t('widgetNote', {
+                day: f.dateTime(new Date(`${q.data.from}T00:00:00Z`), {
+                  dateStyle: 'medium',
+                  timeZone: 'UTC',
+                }),
+                zone: q.data.timeZone,
+              })}{' '}
               {q.data.lastSyncedAt
                 ? t('synced', { at: d.dateTime(q.data.lastSyncedAt) })
                 : t('neverSynced')}

@@ -34,6 +34,19 @@ import { Change, Figure } from './figure';
 
 type Period = 'daily' | 'weekly' | 'custom';
 const PERIODS: readonly Period[] = ['daily', 'weekly', 'custom'];
+/** Under the columns on a phone, where nine full names do not fit. */
+const SHORT: Record<ReportPlatform | 'other', string> = {
+  facebook: 'FB',
+  instagram: 'IG',
+  tiktok: 'TT',
+  linkedin: 'in',
+  x: 'X',
+  youtube: 'YT',
+  snapchat: 'SC',
+  pinterest: 'P',
+  threads: 'TH',
+  other: '…',
+};
 const POST_COLUMNS = ['views', 'reach', 'engagement'] as const;
 
 const addDays = (day: string, n: number) =>
@@ -63,6 +76,7 @@ export function SocialReportPage() {
  */
 export function SocialReport() {
   const t = useTranslations('socialReport');
+  const f = useFormatter();
   const d = useDates();
   const [period, setPeriod] = useState<Period>('daily');
   // Empty: today (or this week) in the business's time zone, which the server knows.
@@ -85,6 +99,8 @@ export function SocialReport() {
     refetchInterval: 5 * 60_000,
   });
   const r = q.data;
+  const day = (iso: string) =>
+    f.dateTime(new Date(`${iso}T00:00:00Z`), { dateStyle: 'medium', timeZone: 'UTC' });
   const step = period === 'weekly' ? 7 : 1;
   const file = (path: string) => `/api/v1/social/report/${path}${params}`;
   return (
@@ -188,14 +204,14 @@ export function SocialReport() {
             >
               <p className="text-sm text-muted">
                 {t('range', {
-                  from: r.from,
-                  to: r.to,
+                  from: day(r.from),
+                  to: day(r.to),
                   same: r.from === r.to ? 'yes' : 'no',
                   zone: r.timeZone,
                 })}{' '}
                 {t('compared', {
-                  from: r.previousFrom,
-                  to: r.previousTo,
+                  from: day(r.previousFrom),
+                  to: day(r.previousTo),
                   same: r.previousFrom === r.previousTo ? 'yes' : 'no',
                 })}{' '}
                 {r.running ? `${t('running')} ` : ''}
@@ -224,7 +240,7 @@ export function SocialReport() {
 function Totals({ r }: { r: SocialReportView }) {
   const t = useTranslations('socialReport');
   return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {REPORT_METRICS.map((m) => (
         <div key={m} className="flex flex-col gap-1 rounded-xl border border-line bg-surface p-3">
           <dt className="text-sm text-muted">{t(`metric.${m}`)}</dt>
@@ -252,6 +268,7 @@ function Charts({ r }: { r: SocialReportView }) {
   const posts = single
     ? rows.map((x) => ({
         label: x.label,
+        short: SHORT[x.platform],
         values: {
           published: x.figures.published.value,
           manual: x.figures.manual.value,
@@ -263,7 +280,11 @@ function Charts({ r }: { r: SocialReportView }) {
         values: { published: p.published, manual: p.manual, failed: p.failed },
       }));
   const views = single
-    ? rows.map((x) => ({ label: x.label, values: { views: x.figures.views.value } }))
+    ? rows.map((x) => ({
+        label: x.label,
+        short: SHORT[x.platform],
+        values: { views: x.figures.views.value },
+      }))
     : r.series.map((p) => ({ label: label(p.day), values: { views: p.views } }));
   const by = single ? 'platform' : r.bucket;
   return (
@@ -327,8 +348,13 @@ function PlatformTable({
   return (
     <Card className="flex flex-col gap-3">
       <h2 className="font-semibold">{t('byPlatform')}</h2>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('byPlatform')}>
-        <table className="w-full min-w-[980px] text-sm">
+      <div
+        className="relative overflow-x-auto"
+        tabIndex={0}
+        role="region"
+        aria-label={t('byPlatform')}
+      >
+        <table className="w-full min-w-[1040px] text-sm">
           <thead className="text-xs text-muted">
             <tr>
               <th className="p-2 text-start font-medium">{t('platform')}</th>
@@ -346,7 +372,7 @@ function PlatformTable({
                 <th scope="row" className="p-2 text-start align-top font-medium">
                   <button
                     type="button"
-                    className="text-link hover:underline"
+                    className="text-start text-link hover:underline"
                     aria-pressed={chosen === x.platform}
                     onClick={() => {
                       onChoose(chosen === x.platform ? '' : x.platform);
@@ -454,7 +480,7 @@ function Posts({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="me-auto font-semibold">{t('posts', { n: q.data?.pages[0]?.total ?? 0 })}</h2>
         <Select
-          className="w-auto"
+          className="max-w-56"
           aria-label={t('platform')}
           value={platform}
           onChange={(e) => {
@@ -470,7 +496,7 @@ function Posts({
           <option value="other">{t('other')}</option>
         </Select>
         <Select
-          className="w-auto"
+          className="max-w-44"
           aria-label={t('status')}
           value={status}
           onChange={(e) => {
@@ -534,8 +560,8 @@ function PostLine({ post: p, zone }: { post: SocialReportPost; zone: string }) {
                 <span dir="auto">{p.account}</span>
               </span>
             </span>
-            <span className="line-clamp-2 font-medium" dir="auto">
-              {p.title}
+            <span className="line-clamp-2 font-medium">
+              <bdi>{p.title}</bdi>
             </span>
             <span className="text-xs text-muted">
               {t('scheduledAt', { at: when(p.scheduledAt) })}
@@ -579,11 +605,8 @@ function PostLine({ post: p, zone }: { post: SocialReportPost; zone: string }) {
         ) : null}
       </details>
       {p.reason ? (
-        <p
-          className={cn('mt-1 text-xs', p.status === 'failed' ? 'text-danger' : 'text-muted')}
-          dir="auto"
-        >
-          {p.reason}
+        <p className={cn('mt-1 text-xs', p.status === 'failed' ? 'text-danger' : 'text-muted')}>
+          <bdi>{p.reason}</bdi>
         </p>
       ) : null}
       {p.url ? (

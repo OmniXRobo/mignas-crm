@@ -284,7 +284,12 @@ export function reportPdf(
     y += 20;
     head();
     for (const p of posts.slice(0, PDF_POSTS)) {
-      if (y + 15 > bottom) {
+      const reason = clean(p.reason ?? '');
+      doc.font(FONT).fontSize(7);
+      // A long reason gets its own line under the post instead of being cut.
+      const below = doc.widthOfString(reason) > cols[9][1] - 6;
+      const high = below ? 26 : 15;
+      if (y + high > bottom) {
         doc.addPage();
         y = MARGIN;
         head();
@@ -297,13 +302,13 @@ export function reportPdf(
         platformText(p.platform),
         p.account,
         p.title,
-        STATUS_TEXT[p.status],
+        p.status === 'manual_waiting' ? 'Waiting, by hand' : STATUS_TEXT[p.status],
         localTime(p.scheduledAt, r.timeZone),
         localTime(p.publishedAt, r.timeZone),
         value('views'),
         value('reach'),
         value('engagement'),
-        p.reason ?? '',
+        below ? '' : reason,
       ];
       let x = left;
       cols.forEach(([, w], i) => {
@@ -314,7 +319,8 @@ export function reportPdf(
         });
         x += w;
       });
-      y += 15;
+      if (below) put(doc, reason, left + 153, y + 15, width - 156, { size: 7, color: MUTED });
+      y += high;
       rule(doc, y, left, right);
     }
     y += 6;

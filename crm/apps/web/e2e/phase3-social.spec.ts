@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { expectAccessible, freshCode, loadFounder, signInPassword } from './helpers';
 
 /**
- * Social media management, simplified (ADR 0061): five screens, groups imported from a platform
+ * Social media management, simplified (ADR 0061): its screens, groups imported from a platform
  * export with a preview, a manual post with a photo, a daily schedule in Dubai time, and the
  * schedule and its history. Runs after phase0 on the same database.
  */
@@ -39,7 +39,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-test('five screens, groups from an export, and a daily post', async ({ page }) => {
+test('the screens, groups from an export, and a daily post', async ({ page }) => {
   await signInFounder(page);
   await page.goto('/social/manage?tab=accounts');
   const tabs = page.getByRole('tablist', { name: 'Social media' }).getByRole('tab');
@@ -122,4 +122,29 @@ test('five screens, groups from an export, and a daily post', async ({ page }) =
   await page.getByRole('tab', { name: 'Publishing History' }).click();
   await expect(page.getByRole('heading', { name: 'Publishing history' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Manual Action Required/ })).toBeVisible();
+});
+
+test('the report opens by day and by chosen days, and downloads', async ({ page }) => {
+  await signInFounder(page);
+  await page.goto('/social/manage?tab=report');
+  const table = page.getByRole('region', { name: 'By platform' });
+  for (const name of ['Facebook', 'Instagram', 'TikTok', 'LinkedIn', 'X', 'YouTube'])
+    await expect(table.getByRole('button', { name, exact: true })).toBeVisible();
+  // No account is connected here: a figure nobody has is said to be missing, not zero.
+  await expect(
+    table.getByRole('row', { name: /Threads/ }).getByText('Not connected'),
+  ).toBeVisible();
+  await expect(page.getByText(/Asia\/Dubai/)).toBeVisible();
+  await expectAccessible(page);
+
+  const query = 'period=custom&from=2026-01-01&to=2026-01-31';
+  const csv = await page.request.get(`/api/v1/social/report/export.csv?${query}`);
+  expect(csv.headers()['content-type']).toContain('text/csv');
+  const pdf = await page.request.get(`/api/v1/social/report/export.pdf?${query}`);
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+
+  await page.getByRole('tab', { name: 'Choose days' }).click();
+  await page.getByLabel('From').fill('2026-01-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-01-31');
+  await expect(page.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', /period=custom/);
 });

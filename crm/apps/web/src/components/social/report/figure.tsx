@@ -9,7 +9,8 @@ export function Change({ figure: x }: { figure: SocialReportFigure }) {
   const t = useTranslations('socialReport');
   const f = useFormatter();
   if (x.value === null || x.previous === null) return null;
-  if (x.value === x.previous) return <span className="text-xs text-muted">{t('same')}</span>;
+  if (x.value === x.previous)
+    return <span className="text-xs whitespace-nowrap text-muted">{t('same')}</span>;
   if (x.change === null)
     return <span className="text-xs text-muted">{t('before', { n: f.number(x.previous) })}</span>;
   return (
@@ -34,7 +35,7 @@ export function Figure({
   if (x.value === null)
     return x.reason ? (
       <span
-        className={cn('text-muted', big ? 'text-sm' : 'text-xs')}
+        className={cn('whitespace-nowrap text-muted', big ? 'text-sm' : 'text-xs')}
         title={t(`reason.${x.reason}`)}
       >
         {t('unavailable')}

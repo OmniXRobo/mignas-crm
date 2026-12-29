@@ -15,7 +15,7 @@ function scale(max: number): number[] {
   if (max <= 1) return [0, 1];
   if (max <= 4) return Array.from({ length: max + 1 }, (_, i) => i);
   const power = 10 ** Math.floor(Math.log10(max));
-  const top = [1, 2, 4, 5, 10].map((m) => m * power).find((v) => v >= max) ?? max;
+  const top = [1, 2, 4, 6, 8, 10].map((m) => m * power).find((v) => v >= max) ?? max;
   return [0, top / 2, top];
 }
 
@@ -31,7 +31,7 @@ export function Columns<K extends string>({
   wide,
 }: {
   title: string;
-  points: { label: string; values: Record<K, number | null> }[];
+  points: { label: string; short?: string; values: Record<K, number | null> }[];
   series: ChartSeries<K>[];
   /** What to say when a day has no figure. */
   missing: string;
@@ -193,7 +193,14 @@ export function Columns<K extends string>({
                   className="min-w-0 truncate text-center"
                   style={{ flex: `${String(Math.min(every, points.length - i))} 1 0` }}
                 >
-                  {p.label}
+                  {p.short ? (
+                    <>
+                      <span className="sm:hidden">{p.short}</span>
+                      <span className="max-sm:hidden">{p.label}</span>
+                    </>
+                  ) : (
+                    p.label
+                  )}
                 </span>
               ) : null,
             )}

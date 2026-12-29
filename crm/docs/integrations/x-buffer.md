@@ -77,7 +77,9 @@ verified: Buffer's exact video limits for X (the CRM checks X's 512 MB, 140 s) a
 
 ## Long captions
 
-A caption longer than one X post (280 weighted characters, links count 23) is sent as a thread:
+A caption longer than one X post (280 weighted characters, links count 23, an emoji 2) blocks
+scheduling, with a live counter. The person shortens it or chooses "send as a thread" (ADR 0074);
+schedules approved before that choice existed keep becoming threads. A thread is
 cut between paragraphs, then lines, sentences and words, with paragraphs repeated word for word
 (the hashtags and links a caption can carry twice) kept once. Only a caption that would need
 more than 25 posts goes to a person. A thread written in the composer is used as it is. In a thread the photos or video go on the first thread item
