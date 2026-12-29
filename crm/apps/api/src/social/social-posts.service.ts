@@ -15,6 +15,7 @@ import {
   nextPlanSlot,
   scopeFilter,
   SOCIAL_PLATFORM_INFO,
+  xCaptionProblem,
   type socialPlanInputSchema,
   type SocialPlanView,
   type socialPostDecisionSchema,
@@ -261,7 +262,9 @@ export class SocialPostsService {
     for (const c of input.captions ?? []) {
       const t = p.targets.find((x) => x.id === c.targetId);
       if (!t) throw Problem.validation([{ path: 'captions', message: 'Unknown account.' }]);
-      if (c.caption.length > SOCIAL_PLATFORM_INFO[t.platform].captionMax)
+      const long = t.platform === 'x' ? xCaptionProblem(c.caption, { threads: false }) : null;
+      if (long) throw Problem.validation([{ path: `captions.${c.targetId}`, message: long }]);
+      if (t.platform !== 'x' && c.caption.length > SOCIAL_PLATFORM_INFO[t.platform].captionMax)
         throw Problem.validation([
           {
             path: `captions.${c.targetId}`,
@@ -329,6 +332,8 @@ export class SocialPostsService {
           throw Problem.validation([
             { path: 'captions', message: `The ${t.account.name} post is empty.` },
           ]);
+        const long = t.platform === 'x' ? xCaptionProblem(t.caption, { threads: false }) : null;
+        if (long) throw Problem.validation([{ path: `captions.${t.id}`, message: long }]);
         if (t.platform === 'instagram' && !t.imageKey)
           throw Problem.validation([
             {

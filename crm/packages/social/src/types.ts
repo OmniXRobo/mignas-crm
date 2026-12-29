@@ -38,6 +38,8 @@ export interface Credentials {
   refreshToken?: string | null;
   /** ISO time the access token stops working; absent = does not expire (Meta Page token). */
   expiresAt?: string | null;
+  /** ISO time the refresh token ends, when the platform said so; absent = it did not. */
+  refreshExpiresAt?: string | null;
 }
 
 /** A DM or comment as the platforms describe it, normalised. */

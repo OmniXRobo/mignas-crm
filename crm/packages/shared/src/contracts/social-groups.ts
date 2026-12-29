@@ -728,6 +728,14 @@ export const HOLD_KINDS = [
 export type HoldKind = (typeof HOLD_KINDS)[number];
 export type HoldScope = 'account' | 'platform' | 'destination';
 
+/**
+ * Pauses the CRM lifts by itself after a wait (ADR 0074): the platform only asked for a break, or
+ * several posts failed in a row. The wait doubles each time it happens again within a day.
+ */
+export const SELF_LIFTING_HOLDS: readonly HoldKind[] = ['rate_limit', 'failures'];
+/** Pauses that end when the account is connected again; posts planned meanwhile wait. */
+export const RECONNECT_HOLDS: readonly HoldKind[] = ['token_expired', 'permission'];
+
 export interface HoldView {
   id: string;
   scope: HoldScope;
@@ -740,6 +748,11 @@ export interface HoldView {
   message: string;
   createdAt: string;
   createdBy: string | null;
+  /** When publishing is tried again by itself; null: a person must resume it. */
+  retryAt: string | null;
+  /** Posts waiting for this pause to end, and those left out because of it. */
+  waiting: number;
+  skipped: number;
   resolvedAt: string | null;
   resolvedBy: string | null;
   resolveNote: string | null;
@@ -749,6 +762,11 @@ export const holdResolveSchema = z.object({
   note: z.string().trim().min(3, 'Say what was checked.').max(500),
   /** The person checked on the platform that the account (or group) can post again. */
   confirmed: z.literal(true, { message: 'Confirm that you checked the account on the platform.' }),
+  /**
+   * What happens to posts whose time passed during the pause (ADR 0074): `skip` leaves them out,
+   * `send` sends them now, one after another with the usual gap between posts.
+   */
+  waiting: z.enum(['skip', 'send']).default('skip'),
 });
 
 export const holdCreateSchema = z

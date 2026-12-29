@@ -5,14 +5,19 @@ import {
   distribute,
   existingGroupTimes,
   groupStats,
+  holdCounts,
   holdText,
   libraryGroups,
   loadProtectionSettings,
+  loadPublishingSettings,
   openHold,
   openHolds,
   paceScope,
   rankGroups,
   recommendResult,
+  releaseAccountHold,
+  settlePost,
+  signInStatus,
 } from '@flydesk/social';
 import {
   GROUP_KINDS,
@@ -819,6 +824,11 @@ export class SocialGroupsService {
     actor: StaffActor,
     rows: Prisma.SocialPublishingHoldGetPayload<object>[],
   ): Promise<HoldView[]> {
+    const counts = new Map(
+      await Promise.all(
+        rows.map(async (r) => [r.id, await holdCounts(this.prisma.db, r)] as const),
+      ),
+    );
     const accountIds = rows.flatMap((r) => (r.accountId ? [r.accountId] : []));
     const destIds = rows.flatMap((r) => (r.destinationId ? [r.destinationId] : []));
     const userIds = [
@@ -864,6 +874,9 @@ export class SocialGroupsService {
       message: h.message,
       createdAt: h.createdAt.toISOString(),
       createdBy: h.createdBy ? (un.get(h.createdBy) ?? null) : null,
+      retryAt: h.resolvedAt ? null : (h.retryAt?.toISOString() ?? null),
+      waiting: counts.get(h.id)?.waiting ?? 0,
+      skipped: counts.get(h.id)?.skipped ?? 0,
       resolvedAt: h.resolvedAt?.toISOString() ?? null,
       resolvedBy: h.resolvedBy ? (un.get(h.resolvedBy) ?? null) : null,
       resolveNote: h.resolveNote,
@@ -915,7 +928,8 @@ export class SocialGroupsService {
   /**
    * Resumes publishing after a person confirmed the account can post again. An account must be
    * connected with a working sign-in (an expired or refused one must be connected again first).
-   * Publications whose time passed while paused are not sent late in a burst: they are skipped.
+   * Publications whose time passed while paused are never sent in a burst: the person chooses to
+   * send them one at a time or to leave them out (ADR 0074).
    */
   async resolveHold(
     actor: StaffActor,
@@ -938,7 +952,9 @@ export class SocialGroupsService {
       const tokenRow = a?.parentId ? page : a;
       if (!a?.enabled || !tokenRow?.enabled || !tokenRow.credentialsEnc)
         throw Problem.conflict('The account is switched off or disconnected: connect it first.');
-      if (tokenRow.tokenExpiresAt && tokenRow.tokenExpiresAt <= now)
+      // X and YouTube tokens last an hour or two and are renewed by the CRM: only a sign-in that
+      // cannot be renewed must be connected again (ADR 0074).
+      if (signInStatus(tokenRow, now).state === 'expired')
         throw Problem.conflict('The sign-in has expired: connect the account again first.');
       if (
         (h.kind === 'token_expired' || h.kind === 'permission') &&
@@ -950,39 +966,27 @@ export class SocialGroupsService {
           'The platform refused the sign-in or permission: connect the account again in Settings → Social media first.',
         );
     }
-    const settingsRow = await this.prisma.db.appSetting.findUnique({
-      where: {
-        organizationId_key: { organizationId: actor.organizationId, key: 'social.publishing' },
-      },
-    });
-    const catchUp =
-      ((settingsRow?.value as { catchUpMinutes?: number } | null)?.catchUpMinutes ?? 60) * 60_000;
-    const stale = new Date(now.getTime() - catchUp);
+    const settings = await loadPublishingSettings(this.prisma.db, actor.organizationId);
+    const stale = new Date(now.getTime() - settings.catchUpMinutes * 60_000);
+    const settle: string[] = [];
     await this.prisma.db.$transaction(async (tx) => {
-      const done = await tx.socialPublishingHold.updateMany({
-        where: { id, resolvedAt: null },
-        data: { resolvedAt: now, resolvedBy: actor.userId, resolveNote: body.note },
-      });
-      if (!done.count) throw Problem.conflict('This pause was already resumed.');
       let skipped: number;
+      let released = 0;
       if (h.scope === 'account' && h.accountId) {
-        const r = await tx.socialPostTarget.updateMany({
-          where: {
-            accountId: h.accountId,
-            status: 'pending',
-            post: { scheduledFor: { lt: stale } },
-          },
-          data: {
-            status: 'skipped',
-            error: 'Not sent: publishing on the account was paused at the time.',
-          },
-        });
-        skipped = r.count;
-        await tx.socialAccount.update({
-          where: { id: h.accountId },
-          data: { lastError: null, lastErrorAt: null },
-        });
+        const r = await releaseAccountHold(
+          tx,
+          { ...h, accountId: h.accountId },
+          { by: actor.userId, note: body.note, waiting: body.waiting, settings, now },
+        );
+        if (!r) throw Problem.conflict('This pause was already resumed.');
+        ({ skipped, released } = r);
+        settle.push(...r.postIds);
       } else {
+        const done = await tx.socialPublishingHold.updateMany({
+          where: { id, resolvedAt: null },
+          data: { resolvedAt: now, resolvedBy: actor.userId, resolveNote: body.note },
+        });
+        if (!done.count) throw Problem.conflict('This pause was already resumed.');
         const scope =
           h.scope === 'platform'
             ? { kind: h.platform ?? '' }
@@ -1019,8 +1023,10 @@ export class SocialGroupsService {
         kind: h.kind,
         note: body.note,
         skipped,
+        released,
       });
     });
+    for (const postId of settle) await settlePost(this.prisma.db, postId);
   }
 
   /**

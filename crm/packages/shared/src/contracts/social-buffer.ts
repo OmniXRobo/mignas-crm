@@ -104,6 +104,11 @@ export const bufferProviderOptionsSchema = z.object({
     .default([]),
   /** Pinterest: the board for this post; left out, the account's usual board. */
   pinterestBoardId: z.string().trim().min(1).max(200).nullable().optional(),
+  /**
+   * A caption over X's 280 characters is refused (ADR 0074) unless the person chose to send it as
+   * a thread of several X posts. Only through Buffer.
+   */
+  longAsThread: z.boolean().default(false),
 });
 export type BufferProviderOptions = z.output<typeof bufferProviderOptionsSchema>;
 
@@ -460,6 +465,22 @@ export function xThread(text: string, max = X_MAX_WEIGHT): string[] {
       return true;
     });
   return pack(paragraphs.join('\n\n'), 0, max);
+}
+
+/**
+ * Why this caption cannot go to X (ADR 0074), or null. X counts 280 weighted characters a post:
+ * links count 23, emoji and Arabic by X's own weights. `threads`: the account publishes through
+ * Buffer and the person chose to send long captions as a thread.
+ */
+export function xCaptionProblem(caption: string, opts: { threads: boolean }): string | null {
+  const w = xWeightedLength(caption.trim());
+  if (w <= X_MAX_WEIGHT) return null;
+  if (!opts.threads)
+    return `The X post is ${String(w)} characters with its links and hashtags; X allows ${String(X_MAX_WEIGHT)}. Shorten it by ${String(w - X_MAX_WEIGHT)}.`;
+  const parts = xThread(caption).length;
+  return parts > X_THREAD_MAX
+    ? `The caption needs ${String(parts)} X posts; a thread can have at most ${String(X_THREAD_MAX)}.`
+    : null;
 }
 
 /** Why an X post cannot go through Buffer as it is, or an empty list. */

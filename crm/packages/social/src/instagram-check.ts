@@ -208,7 +208,7 @@ export async function checkInstagramAccount(
  */
 export function isAuthError(text: string | null | undefined): boolean {
   if (!text) return false;
-  return /\bcode 190\b|\banswered 401\b|access token|sign-in .*expired|token .*expired|has expired/i.test(
+  return /\bcode 190\b|\banswered 401\b|access token|sign-in .*(?:expired|ended)|token .*expired|has expired/i.test(
     text,
   );
 }

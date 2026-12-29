@@ -32,6 +32,10 @@ import {
   pkcePair,
   SocialApiError,
   type StoredAiSettings,
+  loadPublishingSettings,
+  releaseAccountHold,
+  signInExpiresAt,
+  signInStatus,
 } from '@flydesk/social';
 import {
   type MetaCheckView,
@@ -77,6 +81,11 @@ interface OAuthState {
 
 type AccountRow = Awaited<ReturnType<PrismaService['db']['socialAccount']['findFirstOrThrow']>>;
 
+function signInView(a: AccountRow | null): SocialAccountView['signIn'] {
+  const s = a ? signInStatus(a) : { state: 'ok' as const, end: null };
+  return { state: s.state, expiresAt: s.end?.toISOString() ?? null };
+}
+
 /**
  * How an account looks in Settings. An Instagram account has no token of its own: it uses its
  * Facebook Page's, so it is only receiving while that Page is connected and switched on. An
@@ -105,6 +114,7 @@ export function accountView(a: AccountRow, parent: AccountRow | null = null): So
     parentId: a.parentId,
     verifiedAt: a.verifiedAt?.toISOString() ?? null,
     tokenExpiresAt: a.tokenExpiresAt?.toISOString() ?? null,
+    signIn: signInView(a.parentId ? parent : a),
     lastError: a.lastError,
     lastErrorAt: a.lastErrorAt?.toISOString() ?? null,
     connectedAt: a.createdAt.toISOString(),
@@ -525,8 +535,8 @@ export class SocialSetupService {
   /**
    * Lifts the publishing pauses that an expired or refused sign-in opened on these accounts, now
    * that the token was checked and works (ADR 0054, 0057). Pauses for other reasons (spam, rate
-   * limits, repeated failures) still wait for a person. As when a person resumes, publications
-   * whose time passed more than the catch-up window ago are skipped, not sent late in a burst.
+   * limits, repeated failures) end by themselves or wait for a person. What waited up to a day goes
+   * out one post at a time; older posts are left out with the reason (ADR 0074).
    */
   private async liftAuthHolds(
     tx: Prisma.TransactionClient,
@@ -538,52 +548,39 @@ export class SocialSetupService {
         organizationId: actor.organizationId,
         scope: 'account',
         accountId: { in: accountIds },
-        kind: 'token_expired',
+        kind: { in: ['token_expired', 'permission'] },
         resolvedAt: null,
       },
     });
     if (!holds.length) return 0;
-    const setting = await tx.appSetting.findUnique({
-      where: {
-        organizationId_key: { organizationId: actor.organizationId, key: 'social.publishing' },
-      },
-    });
-    const catchUp =
-      ((setting?.value as { catchUpMinutes?: number } | null)?.catchUpMinutes ?? 60) * 60_000;
-    const now = new Date();
-    const stale = new Date(now.getTime() - catchUp);
+    const settings = await loadPublishingSettings(tx, actor.organizationId);
     for (const h of holds) {
-      const done = await tx.socialPublishingHold.updateMany({
-        where: { id: h.id, resolvedAt: null },
-        data: {
-          resolvedAt: now,
-          resolvedBy: actor.userId,
-          resolveNote: 'Lifted automatically: Check connection passed with the current token.',
+      if (!h.accountId) continue;
+      const r = await releaseAccountHold(
+        tx,
+        { ...h, accountId: h.accountId },
+        {
+          by: actor.userId,
+          note: 'Lifted automatically: the account was checked and its sign-in works.',
+          waiting: 'recent',
+          settings,
+          now: new Date(),
         },
-      });
-      if (!done.count) continue;
-      const skipped = h.accountId
-        ? (
-            await tx.socialPostTarget.updateMany({
-              where: {
-                accountId: h.accountId,
-                status: 'pending',
-                post: { scheduledFor: { lt: stale } },
-              },
-              data: {
-                status: 'skipped',
-                error: 'Not sent: publishing on the account was paused at the time.',
-              },
-            })
-          ).count
-        : 0;
+      );
+      if (!r) continue;
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,
         actorId: actor.userId,
         action: 'social_hold.resolved',
         entityType: 'social_publishing_hold',
         entityId: h.id,
-        metadata: { scope: h.scope, kind: h.kind, automatic: true, skipped },
+        metadata: {
+          scope: h.scope,
+          kind: h.kind,
+          automatic: true,
+          released: r.released,
+          skipped: r.skipped,
+        },
       });
     }
     return holds.length;
@@ -879,6 +876,7 @@ export class SocialSetupService {
         );
       const credentialsEnc = encryptCredentials(this.crypto.keyring, creds);
       const tokenExpiresAt = creds.expiresAt ? new Date(creds.expiresAt) : null;
+      const signInEnd = signInExpiresAt(creds);
       await this.prisma.db.$transaction(async (tx) => {
         for (const f of found) {
           const row = await tx.socialAccount.upsert({
@@ -898,6 +896,7 @@ export class SocialSetupService {
               pictureUrl: f.pictureUrl,
               credentialsEnc,
               tokenExpiresAt,
+              signInExpiresAt: signInEnd,
               connectedBy: actor.userId,
               ...(profile ? { settings: LINKEDIN_PROFILE_SETTINGS } : {}),
             },
@@ -908,11 +907,15 @@ export class SocialSetupService {
               pictureUrl: f.pictureUrl,
               credentialsEnc,
               tokenExpiresAt,
+              signInExpiresAt: signInEnd,
+              expiryNotifiedAt: null,
               enabled: true,
               lastError: null,
               lastErrorAt: null,
             },
           });
+          // Connected again: the pause for the ended sign-in ends and what waited goes out.
+          await this.liftAuthHolds(tx, actor, [row.id]);
           await this.audit.recordIn(tx, {
             organizationId: actor.organizationId,
             actorId: actor.userId,
@@ -951,7 +954,14 @@ export class SocialSetupService {
     await this.prisma.db.$transaction(async (tx) => {
       await tx.socialAccount.updateMany({
         where: { OR: [{ id: row.id }, { parentId: row.id }] },
-        data: { credentialsEnc: null, enabled: false, subscribedAt: null, tokenExpiresAt: null },
+        data: {
+          credentialsEnc: null,
+          enabled: false,
+          subscribedAt: null,
+          tokenExpiresAt: null,
+          signInExpiresAt: null,
+          expiryNotifiedAt: null,
+        },
       });
       await this.audit.recordIn(tx, {
         organizationId: actor.organizationId,

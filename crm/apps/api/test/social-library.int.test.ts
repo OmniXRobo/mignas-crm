@@ -421,7 +421,26 @@ describe('publishing', () => {
         .body as SocialContentView[]
     )[0];
     const before = published.length;
-    await schedule({ contentId: c?.id, kind: 'now', accountIds: [accountId] });
+    // Refused when it is scheduled, naming the post it repeats (ADR 0074)…
+    const refused = await manager
+      .post('/api/v1/social/library/schedules')
+      .send({ contentId: c?.id, kind: 'now', accountIds: [accountId] })
+      .expect(409);
+    expect(JSON.stringify(refused.body)).toContain('Duplicate post');
+    // …and skipped when it runs, for schedules made before that check.
+    const { organizationId } = await db.socialAccount.findUniqueOrThrow({
+      where: { id: accountId },
+    });
+    await db.socialSchedule.create({
+      data: {
+        organizationId,
+        contentId: c?.id ?? '',
+        kind: 'now',
+        status: 'active',
+        accountIds: [accountId],
+        nextRunAt: new Date(),
+      },
+    });
     await sweepSchedules(deps());
     await sweepPublish(deps());
     expect(published.length).toBe(before);
@@ -527,15 +546,16 @@ describe('publishing', () => {
     await sweepSchedules(deps());
     const t0 = Date.now();
     let failed = 0;
-    for (let i = 0; i < 3; i++)
-      failed += (await sweepPublish(deps(), new Date(t0 + i * 10 * 60_000))).failed;
+    // A temporary problem at the platform gets six tries, further and further apart.
+    for (let i = 0; i < 6; i++)
+      failed += (await sweepPublish(deps(), new Date(t0 + i * 31 * 60_000))).failed;
     expect(failed).toBe(1);
     const row = (
       (await manager.get('/api/v1/social/library/history?status=failed').expect(200)).body as {
         rows: SocialHistoryRow[];
       }
     ).rows.find((r) => r.contentId === c.id);
-    expect(row).toMatchObject({ status: 'failed', attempts: 3 });
+    expect(row).toMatchObject({ status: 'failed', attempts: 6 });
     expect(row?.error).toContain('unexpected error');
     await manager.post(`/api/v1/social/library/history/${row?.targetId ?? ''}/retry`).expect(204);
     const target = await db.socialPostTarget.findUniqueOrThrow({
@@ -716,7 +736,7 @@ describe('schedules', () => {
     await manager
       .post('/api/v1/social/library/calendar/move')
       .send({ postId: e?.postId, version: e?.version, scheduledFor: later })
-      .expect(204);
+      .expect(200);
     const post = await db.socialPost.findUniqueOrThrow({ where: { id: e?.postId ?? '' } });
     expect(post.scheduledFor.toISOString()).toBe(later);
     // The old version is refused.

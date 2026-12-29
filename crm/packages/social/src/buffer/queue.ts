@@ -24,6 +24,7 @@ import {
 } from '@flydesk/shared';
 import { loadPublishingSettings } from '../library.js';
 import { isOwnPhotoKey, settlePost } from '../posts.js';
+import { targetTime } from '../slots.js';
 import type { SocialDeps } from '../types.js';
 import {
   BufferClient,
@@ -398,6 +399,8 @@ export async function enqueueBufferJobs(
       bufferJob: null,
       account: { publishVia: 'buffer' },
       post: { status: { in: ['scheduled', 'publishing'] }, scheduledFor: { lte: horizon } },
+      // Moved to keep the gap between posts (ADR 0074).
+      OR: [{ notBefore: null }, { notBefore: { lte: horizon } }],
     },
     include: { post: { select: { id: true, scheduledFor: true, providerOptions: true } } },
     take: 50,
@@ -408,13 +411,14 @@ export async function enqueueBufferJobs(
       where: { organizationId: i.organizationId, accountId: t.accountId, authorized: true },
     });
     const opts = bufferProviderOptionsSchema.safeParse(t.post.providerOptions ?? {});
-    const o = opts.success ? opts.data : { bufferMode: 'exact' as const, thread: [] };
-    // A caption longer than one X post goes out as a thread, unless one was written by hand.
+    const o = opts.success ? opts.data : bufferProviderOptionsSchema.parse({});
+    // A caption longer than one X post goes out as a thread only when a person chose that
+    // (ADR 0074), unless one was written by hand; otherwise the queue holds it for review.
     // TikTok and Pinterest have no threads: a long caption is shortened to what they take.
     const [text = t.caption, ...more] =
       t.platform === 'tiktok' || t.platform === 'pinterest'
         ? [bufferCaption(t.platform, t.caption)]
-        : o.thread.length
+        : o.thread.length || !o.longAsThread
           ? [t.caption]
           : xThread(t.caption);
     const thread = t.platform === 'x' && o.thread.length ? o.thread : more;
@@ -432,7 +436,7 @@ export async function enqueueBufferJobs(
           status: channel ? 'waiting_for_buffer' : 'connection_expired',
           note: channel ? null : 'No authorised Buffer channel is linked to this account.',
           mode: o.bufferMode,
-          dueAt: t.post.scheduledFor,
+          dueAt: targetTime(t),
           text,
           thread,
           contentHash: contentHash(text, thread, media),
