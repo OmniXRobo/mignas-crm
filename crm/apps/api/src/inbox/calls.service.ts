@@ -15,10 +15,22 @@ const TOKEN_CONTEXT = 'channel_account.access_token';
 const CALL_PERMISSION_TEXT = 'We would like to call you on WhatsApp. Tap below to allow our calls.';
 
 type CallRow = Prisma.CallGetPayload<{
-  include: { conversation: { include: { contact: { include: { identities: true } } } } };
+  include: {
+    conversation: {
+      include: {
+        contact: { include: { identities: true } };
+        channelAccount: { select: { onBusinessApp: true; ownerUserId: true } };
+      };
+    };
+  };
 }>;
 const withContact = {
-  conversation: { include: { contact: { include: { identities: true } } } },
+  conversation: {
+    include: {
+      contact: { include: { identities: true } },
+      channelAccount: { select: { onBusinessApp: true, ownerUserId: true } },
+    },
+  },
 } as const;
 
 /**

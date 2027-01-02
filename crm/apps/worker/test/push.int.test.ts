@@ -1,8 +1,9 @@
 import { createPrismaClient, type PrismaClient } from '@flydesk/db';
 import { processWebhookInbox } from '@flydesk/inbox';
+import type { StaffPrincipal } from '@flydesk/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { PushMessage, PushSender, SendResult } from '../src/fcm.js';
-import { prunePushSent, sweepAppointmentAlerts, sweepPush } from '../src/jobs/push.js';
+import { prunePushSent, recipients, sweepAppointmentAlerts, sweepPush } from '../src/jobs/push.js';
 
 /** New-chat notifications (ADR 0029) on a real database, with Firebase replaced by a recorder. */
 const WABA = '700000000301';
@@ -128,6 +129,29 @@ beforeEach(async () => {
 });
 
 describe('new-chat notifications', () => {
+  it('never tells colleagues about a chat on a consultant’s own WhatsApp', () => {
+    const person = (userId: string): StaffPrincipal => ({
+      kind: 'staff',
+      userId,
+      organizationId: orgId,
+      branchId,
+      departmentIds: [salesId],
+      teamIds: [],
+      grants: [{ key: 'conversation.read', scope: 'own' }],
+    });
+    const chat = (channelAccount: { onBusinessApp: boolean; ownerUserId: string | null }) =>
+      recipients([person('owner'), person('colleague')], {
+        id: 'chat',
+        organizationId: orgId,
+        branchId,
+        assigneeId: null,
+        departmentId: null,
+        channelAccount,
+      }).map((p) => p.userId);
+    expect(chat({ onBusinessApp: true, ownerUserId: 'owner' })).toEqual(['owner']);
+    expect(chat({ onBusinessApp: false, ownerUserId: null })).toEqual(['owner', 'colleague']);
+  });
+
   it('tells everyone who can see an unassigned chat, once, with sound-ready content', async () => {
     seller = await staff('staff', salesId);
     otherSeller = await staff('staff', salesId);

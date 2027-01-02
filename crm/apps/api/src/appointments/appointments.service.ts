@@ -43,6 +43,7 @@ type Row = Prisma.AppointmentGetPayload<{
         assigneeId: true;
         departmentId: true;
         branchId: true;
+        channelAccount: { select: { onBusinessApp: true; ownerUserId: true } };
         contact: {
           select: {
             id: true;
@@ -61,6 +62,7 @@ const INCLUDE = {
       assigneeId: true,
       departmentId: true,
       branchId: true,
+      channelAccount: { select: { onBusinessApp: true, ownerUserId: true } },
       contact: {
         select: {
           id: true,

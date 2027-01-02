@@ -163,6 +163,8 @@ Test matrix: for each role × resource × action × scope, a fixture world (two 
 
 The Founder can also see the code of, reconnect and unlink any number. Nobody else can.
 
+Chats on a consultant's own number are seen by that consultant and by roles that read every chat (`conversation.read` at `all`). They never enter the open queue, even when nobody holds them.
+
 ## Company email (ADR 0065)
 
 | Resource · action                                             | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |

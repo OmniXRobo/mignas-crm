@@ -101,8 +101,22 @@ export class InboxService {
           OR: [
             { assigneeId: actor.userId },
             // The open queue: chats nobody holds yet, on the number's department or no department.
-            { assigneeId: null, departmentId: { in: [...actor.departmentIds] } },
-            { assigneeId: null, departmentId: null },
+            // Never a colleague's own WhatsApp: only its owner and managers see those (ADR 0073).
+            {
+              assigneeId: null,
+              AND: [
+                {
+                  OR: [{ departmentId: { in: [...actor.departmentIds] } }, { departmentId: null }],
+                },
+                {
+                  OR: [
+                    { channelAccount: { onBusinessApp: false } },
+                    { channelAccount: { ownerUserId: null } },
+                    { channelAccount: { ownerUserId: actor.userId } },
+                  ],
+                },
+              ],
+            },
           ],
         };
     }
@@ -111,7 +125,12 @@ export class InboxService {
   allowed(
     actor: StaffActor,
     key: PermissionKey,
-    c: Row | { assigneeId: string | null; departmentId: string | null; branchId: string },
+    c: {
+      assigneeId: string | null;
+      departmentId: string | null;
+      branchId: string;
+      channelAccount: { onBusinessApp: boolean; ownerUserId: string | null };
+    },
   ): boolean {
     const f = scopeFilter(actor, key);
     if (!f) return false;
@@ -127,6 +146,9 @@ export class InboxService {
         return (
           c.assigneeId === actor.userId ||
           (c.assigneeId === null &&
+            (!c.channelAccount.onBusinessApp ||
+              c.channelAccount.ownerUserId === null ||
+              c.channelAccount.ownerUserId === actor.userId) &&
             (c.departmentId === null || actor.departmentIds.includes(c.departmentId)))
         );
     }
@@ -1272,7 +1294,12 @@ export class InboxService {
    */
   private mayUseQr(
     actor: StaffActor,
-    a: { ownerUserId: string | null; departmentId: string | null; branchId: string },
+    a: {
+      onBusinessApp: boolean;
+      ownerUserId: string | null;
+      departmentId: string | null;
+      branchId: string;
+    },
   ): boolean {
     return (
       a.ownerUserId !== null &&
@@ -1280,6 +1307,7 @@ export class InboxService {
         assigneeId: a.ownerUserId,
         departmentId: a.departmentId,
         branchId: a.branchId,
+        channelAccount: a,
       })
     );
   }
@@ -1395,7 +1423,9 @@ export class InboxService {
       return { conversation, created: !existing };
     });
     // An existing chat with a colleague stays theirs; say so without naming anyone.
-    if (!this.allowed(actor, 'conversation.read', result.conversation))
+    if (
+      !this.allowed(actor, 'conversation.read', { ...result.conversation, channelAccount: account })
+    )
       throw Problem.conflict('A colleague is already looking after this customer.');
     return { conversationId: result.conversation.id, created: result.created };
   }
@@ -1484,7 +1514,12 @@ export class InboxService {
         created: !existing,
       };
     });
-    if (!this.allowed(actor, 'conversation.read', result.conversation))
+    if (
+      !this.allowed(actor, 'conversation.read', {
+        ...result.conversation, // The main number, never a consultant's own.
+        channelAccount: { onBusinessApp: false, ownerUserId: null },
+      })
+    )
       throw Problem.conflict('A colleague is already looking after this customer.');
     return { conversationId: result.conversation.id, created: result.created };
   }
