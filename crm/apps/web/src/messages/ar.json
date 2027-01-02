@@ -4075,7 +4075,21 @@
     "connectedOn": "منذ {when}",
     "remove": "إزالة",
     "removeTitle": "إزالة صندوق بريد {name}؟",
-    "removeHelp": "لن يرى بريده في النظام حتى يربطه مرة أخرى. يبقى بريده على خادم البريد."
+    "removeHelp": "لن يرى بريده في النظام حتى يربطه مرة أخرى. يبقى بريده على خادم البريد.",
+    "signatureImage": "صورة التوقيع",
+    "signatureImageAlt": "صورة توقيعك",
+    "signatureImageNone": "لا توجد صورة بعد. أضف صورتك أو شعار الشركة لتظهر تحت توقيعك.",
+    "signatureImageUpload": "إضافة صورة",
+    "signatureImageReplace": "تغيير الصورة",
+    "signatureImageRemove": "إزالة الصورة",
+    "signatureImageHint": "PNG أو JPEG، حتى 300 كيلوبايت. تظهر تحت توقيعك بعرض 240 بكسل كحد أقصى، وتُرسل داخل كل رسالة، فيراها الناس دون تنزيل الصور.",
+    "signatureImageTooBig": "حجم هذه الصورة أكبر من 300 كيلوبايت. احفظها بحجم أصغر وحاول مرة أخرى.",
+    "signatureImageSaved": "تم حفظ صورة التوقيع",
+    "signatureImageRemoved": "تمت إزالة صورة التوقيع",
+    "signatureImageIncluded": "تُضاف صورة توقيعك تحت التوقيع.",
+    "signatureImageLeftOut": "لن تُضاف صورة توقيعك إلى هذه الرسالة.",
+    "signatureImageLeaveOut": "عدم إضافتها",
+    "signatureImageAddBack": "إضافتها"
   },
   "leadRegister": {
     "tab": {

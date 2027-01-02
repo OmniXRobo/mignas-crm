@@ -137,6 +137,7 @@ settings (ADR 0036). Dubai WhatsApp number +971 58 543 4383, contact info.mignas
 | M45 | Connected apps: API keys for outside programs             | ✅     | ADR 0072; migration 0049; integration tested, first real app to be connected               |
 | M46 | Consultant WhatsApp by QR code, until Meta approves       | 🟡     | ADR 0073; migration 0050; tested with a fake phone, first real scan to be checked          |
 | M47 | Social media report; posting pauses, overlaps, duplicates | ✅     | ADR 0074; migration 0051; /social/report; figures to be compared after the first live sync |
+| M48 | Signature picture in company email                        | ✅     | ADR 0065; migration 0052; photo or logo inside each sent email, under the signature        |
 | M11 | Branding, server, Meta app, Android and iPhone apps       | ⬜     |                                                                                            |
 
 Not possible with Meta's API: posting WhatsApp Status or Channel updates, receiving live location, sending from a

@@ -13,10 +13,11 @@ import {
   Put,
   Query,
   Res,
+  UploadedFile,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import {
@@ -34,6 +35,7 @@ import {
   mailServerSchema,
   type MailServerView,
   type MyMailboxView,
+  SIGNATURE_IMAGE_MAX_BYTES,
 } from '@flydesk/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -123,6 +125,40 @@ export class EmailController {
   @HttpCode(204)
   async disconnect(@Staff() actor: StaffActor): Promise<void> {
     await this.email.disconnect(actor);
+  }
+
+  /** The photo or logo under the caller's signature (multipart, one file as `file`). */
+  @Can('email.use')
+  @Post('mailbox/signature-image')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    // One byte over the limit still arrives, so the service can say what the limit is.
+    FileInterceptor('file', { limits: { fileSize: SIGNATURE_IMAGE_MAX_BYTES + 1, files: 1 } }),
+  )
+  setSignatureImage(
+    @Staff() actor: StaffActor,
+    @UploadedFile() file: UploadedMailFile | undefined,
+  ): Promise<MyMailboxView> {
+    return this.email.setSignatureImage(actor, file);
+  }
+
+  @Can('email.use')
+  @Delete('mailbox/signature-image')
+  removeSignatureImage(@Staff() actor: StaffActor): Promise<MyMailboxView> {
+    return this.email.removeSignatureImage(actor);
+  }
+
+  @Can('email.use')
+  @Get('mailbox/signature-image')
+  async signatureImage(@Staff() actor: StaffActor, @Res() res: Response): Promise<void> {
+    const file = await this.email.signatureImageFile(actor);
+    sendStoredFile(res, {
+      body: Readable.from(file.content),
+      fileName: file.contentType === 'image/png' ? 'signature.png' : 'signature.jpg',
+      mimeType: file.contentType,
+      contentLength: file.content.length,
+    });
   }
 
   @Can('email.use')

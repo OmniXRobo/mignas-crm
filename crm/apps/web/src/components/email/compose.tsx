@@ -6,9 +6,10 @@ import {
   type MailMessageView,
   type MailRef,
   type MailSendResult,
+  type SignatureImageView,
 } from '@flydesk/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, X } from 'lucide-react';
+import { ImageOff, ImagePlus, Paperclip, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { ApiError, upload } from '@/lib/api';
@@ -115,11 +116,13 @@ export function ComposeDialog({
   onClose,
   address,
   signature,
+  signatureImage,
 }: {
   start: ComposeStart | null;
   onClose: () => void;
   address: string;
   signature: string;
+  signatureImage: SignatureImageView | null;
 }) {
   const t = useTranslations('email');
   return (
@@ -144,6 +147,7 @@ export function ComposeDialog({
           start={start}
           address={address}
           signature={signature}
+          signatureImage={signatureImage}
           onSent={onClose}
         />
       ) : null}
@@ -155,11 +159,13 @@ function ComposeForm({
   start,
   address,
   signature,
+  signatureImage,
   onSent,
 }: {
   start: ComposeStart;
   address: string;
   signature: string;
+  signatureImage: SignatureImageView | null;
   onSent: () => void;
 }) {
   const t = useTranslations('email');
@@ -168,6 +174,7 @@ function ComposeForm({
   const initial = useStartDraft(address, signature);
   const [draft, setDraft] = useState<Draft>(() => initial(start));
   const [files, setFiles] = useState<File[]>([]);
+  const [withPicture, setWithPicture] = useState(Boolean(signatureImage));
   const [showCc, setShowCc] = useState(Boolean(draft.cc));
   const [progress, setProgress] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -188,6 +195,7 @@ function ComposeForm({
           body: draft.body,
           ...(draft.replyTo ? { replyTo: draft.replyTo } : {}),
           ...(draft.forwardOf ? { forwardOf: draft.forwardOf } : {}),
+          signatureImage: Boolean(signatureImage) && withPicture,
         }),
       );
       for (const f of files) form.append('files', f, f.name);
@@ -255,6 +263,35 @@ function ComposeForm({
           />
         )}
       </Field>
+      {signatureImage ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface2 px-3 py-2">
+          {withPicture ? (
+            <img
+              src={`/api/v1/email/mailbox/signature-image?v=${encodeURIComponent(signatureImage.updatedAt)}`}
+              alt={t('signatureImageAlt')}
+              width={Math.min(signatureImage.showWidth, 160)}
+              className="h-auto max-w-full rounded bg-white"
+            />
+          ) : null}
+          <p className="min-w-0 flex-1 text-xs text-muted">
+            {withPicture ? t('signatureImageIncluded') : t('signatureImageLeftOut')}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setWithPicture(!withPicture);
+            }}
+          >
+            {withPicture ? (
+              <ImageOff className="size-4" aria-hidden />
+            ) : (
+              <ImagePlus className="size-4" aria-hidden />
+            )}
+            {withPicture ? t('signatureImageLeaveOut') : t('signatureImageAddBack')}
+          </Button>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-2">
         {forwarded.length || files.length ? (

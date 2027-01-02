@@ -1802,50 +1802,50 @@ model SocialOAuthApp {
 /// One connected page, profile or channel (a Facebook Page, its Instagram account, a LinkedIn page,
 /// an X account, a YouTube channel).
 model SocialAccount {
-  id             String         @id @default(uuid(7)) @db.Uuid
-  organizationId String         @map("organization_id") @db.Uuid
-  platform       SocialPlatform
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  platform         SocialPlatform
   /// The platform's own id (Page id, Instagram user id, X user id, channel id, organization id).
-  externalId     String         @map("external_id")
-  name           String
-  handle         String?
-  pictureUrl     String?        @map("picture_url")
+  externalId       String         @map("external_id")
+  name             String
+  handle           String?
+  pictureUrl       String?        @map("picture_url")
   /// An Instagram account reached through a Facebook Page: that Page's account.
-  parentId       String?        @map("parent_id") @db.Uuid
+  parentId         String?        @map("parent_id") @db.Uuid
   /// Tokens as JSON { accessToken, refreshToken?, expiresAt? }, AES-256-GCM
   /// (context `social_account.credentials`). Null once disconnected.
-  credentialsEnc Bytes?         @map("credentials_enc")
-  tokenExpiresAt DateTime?      @map("token_expires_at") @db.Timestamptz(3)
+  credentialsEnc   Bytes?         @map("credentials_enc")
+  tokenExpiresAt   DateTime?      @map("token_expires_at") @db.Timestamptz(3)
   /// Non-secret platform details. LinkedIn: `{ kind: "profile" }` for a personal profile (the
   /// external id is then the member id), otherwise a company page.
-  settings       Json           @default("{}")
-  enabled        Boolean        @default(true)
+  settings         Json           @default("{}")
+  enabled          Boolean        @default(true)
   /// The platform sends this account's messages and comments to our webhook.
-  subscribedAt   DateTime?      @map("subscribed_at") @db.Timestamptz(3)
+  subscribedAt     DateTime?      @map("subscribed_at") @db.Timestamptz(3)
   /// Accounts read by asking the platform (YouTube, X, LinkedIn): when, and where we got to.
-  lastPolledAt   DateTime?      @map("last_polled_at") @db.Timestamptz(3)
-  pollState      Json           @default("{}") @map("poll_state")
-  lastError      String?        @map("last_error")
-  lastErrorAt    DateTime?      @map("last_error_at") @db.Timestamptz(3)
+  lastPolledAt     DateTime?      @map("last_polled_at") @db.Timestamptz(3)
+  pollState        Json           @default("{}") @map("poll_state")
+  lastError        String?        @map("last_error")
+  lastErrorAt      DateTime?      @map("last_error_at") @db.Timestamptz(3)
   /// When Check connection (or a reconnect) last passed with the token the account uses (ADR 0057).
-  verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(3)
-  connectedBy    String?        @map("connected_by") @db.Uuid
+  verifiedAt       DateTime?      @map("verified_at") @db.Timestamptz(3)
+  connectedBy      String?        @map("connected_by") @db.Uuid
   /// When a person must connect the account again (ADR 0074): the refresh token's own end when the
   /// platform told us, or the access token's when it cannot be refreshed. Null: not known, or never.
-  signInExpiresAt DateTime?     @map("sign_in_expires_at") @db.Timestamptz(3)
+  signInExpiresAt  DateTime?      @map("sign_in_expires_at") @db.Timestamptz(3)
   /// Managers were warned that the sign-in is about to end (cleared by connecting again).
-  expiryNotifiedAt DateTime?    @map("expiry_notified_at") @db.Timestamptz(3)
+  expiryNotifiedAt DateTime?      @map("expiry_notified_at") @db.Timestamptz(3)
   /// The hourly metrics sync (ADR 0074): last time it worked, and why it did not since.
-  metricsSyncedAt DateTime?     @map("metrics_synced_at") @db.Timestamptz(3)
-  metricsTriedAt DateTime?      @map("metrics_tried_at") @db.Timestamptz(3)
-  metricsError   String?        @map("metrics_error")
+  metricsSyncedAt  DateTime?      @map("metrics_synced_at") @db.Timestamptz(3)
+  metricsTriedAt   DateTime?      @map("metrics_tried_at") @db.Timestamptz(3)
+  metricsError     String?        @map("metrics_error")
   /// X only (ADR 0070): `direct` publishes with the account's own X API token; `buffer` routes
   /// every publication through the business's Buffer integration. Never both for one post.
-  publishVia     String         @default("direct") @map("publish_via")
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  publishVia       String         @default("direct") @map("publish_via")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization           @relation(fields: [organizationId], references: [id])
+  organization Organization               @relation(fields: [organizationId], references: [id])
   threads      SocialThread[]
   targets      SocialPostTarget[]
   holds        SocialPublishingHold[]
@@ -2003,8 +2003,8 @@ model SocialPostTarget {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  post      SocialPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
-  account   SocialAccount    @relation(fields: [accountId], references: [id])
+  post      SocialPost        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account   SocialAccount     @relation(fields: [accountId], references: [id])
   bufferJob SocialBufferJob?
   metrics   SocialPostMetric?
 
@@ -3023,21 +3023,29 @@ model MailServer {
 /// One person's company mailbox (ADR 0065). The password is encrypted with FieldCrypto; the mail
 /// itself stays on the mail server and is read live over IMAP.
 model MailAccount {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  branchId       String    @map("branch_id") @db.Uuid
-  userId         String    @unique @map("user_id") @db.Uuid
-  address        String
-  displayName    String    @default("") @map("display_name")
-  passwordEnc    Bytes     @map("password_enc")
-  signature      String    @default("")
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  organizationId          String    @map("organization_id") @db.Uuid
+  branchId                String    @map("branch_id") @db.Uuid
+  userId                  String    @unique @map("user_id") @db.Uuid
+  address                 String
+  displayName             String    @default("") @map("display_name")
+  passwordEnc             Bytes     @map("password_enc")
+  signature               String    @default("")
+  /// A photo or logo sent under the signature (PNG or JPEG, at most 300 KB), kept with the account
+  /// so it goes when the mailbox is disconnected.
+  signatureImage          Bytes?    @map("signature_image")
+  signatureImageType      String?   @map("signature_image_type")
+  signatureImageWidth     Int?      @map("signature_image_width")
+  signatureImageHeight    Int?      @map("signature_image_height")
+  signatureImageSize      Int?      @map("signature_image_size")
+  signatureImageUpdatedAt DateTime? @map("signature_image_updated_at") @db.Timestamptz(3)
   /// connected or error (the server refused the password or could not be reached).
-  status         String    @default("connected")
-  lastError      String?   @map("last_error")
-  lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(3)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  version        Int       @default(1)
+  status                  String    @default("connected")
+  lastError               String?   @map("last_error")
+  lastCheckedAt           DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  version                 Int       @default(1)
 
   user User @relation(fields: [userId], references: [id])
 

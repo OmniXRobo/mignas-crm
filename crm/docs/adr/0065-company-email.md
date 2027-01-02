@@ -43,7 +43,16 @@ receive and send email, and use their own signature.
   30 messages a minute per person, 50 recipients and 20 MB of attachments a message.
 - **Signature** is plain text, put into the message box (above any quoted text) so the person
   can still change it before sending. Messages go out as plain text with a matching HTML part.
-- **Audit:** `mail_server.saved`, `mail_account.connected|updated|disconnected`, `mail.sent`
+- **Signature picture** (migration 0052): each person may add one photo or logo, PNG or JPEG, at
+  most 300 KB and 16 to 2000 pixels a side. Its bytes decide what it is (never the file name or
+  the type the browser sends); it is virus-scanned and kept in the mailbox row, so disconnecting
+  removes it. It goes inside the message as an inline part (`cid:`), not as a link, so readers see
+  it without loading remote pictures and nobody learns when mail is opened. The HTML part puts it
+  right under the signature text where the body still has it (above any quote), otherwise at the
+  end; it is shown at most 240 pixels wide. The person sees it in the message box and can leave it
+  out of one message. Only the owner can read it back.
+- **Audit:** `mail_server.saved`, `mail_account.connected|updated|disconnected`,
+  `mail_account.signature_image_added|replaced|removed` (type, size in pixels and bytes), `mail.sent`
   (message id, number of recipients and attachments; never passwords, addresses of recipients
   or text).
 - **Module:** `company_email` (ADR 0036), on by default; switched off, the menu, pages and API
@@ -55,7 +64,7 @@ receive and send email, and use their own signature.
   provider keeps it.
 - New mail shows within a minute (the inbox and the menu count refresh every minute or two);
   there is no push from the mail server.
-- Rich-text (HTML) composing and HTML signatures with pictures are not included; drafts are not
-  saved from the CRM.
+- Rich-text (HTML) composing and HTML signatures are not included (the signature is text plus at
+  most one picture); drafts are not saved from the CRM.
 - Test-only switches `MAIL_ALLOW_PRIVATE_HOSTS` and `MAIL_TLS_REJECT_UNAUTHORIZED=false` let the
   tests use a local GreenMail server; the API refuses both in production.

@@ -5,13 +5,16 @@ import {
   type MailboxStatus,
   type MailServerView,
   type MyMailboxView,
+  SIGNATURE_IMAGE_MAX_BYTES,
+  type SignatureImageView,
   type SmtpSecurity,
 } from '@flydesk/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, ServerCog } from 'lucide-react';
+import { ImageUp, Mail, ServerCog, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, upload } from '@/lib/api';
+import { cn } from '../ui/cn';
 import { useDates } from '@/lib/format';
 import { useMe } from '@/lib/me';
 import { useToast } from '../toast';
@@ -243,9 +246,93 @@ export function MyMailboxCard({ onConnected }: { onConnected?: () => void }) {
               </div>
             </div>
           )}
+          {mailbox ? <SignatureImageField image={mailbox.signatureImage} /> : null}
         </>
       )}
     </Card>
+  );
+}
+
+/**
+ * A photo or logo under the signature: PNG or JPEG, up to 300 KB. It goes inside every message
+ * sent from the CRM, so readers see it without loading pictures.
+ */
+function SignatureImageField({ image }: { image: SignatureImageView | null }) {
+  const t = useTranslations('email');
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [tooBig, setTooBig] = useState(false);
+  const change = useMutation({
+    mutationFn: (file: File | null) => {
+      if (!file) return api<MyMailboxView>('/email/mailbox/signature-image', { method: 'DELETE' });
+      const form = new FormData();
+      form.append('file', file, file.name);
+      return upload<MyMailboxView>('/email/mailbox/signature-image', form);
+    },
+    onSuccess: (data, file) => {
+      qc.setQueryData(MAILBOX_KEY, data);
+      toast(file ? t('signatureImageSaved') : t('signatureImageRemoved'), 'success');
+    },
+  });
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
+      <p className="text-sm font-medium">{t('signatureImage')}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        {image ? (
+          <img
+            src={`/api/v1/email/mailbox/signature-image?v=${encodeURIComponent(image.updatedAt)}`}
+            alt={t('signatureImageAlt')}
+            width={image.showWidth}
+            height={image.showHeight}
+            className="h-auto max-w-full rounded border border-line bg-white"
+          />
+        ) : (
+          <p className="text-sm text-muted">{t('signatureImageNone')}</p>
+        )}
+        <label
+          className={cn(
+            'inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface2 px-3 text-sm',
+            change.isPending && 'pointer-events-none opacity-60',
+          )}
+        >
+          <ImageUp className="size-4" aria-hidden />
+          {image ? t('signatureImageReplace') : t('signatureImageUpload')}
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            className="sr-only"
+            disabled={change.isPending}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              setTooBig(f.size > SIGNATURE_IMAGE_MAX_BYTES);
+              if (f.size <= SIGNATURE_IMAGE_MAX_BYTES) change.mutate(f);
+            }}
+          />
+        </label>
+        {image ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            busy={change.isPending && change.variables === null}
+            onClick={() => {
+              change.mutate(null);
+            }}
+          >
+            <Trash2 className="size-4" aria-hidden />
+            {t('signatureImageRemove')}
+          </Button>
+        ) : null}
+      </div>
+      <p className="text-xs text-muted">{t('signatureImageHint')}</p>
+      {tooBig ? (
+        <p className="text-sm text-danger" role="alert">
+          {t('signatureImageTooBig')}
+        </p>
+      ) : null}
+      <ProblemNote error={change.error} />
+    </div>
   );
 }
 

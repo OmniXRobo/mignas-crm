@@ -78,6 +78,26 @@ export const mailboxConnectSchema = z.object({
 });
 export type MailboxConnectInput = z.infer<typeof mailboxConnectSchema>;
 
+/** A photo or logo under the signature: PNG or JPEG, sent inside each message (not linked). */
+export const SIGNATURE_IMAGE_MAX_BYTES = 300 * 1024;
+export const SIGNATURE_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const;
+/** Shown at most this wide in sent mail, height in proportion; a larger file stays sharp. */
+export const SIGNATURE_IMAGE_SHOW_MAX_WIDTH = 240;
+/** Smallest and largest picture accepted, in pixels on either side. */
+export const SIGNATURE_IMAGE_MIN_SIDE = 16;
+export const SIGNATURE_IMAGE_MAX_SIDE = 2000;
+
+export interface SignatureImageView {
+  contentType: (typeof SIGNATURE_IMAGE_TYPES)[number];
+  width: number;
+  height: number;
+  /** The width and height it is shown at in sent mail. */
+  showWidth: number;
+  showHeight: number;
+  size: number;
+  updatedAt: string;
+}
+
 export interface MyMailboxView {
   /** The business has set its mail server; until then nobody can connect. */
   serverConfigured: boolean;
@@ -86,6 +106,7 @@ export interface MyMailboxView {
     address: string;
     displayName: string;
     signature: string;
+    signatureImage: SignatureImageView | null;
     status: MailboxStatus;
     lastError: string | null;
     lastCheckedAt: string | null;
@@ -182,6 +203,11 @@ export const mailSendSchema = z
     replyTo: mailRefSchema.optional(),
     /** Forwards this message: its attachments go along. */
     forwardOf: mailRefSchema.optional(),
+    /**
+     * Puts the signature picture in the message, right under the signature text where the body
+     * still has it, otherwise at the end. Ignored when the person has no picture.
+     */
+    signatureImage: z.boolean().default(false),
   })
   .refine((m) => m.to.length + m.cc.length + m.bcc.length > 0, {
     path: ['to'],

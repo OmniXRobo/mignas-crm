@@ -4075,7 +4075,21 @@
     "connectedOn": "Since {when}",
     "remove": "Remove",
     "removeTitle": "Remove {name}'s mailbox?",
-    "removeHelp": "They will no longer see their email in the CRM until they connect it again. Their mail stays on the mail server."
+    "removeHelp": "They will no longer see their email in the CRM until they connect it again. Their mail stays on the mail server.",
+    "signatureImage": "Signature picture",
+    "signatureImageAlt": "Your signature picture",
+    "signatureImageNone": "No picture yet. Add your photo or the company logo to show under your signature.",
+    "signatureImageUpload": "Add a picture",
+    "signatureImageReplace": "Change picture",
+    "signatureImageRemove": "Remove picture",
+    "signatureImageHint": "PNG or JPEG, up to 300 KB. It shows up to 240 pixels wide under your signature, and goes inside each email, so people see it without downloading pictures.",
+    "signatureImageTooBig": "This picture is larger than 300 KB. Save it smaller and try again.",
+    "signatureImageSaved": "Signature picture saved",
+    "signatureImageRemoved": "Signature picture removed",
+    "signatureImageIncluded": "Your signature picture goes under your signature.",
+    "signatureImageLeftOut": "Your signature picture is left out of this email.",
+    "signatureImageLeaveOut": "Leave it out",
+    "signatureImageAddBack": "Add it"
   },
   "leadRegister": {
     "tab": {

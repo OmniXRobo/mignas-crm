@@ -108,6 +108,7 @@ export function EmailPage() {
           start={compose}
           address={box.address}
           signature={box.signature}
+          signatureImage={box.signatureImage}
           onClose={() => {
             setCompose(null);
           }}

@@ -20,6 +20,9 @@ import {
   type MailServerView,
   type MailSummary,
   type MyMailboxView,
+  SIGNATURE_IMAGE_MAX_BYTES,
+  SIGNATURE_IMAGE_MAX_SIDE,
+  SIGNATURE_IMAGE_MIN_SIDE,
 } from '@flydesk/shared';
 import type {
   FetchMessageObject,
@@ -44,12 +47,34 @@ import {
   type Pooled,
 } from './mail-connections.js';
 import { MailHostError, resolveMailHost } from './mail-host.js';
+import {
+  bodyWithSignatureImage,
+  readImageInfo,
+  showSize,
+  signatureImageView,
+} from './signature-image.js';
 
 const PASSWORD_CONTEXT = 'mail_account.password';
 /** Larger messages are left to the person's mail app rather than read into memory here. */
 const MESSAGE_MAX_BYTES = 40 * 1024 * 1024;
 /** Inline pictures (cid:) up to this size are shown inside the message. */
 const INLINE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+/** Every column but the signature picture itself, which only sending and its own page read. */
+const ACCOUNT_FIELDS = {
+  id: true,
+  address: true,
+  displayName: true,
+  passwordEnc: true,
+  signature: true,
+  status: true,
+  lastError: true,
+  lastCheckedAt: true,
+  signatureImageType: true,
+  signatureImageWidth: true,
+  signatureImageHeight: true,
+  signatureImageSize: true,
+  signatureImageUpdatedAt: true,
+} as const;
 
 export interface UploadedMailFile {
   originalname: string;
@@ -81,6 +106,8 @@ function hasAttachments(node: MessageStructureObject | undefined): boolean {
   if (!node) return false;
   if (node.disposition === 'attachment') return true;
   if (node.childNodes?.length) return node.childNodes.some(hasAttachments);
+  // A picture shown in the message itself (a signature logo, cid:) is not an attachment.
+  if (node.disposition === 'inline' && node.id) return false;
   return (
     Boolean(node.dispositionParameters?.filename ?? node.parameters?.name) &&
     !node.type.startsWith('text/')
@@ -155,7 +182,15 @@ export class EmailService {
         // The Founder is invisible to everyone else (ADR 0015).
         ...(actor.level === 0 ? {} : { user: { roles: { none: { role: { key: 'founder' } } } } }),
       },
-      include: { user: { select: { displayName: true } } },
+      select: {
+        userId: true,
+        address: true,
+        status: true,
+        lastError: true,
+        lastCheckedAt: true,
+        createdAt: true,
+        user: { select: { displayName: true } },
+      },
       orderBy: { createdAt: 'asc' },
     });
     return {
@@ -227,7 +262,12 @@ export class EmailService {
   async removeMailbox(actor: StaffActor, userId: string): Promise<void> {
     const row = await this.prisma.db.mailAccount.findFirst({
       where: { organizationId: actor.organizationId, userId },
-      include: { user: { select: { roles: { select: { role: { select: { key: true } } } } } } },
+      select: {
+        id: true,
+        userId: true,
+        address: true,
+        user: { select: { roles: { select: { role: { select: { key: true } } } } } },
+      },
     });
     if (!row || (actor.level !== 0 && row.user.roles.some((r) => r.role.key === 'founder')))
       throw Problem.notFound();
@@ -239,7 +279,10 @@ export class EmailService {
   async myMailbox(actor: StaffActor): Promise<MyMailboxView> {
     const [server, row] = await Promise.all([
       this.prisma.db.mailServer.findUnique({ where: { organizationId: actor.organizationId } }),
-      this.prisma.db.mailAccount.findUnique({ where: { userId: actor.userId } }),
+      this.prisma.db.mailAccount.findUnique({
+        where: { userId: actor.userId },
+        select: ACCOUNT_FIELDS,
+      }),
     ]);
     return {
       serverConfigured: Boolean(server),
@@ -249,6 +292,7 @@ export class EmailService {
             address: row.address,
             displayName: row.displayName,
             signature: row.signature,
+            signatureImage: signatureImageView(row),
             status: row.status as MailboxStatus,
             lastError: row.lastError,
             lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
@@ -270,6 +314,7 @@ export class EmailService {
       ]);
     const existing = await this.prisma.db.mailAccount.findUnique({
       where: { userId: actor.userId },
+      select: ACCOUNT_FIELDS,
     });
     const taken = await this.prisma.db.mailAccount.findFirst({
       where: {
@@ -345,9 +390,121 @@ export class EmailService {
   }
 
   async disconnect(actor: StaffActor): Promise<void> {
-    const row = await this.prisma.db.mailAccount.findUnique({ where: { userId: actor.userId } });
+    const row = await this.prisma.db.mailAccount.findUnique({
+      where: { userId: actor.userId },
+      select: { id: true, userId: true, address: true },
+    });
     if (!row) return;
     await this.disconnectRow(actor, row.id, row.userId, row.address);
+  }
+
+  /**
+   * Sets the photo or logo under the caller's signature. Its bytes decide what it is: only PNG and
+   * JPEG, scanned for viruses, kept with the mailbox.
+   */
+  async setSignatureImage(
+    actor: StaffActor,
+    file: UploadedMailFile | undefined,
+  ): Promise<MyMailboxView> {
+    const row = await this.prisma.db.mailAccount.findUnique({
+      where: { userId: actor.userId },
+      select: { id: true, signatureImageUpdatedAt: true },
+    });
+    if (!row) throw Problem.notConfigured('Connect your mailbox first.');
+    if (!file?.buffer.length)
+      throw Problem.validation([{ path: 'file', message: 'Choose a picture.' }]);
+    if (file.buffer.length > SIGNATURE_IMAGE_MAX_BYTES)
+      throw Problem.validation([
+        {
+          path: 'file',
+          message: 'The picture can be 300 KB at most. Save it smaller and try again.',
+        },
+      ]);
+    const info = readImageInfo(file.buffer);
+    if (!info) throw Problem.validation([{ path: 'file', message: 'Use a PNG or JPEG picture.' }]);
+    const small = Math.min(info.width, info.height);
+    const big = Math.max(info.width, info.height);
+    if (small < SIGNATURE_IMAGE_MIN_SIDE || big > SIGNATURE_IMAGE_MAX_SIDE)
+      throw Problem.validation([
+        {
+          path: 'file',
+          message: `Use a picture between ${String(SIGNATURE_IMAGE_MIN_SIDE)} and ${String(SIGNATURE_IMAGE_MAX_SIDE)} pixels on each side.`,
+        },
+      ]);
+    await this.media.scan(new Uint8Array(file.buffer));
+    await this.prisma.db.$transaction(async (tx) => {
+      await tx.mailAccount.update({
+        where: { id: row.id },
+        data: {
+          signatureImage: new Uint8Array(file.buffer),
+          signatureImageType: info.contentType,
+          signatureImageWidth: info.width,
+          signatureImageHeight: info.height,
+          signatureImageSize: file.buffer.length,
+          signatureImageUpdatedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.recordIn(tx, {
+        organizationId: actor.organizationId,
+        action: row.signatureImageUpdatedAt
+          ? 'mail_account.signature_image_replaced'
+          : 'mail_account.signature_image_added',
+        actorId: actor.userId,
+        impersonatorId: actor.impersonatorId,
+        entityType: 'mail_account',
+        entityId: row.id,
+        metadata: {
+          contentType: info.contentType,
+          width: info.width,
+          height: info.height,
+          size: file.buffer.length,
+        },
+      });
+    });
+    return this.myMailbox(actor);
+  }
+
+  async removeSignatureImage(actor: StaffActor): Promise<MyMailboxView> {
+    const row = await this.prisma.db.mailAccount.findUnique({
+      where: { userId: actor.userId },
+      select: { id: true, signatureImageUpdatedAt: true },
+    });
+    if (!row) throw Problem.notConfigured('Connect your mailbox first.');
+    if (row.signatureImageUpdatedAt)
+      await this.prisma.db.$transaction(async (tx) => {
+        await tx.mailAccount.update({
+          where: { id: row.id },
+          data: {
+            signatureImage: null,
+            signatureImageType: null,
+            signatureImageWidth: null,
+            signatureImageHeight: null,
+            signatureImageSize: null,
+            signatureImageUpdatedAt: null,
+            version: { increment: 1 },
+          },
+        });
+        await this.audit.recordIn(tx, {
+          organizationId: actor.organizationId,
+          action: 'mail_account.signature_image_removed',
+          actorId: actor.userId,
+          impersonatorId: actor.impersonatorId,
+          entityType: 'mail_account',
+          entityId: row.id,
+        });
+      });
+    return this.myMailbox(actor);
+  }
+
+  /** The caller's own signature picture, for their settings and the message they are writing. */
+  async signatureImageFile(actor: StaffActor): Promise<{ content: Buffer; contentType: string }> {
+    const row = await this.prisma.db.mailAccount.findUnique({
+      where: { userId: actor.userId },
+      select: { signatureImage: true, signatureImageType: true },
+    });
+    if (!row?.signatureImage || !row.signatureImageType) throw Problem.notFound();
+    return { content: Buffer.from(row.signatureImage), contentType: row.signatureImageType };
   }
 
   private async disconnectRow(
@@ -549,7 +706,15 @@ export class EmailService {
     const creds = await this.credentials(actor);
     const row = await this.prisma.db.mailAccount.findUniqueOrThrow({
       where: { userId: actor.userId },
-      select: { id: true, displayName: true },
+      select: {
+        id: true,
+        displayName: true,
+        signature: true,
+        signatureImage: true,
+        signatureImageType: true,
+        signatureImageWidth: true,
+        signatureImageHeight: true,
+      },
     });
     for (const f of files) await this.media.scan(new Uint8Array(f.buffer));
 
@@ -587,6 +752,29 @@ export class EmailService {
         { path: 'files', message: 'Attachments can be 20 MB at most in one message.' },
       ]);
 
+    // The signature picture travels inside the message (cid:), so it shows without the reader
+    // loading anything from us, and nobody learns when the mail is opened.
+    let html = textToHtml(input.body);
+    const inline: { filename: string; content: Buffer; contentType: string; cid: string }[] = [];
+    if (
+      input.signatureImage &&
+      row.signatureImage &&
+      row.signatureImageType &&
+      row.signatureImageWidth &&
+      row.signatureImageHeight
+    ) {
+      const cid = `signature-${row.id}@${creds.address.split('@')[1] ?? 'mail'}`;
+      const { showWidth, showHeight } = showSize(row.signatureImageWidth, row.signatureImageHeight);
+      const img = `<div style="margin-top:8px"><img src="cid:${cid}" width="${String(showWidth)}" height="${String(showHeight)}" alt="" style="display:block;border:0;width:${String(showWidth)}px;height:auto;max-width:100%"></div>`;
+      html = bodyWithSignatureImage(input.body, row.signature, img, textToHtml);
+      inline.push({
+        filename: row.signatureImageType === 'image/png' ? 'signature.png' : 'signature.jpg',
+        content: Buffer.from(row.signatureImage),
+        contentType: row.signatureImageType,
+        cid,
+      });
+    }
+
     const name = (row.displayName || actor.displayName).replace(/["\\\r\n]/g, '');
     const composer = new MailComposer({
       from: { name, address: creds.address },
@@ -595,8 +783,8 @@ export class EmailService {
       bcc: input.bcc,
       subject: input.subject,
       text: input.body,
-      html: textToHtml(input.body),
-      attachments,
+      html,
+      attachments: [...attachments, ...inline],
       ...(inReplyTo ? { inReplyTo, references } : {}),
     });
     const mail = composer.compile();
@@ -657,6 +845,7 @@ export class EmailService {
         messageId,
         recipients: input.to.length + input.cc.length + input.bcc.length,
         attachments: attachments.length,
+        signatureImage: inline.length > 0,
         reply: Boolean(input.replyTo),
         forward: Boolean(input.forwardOf),
       },
@@ -751,7 +940,10 @@ export class EmailService {
   private async credentials(actor: StaffActor): Promise<MailCredentials & { failing: boolean }> {
     const [server, row] = await Promise.all([
       this.server(actor.organizationId),
-      this.prisma.db.mailAccount.findUnique({ where: { userId: actor.userId } }),
+      this.prisma.db.mailAccount.findUnique({
+        where: { userId: actor.userId },
+        select: { address: true, passwordEnc: true, status: true },
+      }),
     ]);
     if (!row) throw Problem.notConfigured('Connect your mailbox first.');
     return {

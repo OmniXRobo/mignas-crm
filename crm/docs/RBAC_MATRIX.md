@@ -165,10 +165,10 @@ The Founder can also see the code of, reconnect and unlink any number. Nobody el
 
 ## Company email (ADR 0065)
 
-| Resource · action                                             | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
-| ------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
-| Own mailbox: connect, read, send, signature (`email.use`)     | O                       | O                    | O                 | O             | O                          | O     |
-| Mail server, connected mailboxes, remove one (`email.manage`) | A                       | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
+| Resource · action                                                         | Founder / Owner / Admin | Social Media Manager | Marketing Manager | Sales Manager | Dept Manager / Team leader | Staff |
+| ------------------------------------------------------------------------- | ----------------------- | -------------------- | ----------------- | ------------- | -------------------------- | ----- |
+| Own mailbox: connect, read, send, signature and its picture (`email.use`) | O                       | O                    | O                 | O             | O                          | O     |
+| Mail server, connected mailboxes, remove one (`email.manage`)             | A                       | ✗                    | ✗                 | ✗             | ✗                          | ✗     |
 
 Nobody can open another person's mailbox: every mail route works on the caller's own mailbox.
 

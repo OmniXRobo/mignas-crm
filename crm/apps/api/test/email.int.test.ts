@@ -8,6 +8,7 @@ import type {
   MailServerView,
   MyMailboxView,
 } from '@flydesk/shared';
+import { crc32, deflateSync } from 'node:zlib';
 import { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createApp } from '../src/bootstrap.js';
@@ -76,6 +77,30 @@ function send(agent: Agent, message: Record<string, unknown>, files: [string, st
   const req = agent.post('/api/v1/email/send').field('message', JSON.stringify(message));
   for (const [name, body] of files) req.attach('files', Buffer.from(body), name);
   return req;
+}
+
+/** A real PNG of the given size (one colour), the way an image editor saves a small logo. */
+function png(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x2a)]);
+  const pixels = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(pixels)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 async function waitFor<T>(fn: () => Promise<T | undefined>): Promise<T> {
@@ -301,6 +326,86 @@ describe('company email', () => {
     await amira.get(`/api/v1/email/messages/inbox/${String(uid)}`).expect(404);
   });
 
+  it('puts the signature picture under the signature in sent mail, inside the message', async () => {
+    // Nothing that is not really a PNG or JPEG, whatever it is called.
+    await amira
+      .post('/api/v1/email/mailbox/signature-image')
+      .attach('file', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), {
+        filename: 'logo.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+    await amira
+      .post('/api/v1/email/mailbox/signature-image')
+      .attach('file', Buffer.alloc(300 * 1024 + 1, 1), 'big.png')
+      .expect(400);
+    await amira
+      .post('/api/v1/email/mailbox/signature-image')
+      .attach('file', png(4000, 10), 'wide.png')
+      .expect(400);
+
+    await amira
+      .put('/api/v1/email/mailbox')
+      .send({ address: MAIL_USERS.amira.address, signature: 'Amira\nSenior consultant' })
+      .expect(200);
+    const logo = png(480, 120);
+    const set = await amira
+      .post('/api/v1/email/mailbox/signature-image')
+      .attach('file', logo, 'logo.png')
+      .expect(201);
+    expect((set.body as MyMailboxView).mailbox?.signatureImage).toMatchObject({
+      contentType: 'image/png',
+      width: 480,
+      height: 120,
+      showWidth: 240,
+      showHeight: 60,
+      size: logo.length,
+    });
+    const file = await amira
+      .get('/api/v1/email/mailbox/signature-image')
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          cb(null, Buffer.concat(chunks));
+        });
+      })
+      .expect(200);
+    expect((file.body as Buffer).equals(logo)).toBe(true);
+    expect(file.headers['content-type']).toBe('image/png');
+    // Everyone has only their own picture.
+    await omar.get('/api/v1/email/mailbox/signature-image').expect(404);
+    // The mailbox view never carries the picture's bytes.
+    const view = (await amira.get('/api/v1/email/mailbox').expect(200)).body as MyMailboxView;
+    expect(JSON.stringify(view).length).toBeLessThan(2000);
+
+    await send(amira, {
+      to: [MAIL_USERS.omar.address],
+      subject: 'With my logo',
+      body: 'Dear Omar,\nplease see below.\n\n-- \nAmira\nSenior consultant\n\nOn Monday you wrote:\n> hi',
+      signatureImage: true,
+    }).expect(201);
+    const got = await waitFor(async () => {
+      const l = (await omar.get('/api/v1/email/messages').expect(200)).body as MailList;
+      return l.rows.find((m) => m.subject === 'With my logo');
+    });
+    expect(got.hasAttachments).toBe(false);
+    const m = (await omar.get(`/api/v1/email/messages/inbox/${String(got.uid)}`).expect(200))
+      .body as MailMessageView;
+    // The picture travels in the message and shows under the signature, above the quote.
+    const html = m.html ?? '';
+    const pic = html.indexOf('data:image/png;base64,');
+    expect(pic).toBeGreaterThan(html.indexOf('Senior consultant'));
+    expect(pic).toBeLessThan(html.indexOf('you wrote'));
+    expect(html).toContain('width="240"');
+    expect(m.text).not.toContain('data:');
+
+    const removed = await amira.delete('/api/v1/email/mailbox/signature-image').expect(200);
+    expect((removed.body as MyMailboxView).mailbox?.signatureImage).toBeNull();
+    await amira.get('/api/v1/email/mailbox/signature-image').expect(404);
+  });
+
   it('shows administrators who connected, never the mail, and lets them remove a mailbox', async () => {
     const view = (await admin.get('/api/v1/email/server').expect(200)).body as MailServerView;
     expect(view.mailboxes.map((m) => m.address).sort()).toEqual([
@@ -325,6 +430,8 @@ describe('company email', () => {
             'mail_account.connected',
             'mail.sent',
             'mail_account.disconnected',
+            'mail_account.signature_image_added',
+            'mail_account.signature_image_removed',
           ],
         },
       },
@@ -336,6 +443,8 @@ describe('company email', () => {
         'mail_account.connected',
         'mail.sent',
         'mail_account.disconnected',
+        'mail_account.signature_image_added',
+        'mail_account.signature_image_removed',
       ]),
     );
     const text = JSON.stringify(rows.map((r) => [r.metadata, r.diff]));
