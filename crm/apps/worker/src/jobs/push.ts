@@ -39,6 +39,7 @@ interface Chat {
   branchId: string;
   assigneeId: string | null;
   departmentId: string | null;
+  channelAccount: { onBusinessApp: boolean; ownerUserId: string | null };
 }
 
 /** The inbox's own visibility rule (InboxService.allowed) for conversation.read. */
@@ -58,6 +59,9 @@ export function canSee(p: StaffPrincipal, c: Chat): boolean {
       return (
         c.assigneeId === p.userId ||
         (c.assigneeId === null &&
+          (!c.channelAccount.onBusinessApp ||
+            c.channelAccount.ownerUserId === null ||
+            c.channelAccount.ownerUserId === p.userId) &&
           (c.departmentId === null || p.departmentIds.includes(c.departmentId)))
       );
   }
@@ -160,6 +164,7 @@ export async function sweepPush(
         branchId: true,
         assigneeId: true,
         departmentId: true,
+        channelAccount: { select: { onBusinessApp: true, ownerUserId: true } },
         contact: { select: { displayName: true } },
       },
     });

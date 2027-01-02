@@ -268,6 +268,32 @@ describe('chats', () => {
       .expect(404);
   });
 
+  it('are seen by the owner and managers only, even while nobody holds them', async () => {
+    const waId = customer();
+    await receive(waId, 'Private question');
+    const { id } = await chatWith(waId);
+    const sees = async (a: Agent, path = '') =>
+      (
+        (await a.get(`/api/v1/inbox/conversations${path}`).expect(200))
+          .body as ConversationSummary[]
+      )
+        .map((r) => r.id)
+        .includes(id);
+    for (const assigneeId of [sara.id, null]) {
+      await db.conversation.update({ where: { id }, data: { assigneeId } });
+      for (const path of ['', '?view=queue', `?q=${waId}`])
+        expect(await sees(omar.agent, path)).toBe(false);
+      for (const part of ['', '/messages', '/files', '/notes', '/export'])
+        await omar.agent.get(`/api/v1/inbox/conversations/${id}${part}`).expect(404);
+      await omar.agent
+        .post(`/api/v1/inbox/conversations/${id}/assign`)
+        .send({ assigneeId: omar.id })
+        .expect(404);
+      for (const a of [sara.agent, manager.agent, founder.agent]) expect(await sees(a)).toBe(true);
+    }
+    await db.conversation.update({ where: { id }, data: { assigneeId: sara.id } });
+  });
+
   it('new chats belong to the owner, whoever starts them, and find the lead', async () => {
     const waId = customer();
     const contact = await db.contact.create({
