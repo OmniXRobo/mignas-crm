@@ -484,7 +484,10 @@ describe('forwarding', () => {
     expect(sent.length).toBe(count);
     const linaMsgs = await messages(exec1, lina);
     expect(linaMsgs.at(-1)).toMatchObject({ type: 'image', status: 'sent' });
-    const audit = await db.auditLog.count({ where: { action: 'conversation.message_forwarded' } });
+    // This chat's only: other test files forward in the same database.
+    const audit = await db.auditLog.count({
+      where: { action: 'conversation.message_forwarded', entityId: lina },
+    });
     expect(audit).toBe(1);
   });
 

@@ -30,6 +30,9 @@ export const QR_LIMITED_PREFIX = 'limited:';
 /** `problem` of an expired link when WhatsApp never answered with a code. */
 export const QR_UNREACHABLE = 'unreachable';
 
+/** Older chats copied right after linking go back this far, as on Meta's route (ADR 0034). */
+export const QR_HISTORY_DAYS = 180;
+
 const cap = z.coerce.number().int().min(1).max(QR_MAX_DAILY_CAP);
 
 export const qrSettingsSchema = z
@@ -38,6 +41,8 @@ export const qrSettingsSchema = z
     defaultDailyCap: cap,
     /** Must be true to switch the channel on. */
     acceptRisk: z.boolean().optional(),
+    /** Left out: stays as it is. */
+    copyHistory: z.boolean().optional(),
   })
   .strict();
 export type QrSettingsInput = z.infer<typeof qrSettingsSchema>;
@@ -46,12 +51,16 @@ export type QrSettingsInput = z.infer<typeof qrSettingsSchema>;
 export const qrStoredSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   defaultDailyCap: cap.catch(QR_DEFAULT_DAILY_CAP).default(QR_DEFAULT_DAILY_CAP),
+  /** Copy the phone's older one-to-one chats when it is linked. */
+  copyHistory: z.boolean().default(true),
 });
 export type QrStoredSettings = z.infer<typeof qrStoredSettingsSchema>;
 
 export function qrSettings(value: unknown): QrStoredSettings {
   const p = qrStoredSettingsSchema.safeParse(value ?? {});
-  return p.success ? p.data : { enabled: false, defaultDailyCap: QR_DEFAULT_DAILY_CAP };
+  return p.success
+    ? p.data
+    : { enabled: false, defaultDailyCap: QR_DEFAULT_DAILY_CAP, copyHistory: true };
 }
 
 export const QR_STATUSES = [
@@ -91,6 +100,8 @@ export interface QrNumberView {
 export interface QrChannelView {
   enabled: boolean;
   defaultDailyCap: number;
+  /** Older chats are copied when a phone is linked. */
+  copyHistory: boolean;
   /** The gateway service is running. */
   running: boolean;
   numbers: QrNumberView[];

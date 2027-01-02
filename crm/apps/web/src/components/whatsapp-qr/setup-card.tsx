@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  QR_HISTORY_DAYS,
   QR_MAX_DAILY_CAP,
   type QrNumberView,
   type QrSettingsInput,
@@ -41,7 +42,7 @@ export function QrSetupCard() {
         </h2>
         <p className="mt-1 text-sm text-muted">{t('help')}</p>
       </div>
-      <QrWarning />
+      <QrWarning copyHistory={q.data?.copyHistory ?? true} />
       {q.error ? <ProblemNote error={q.error} /> : q.data ? <Setup view={q.data} /> : <Spinner />}
     </Card>
   );
@@ -142,6 +143,22 @@ function Setup({ view: v }: { view: QrSetupView }) {
             </Button>
           </form>
           <p className="text-sm text-muted">{t('limits')}</p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">{t('copyHistory')}</p>
+              <p className="text-sm text-muted">
+                {t('copyHistoryHelp', { days: QR_HISTORY_DAYS })}
+              </p>
+            </div>
+            <Switch
+              label={t('copyHistory')}
+              checked={v.copyHistory}
+              disabled={save.isPending}
+              onCheckedChange={(copyHistory) => {
+                save.mutate({ enabled: true, defaultDailyCap: v.defaultDailyCap, copyHistory });
+              }}
+            />
+          </div>
           <form
             className="flex flex-col gap-2 sm:flex-row sm:items-end"
             onSubmit={(e) => {
@@ -203,6 +220,7 @@ function Setup({ view: v }: { view: QrSetupView }) {
       {scanning ? (
         <ScanDialog
           number={scanning}
+          copyHistory={v.copyHistory}
           onClose={() => {
             setScanning(null);
           }}

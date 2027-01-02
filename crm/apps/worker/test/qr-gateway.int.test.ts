@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createPrismaClient, parseKeyring, type PrismaClient } from '@flydesk/db';
-import type { ObjectStore, QrIncoming } from '@flydesk/inbox';
+import type { ObjectStore, QrIncoming, QrPast } from '@flydesk/inbox';
 import { WHATSAPP_QR_SETTINGS_KEY } from '@flydesk/shared';
 import type { AnyMessageContent } from 'baileys';
 import { proto } from 'baileys';
@@ -14,7 +14,8 @@ import type { LinkedSocket, SocketEvents } from '../src/qr/socket.js';
 
 /** The QR gateway (ADR 0073) against real Postgres, with a stand-in for the phone. */
 const keyring = parseKeyring(`1:${randomBytes(32).toString('base64')}`, 1);
-const CUSTOMER = '971551110073';
+/** Each older-chats test has its own customer, so that none meets another's contact. */
+let CUSTOMER = '971551110073';
 const PHONE = '971500000073';
 
 let prisma: PrismaClient;
@@ -34,6 +35,7 @@ class FakePhone implements LinkedSocket {
   constructor(
     readonly store: QrAuthStore,
     readonly events: SocketEvents,
+    readonly opts: { history: boolean },
   ) {}
   newMessageId = () => `3EB0${randomBytes(8).toString('hex').toUpperCase()}`;
   exists = () => Promise.resolve(this.onWhatsApp);
@@ -71,8 +73,8 @@ const newGateway = () =>
   new QrGateway({
     prisma,
     keyring,
-    connect: (s, events) => {
-      const p = new FakePhone(s, events);
+    connect: (s, events, opts) => {
+      const p = new FakePhone(s, events, opts);
       phones.push(p);
       return Promise.resolve(p);
     },
@@ -335,6 +337,150 @@ describe('linking', () => {
     await gateway.tick();
     expect(p.loggedOut).toBe(true);
     expect((await session()).status).toBe('unlinked');
+  });
+});
+
+describe('older chats', () => {
+  const DAY = 86_400_000;
+  const usual = CUSTOMER;
+  let next = 971551120000;
+  beforeEach(() => {
+    CUSTOMER = String(next++);
+  });
+  afterAll(() => {
+    CUSTOMER = usual;
+  });
+  const past = (id: string, body: string, daysAgo: number, over: Partial<QrPast> = {}): QrPast => ({
+    ...incoming(id, body),
+    status: null,
+    ...over,
+    message: {
+      ...(over.message ?? incoming(id, body).message),
+      id,
+      timestamp: String(Math.floor((Date.now() - daysAgo * DAY) / 1000)),
+    },
+  });
+  const copied = () => gateway.copies.get(account)?.done;
+
+  it('are filed in their own time, read, with names, once', async () => {
+    const p = await connect();
+    expect(p.opts.history).toBe(true);
+    const chunk = [
+      past('H3', 'And the rent?', 2),
+      past('H2', 'Yes', 3, { fromMe: true, status: 'read' }),
+      past('H1', 'Is it free?', 4),
+    ];
+    p.events.history(chunk, []);
+    p.events.history(chunk, []);
+    p.events.message(incoming('N1', 'Hello again'));
+    await settle();
+    await copied();
+    const c = await chat();
+    expect(c).toMatchObject({
+      assigneeId: saraId,
+      unreadCount: 1,
+      lastMessagePreview: 'Hello again',
+    });
+    const all = await prisma.message.findMany({
+      where: { conversationId: c.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(all.map((m) => [m.externalId, m.direction, m.status, m.origin])).toEqual([
+      ['H1', 'inbound', 'received', 'history'],
+      ['H2', 'outbound', 'read', 'history'],
+      ['H3', 'inbound', 'received', 'history'],
+      ['N1', 'inbound', 'received', 'business_app'],
+    ]);
+    expect(all[1]?.sentByUserId).toBe(saraId);
+    const contact = await prisma.contact.findUniqueOrThrow({ where: { id: c.contactId } });
+    expect(contact.displayName).toBe('Mona');
+  });
+
+  it('fetch recent files only, and a later list of names fills in bare numbers', async () => {
+    const p = await connect();
+    const photo = (id: string) => ({
+      id,
+      timestamp: '0',
+      type: 'image',
+      image: { id: '' },
+      wa_web: id,
+    });
+    const peer = { waId: CUSTOMER, lid: undefined, name: undefined };
+    p.events.history(
+      [
+        past('OLD', '', 60, { message: photo('OLD'), peer }),
+        past('NEW', '', 1, { message: photo('NEW'), peer }),
+      ],
+      [],
+    );
+    p.events.history([], [{ waId: CUSTOMER, name: 'Mona Saved' }]);
+    await settle();
+    await copied();
+    const c = await chat();
+    const files = await prisma.attachment.findMany({
+      where: { conversationId: c.id },
+      orderBy: { messageCreatedAt: 'asc' },
+    });
+    expect(files.map((f) => f.status)).toEqual(['failed', 'pending']);
+    const identity = await prisma.contactIdentity.findFirstOrThrow({
+      where: { organizationId: orgId, waId: CUSTOMER },
+      include: { contact: true },
+    });
+    expect(identity.contact.displayName).toBe('Mona Saved');
+  });
+
+  it('keep an old STOP unless the customer came back', async () => {
+    const p = await connect();
+    const optedOut = async () =>
+      prisma.whatsAppOptOut.count({ where: { contactId: (await chat()).contactId } });
+    p.events.history([past('S1', 'STOP', 9)], []);
+    await settle();
+    await copied();
+    expect(await optedOut()).toBe(1);
+    p.events.history([past('S2', 'START', 5)], []);
+    await copied();
+    expect(await optedOut()).toBe(0);
+    p.events.history([past('S0', 'stop', 30)], []);
+    await copied();
+    expect(await optedOut()).toBe(0);
+  });
+
+  it('go on through a reconnect, and never come from the wrong phone', async () => {
+    let p = await connect();
+    p.events.history([past('R1', 'Before', 2)], []);
+    await prisma.whatsAppQrSession.update({
+      where: { channelAccountId: account },
+      data: { revision: { increment: 1 } },
+    });
+    await gateway.tick();
+    await copied();
+    expect((await chat()).lastMessagePreview).toBe('Before');
+
+    await prisma.whatsAppQrSession.update({
+      where: { channelAccountId: account },
+      data: { wanted: 'link', revision: { increment: 1 } },
+    });
+    await gateway.tick();
+    p = phone();
+    const copy = new Promise<void>((resolve) => {
+      p.events.open({ waId: '971509999999' });
+      p.events.history([past('W1', 'Not ours', 1)], []);
+      resolve(copied());
+    });
+    await settle();
+    await copy;
+    expect(
+      await prisma.messageRef.count({ where: { channelAccountId: account, externalId: 'W1' } }),
+    ).toBe(0);
+  });
+
+  it('are not asked for when the administrator switched that off', async () => {
+    await prisma.appSetting.update({
+      where: { organizationId_key: { organizationId: orgId, key: WHATSAPP_QR_SETTINGS_KEY } },
+      data: { value: { enabled: true, copyHistory: false } },
+    });
+    await gateway.tick();
+    expect(phone().opts.history).toBe(false);
   });
 });
 

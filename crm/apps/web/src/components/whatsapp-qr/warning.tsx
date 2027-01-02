@@ -4,7 +4,7 @@ import { TriangleAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 /** Shown wherever a number can be linked: what this channel is and what it can cost. */
-export function QrWarning() {
+export function QrWarning({ copyHistory }: { copyHistory: boolean }) {
   const t = useTranslations('whatsappQr');
   return (
     <div
@@ -17,7 +17,7 @@ export function QrWarning() {
         <ul className="list-disc space-y-1 ps-4">
           <li>{t('warning1')}</li>
           <li>{t('warning2')}</li>
-          <li>{t('warning3')}</li>
+          <li>{t(copyHistory ? 'warning3History' : 'warning3')}</li>
         </ul>
       </div>
     </div>

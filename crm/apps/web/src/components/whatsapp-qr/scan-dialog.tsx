@@ -15,7 +15,15 @@ import { isLinked, QR_KEY, useQrLink } from './hooks';
 import { useReason } from './number-card';
 
 /** The code to scan. WhatsApp changes it every 20 seconds or so; the dialog follows. */
-export function ScanDialog({ number, onClose }: { number: QrNumberView; onClose: () => void }) {
+export function ScanDialog({
+  number,
+  copyHistory,
+  onClose,
+}: {
+  number: QrNumberView;
+  copyHistory: boolean;
+  onClose: () => void;
+}) {
   const t = useTranslations('whatsappQr');
   const notify = useToast();
   const qc = useQueryClient();
@@ -51,10 +59,10 @@ export function ScanDialog({ number, onClose }: { number: QrNumberView; onClose:
 
   useEffect(() => {
     if (!connected) return;
-    notify(t('scanDone'));
+    notify(t(copyHistory ? 'scanDoneHistory' : 'scanDone'));
     void qc.invalidateQueries({ queryKey: QR_KEY });
     onClose();
-  }, [connected, notify, onClose, qc, t]);
+  }, [connected, copyHistory, notify, onClose, qc, t]);
 
   const over = n && !isLinked(n) && !['connecting', 'qr'].includes(n.status) ? n.status : null;
   return (

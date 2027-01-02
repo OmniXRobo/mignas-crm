@@ -1,5 +1,6 @@
 import {
   type AnyMessageContent,
+  type Contact,
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestWaWebVersion,
@@ -9,9 +10,11 @@ import {
   type WAMessage,
   type WAVersion,
 } from 'baileys';
+import type { QrPast, QrPeer } from '@flydesk/inbox';
+import { QR_HISTORY_DAYS } from '@flydesk/shared';
 import type { Log } from '../log.js';
 import type { QrAuthStore } from './auth-store.js';
-import { isPersonalChat, peerOf, tickOf, toIncoming } from './convert.js';
+import { isPersonalChat, peerOf, tickOf, toIncoming, toPast } from './convert.js';
 import type { CloseReason, LinkedSocket, SocketEvents, SocketFactory } from './socket.js';
 
 /** The library's logger. Its objects can hold message text and keys, so only its words are kept. */
@@ -64,7 +67,7 @@ export function baileysFactory(log: Log): SocketFactory {
     return { version: r.version };
   };
 
-  return async (store: QrAuthStore, events: SocketEvents): Promise<LinkedSocket> => {
+  return async (store: QrAuthStore, events: SocketEvents, { history }): Promise<LinkedSocket> => {
     const sock = makeWASocket({
       ...(await version()),
       auth: store.state,
@@ -73,9 +76,9 @@ export function baileysFactory(log: Log): SocketFactory {
       browser: ['CRM', 'Chrome', '1.0.0'],
       // The phone keeps ringing and nobody sees the consultant as online because of the CRM.
       markOnlineOnConnect: false,
-      // Only new messages: old private chats stay on the phone.
-      syncFullHistory: false,
-      shouldSyncHistoryMessage: () => false,
+      // The phone hands over older chats once, right after the scan, and only when asked here.
+      syncFullHistory: history,
+      shouldSyncHistoryMessage: () => history,
       shouldIgnoreJid: (jid) => !isPersonalChat(jid),
       emitOwnEvents: false,
     });
@@ -106,20 +109,64 @@ export function baileysFactory(log: Log): SocketFactory {
         );
       }
     });
-    const incoming = async (msg: WAMessage): Promise<void> => {
+    const reveal = async (peer: QrPeer): Promise<QrPeer> => {
+      if (!peer.lid || peer.waId) return peer;
+      const pn = await sock.signalRepository.lidMapping
+        .getPNForLID(`${peer.lid}@lid`)
+        .catch(() => null);
+      return { ...peer, waId: peerOf([pn]).waId };
+    };
+    /** "Message yourself" notes are the consultant's own. */
+    const isSelf = (peer: QrPeer): boolean => {
       const own = peerOf([sock.user?.id, sock.user?.lid]);
-      const peer = peerOf([msg.key.remoteJid, msg.key.remoteJidAlt], msg.pushName);
-      if (peer.lid && !peer.waId) {
-        const pn = await sock.signalRepository.lidMapping
-          .getPNForLID(`${peer.lid}@lid`)
-          .catch(() => null);
-        peer.waId = peerOf([pn]).waId;
-      }
-      // "Message yourself" notes are the consultant's own.
-      if ((peer.waId && peer.waId === own.waId) || (peer.lid && peer.lid === own.lid)) return;
+      return Boolean((peer.waId && peer.waId === own.waId) || (peer.lid && peer.lid === own.lid));
+    };
+    const incoming = async (msg: WAMessage): Promise<void> => {
+      const peer = await reveal(
+        peerOf([msg.key.remoteJid, msg.key.remoteJidAlt], msg.key.fromMe ? null : msg.pushName),
+      );
+      if (isSelf(peer)) return;
       const item = toIncoming(msg, peer);
       if (item) events.message(item);
     };
+    const past = async (messages: WAMessage[], contacts: Contact[]): Promise<void> => {
+      const since = Date.now() - QR_HISTORY_DAYS * 86_400_000;
+      const people = new Map<string, QrPeer>();
+      const names = new Map<string, string>();
+      for (const c of contacts) {
+        if (!isPersonalChat(c.id)) continue;
+        const peer = await reveal(
+          peerOf([c.id, c.phoneNumber, c.lid], c.name ?? c.verifiedName ?? c.notify),
+        );
+        people.set(c.id, peer);
+        // WhatsApp puts the number itself where a name is missing.
+        if (peer.waId && peer.name && /\p{L}/u.test(peer.name)) names.set(peer.waId, peer.name);
+      }
+      const items: QrPast[] = [];
+      for (const msg of messages) {
+        const chat = msg.key.remoteJid;
+        if (!chat || !isPersonalChat(chat)) continue;
+        let peer = people.get(chat);
+        if (!peer) {
+          peer = await reveal(peerOf([chat, msg.key.remoteJidAlt]));
+          people.set(chat, peer);
+        }
+        if (isSelf(peer)) continue;
+        const name = peer.waId ? names.get(peer.waId) : undefined;
+        const item = toPast(msg, { ...peer, name }, since);
+        if (item) items.push(item);
+      }
+      events.history(
+        items,
+        [...names].map(([waId, name]) => ({ waId, name })),
+      );
+    };
+    sock.ev.on('messaging-history.set', ({ messages, contacts }) => {
+      if (!history) return;
+      past(messages, contacts).catch((e: unknown) => {
+        log.error('older chats not read', { error: String(e) });
+      });
+    });
     // `append` is what came while we were offline and what the phone itself sent.
     sock.ev.on('messages.upsert', ({ messages }) => {
       for (const m of messages)

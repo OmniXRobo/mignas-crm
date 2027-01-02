@@ -2,7 +2,15 @@ import { normalizeWaMessage } from '@flydesk/inbox';
 import { proto, type WAMessage } from 'baileys';
 import { describe, expect, it } from 'vitest';
 import { closeReason } from './baileys-socket.js';
-import { isPersonalChat, peerOf, tickOf, toIncoming, toOutgoing, vcardPhones } from './convert.js';
+import {
+  isPersonalChat,
+  peerOf,
+  tickOf,
+  toIncoming,
+  toOutgoing,
+  toPast,
+  vcardPhones,
+} from './convert.js';
 import { backoffMs, pacedGapMs } from './gateway.js';
 
 const JID = '971501112233@s.whatsapp.net';
@@ -139,6 +147,13 @@ describe('connection rules', () => {
   it('waits longer after each failed connection, up to about 5 minutes', () => {
     expect(backoffMs(0, () => 0.5)).toBe(5_000);
     expect(backoffMs(50, () => 1)).toBeLessThanOrEqual(375_000);
+  });
+  it('takes older messages with their state, up to a limit', () => {
+    const peer = { waId: '971501112233', lid: undefined, name: undefined };
+    const sent = { ...msg({ conversation: 'Hi' }, { fromMe: true }), status: 4 };
+    expect(toPast(sent, peer, 0)).toMatchObject({ fromMe: true, status: 'read' });
+    expect(toPast(msg({ conversation: 'Hi' }), peer, 0)?.status).toBeNull();
+    expect(toPast(sent, peer, 1_790_000_001_000)).toBeNull();
   });
   it('reads WhatsApp ticks', () => {
     expect([0, 1, 2, 3, 4, 5].map(tickOf)).toEqual([

@@ -56,6 +56,8 @@ const historyThreadSchema = z.looseObject({
       user_id: z.string().optional(),
       parent_user_id: z.string().optional(),
       username: z.string().optional(),
+      /** Only from numbers linked by QR code: the name saved on the phone (ADR 0073). */
+      name: z.string().optional(),
     })
     .optional(),
   messages: z.array(z.unknown()).optional(),
@@ -398,7 +400,7 @@ export async function ingestHistory(
         parentBsuid: ctx?.parent_user_id,
         waId: digits(ctx?.wa_id),
         username: ctx?.username,
-        profileName: undefined,
+        profileName: ctx?.name,
       });
       for (const item of thread.messages ?? []) {
         const m = historyMessageSchema.safeParse(item);

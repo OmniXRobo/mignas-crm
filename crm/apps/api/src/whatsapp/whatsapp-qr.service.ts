@@ -112,7 +112,11 @@ export class WhatsAppQrService {
       throw Problem.validation([
         { path: 'acceptRisk', message: 'Confirm that you accept the risk to the numbers.' },
       ]);
-    const value = { enabled: input.enabled, defaultDailyCap: input.defaultDailyCap };
+    const value = {
+      enabled: input.enabled,
+      defaultDailyCap: input.defaultDailyCap,
+      copyHistory: input.copyHistory ?? before.copyHistory,
+    };
     await this.prisma.db.$transaction(async (tx) => {
       await tx.appSetting.upsert({
         where: {
@@ -137,6 +141,7 @@ export class WhatsAppQrService {
         diff: {
           enabled: { from: before.enabled, to: value.enabled },
           defaultDailyCap: { from: before.defaultDailyCap, to: value.defaultDailyCap },
+          copyHistory: { from: before.copyHistory, to: value.copyHistory },
         },
         metadata: { riskAccepted: Boolean(input.acceptRisk) },
       });

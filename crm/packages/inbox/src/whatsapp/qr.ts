@@ -1,6 +1,6 @@
 import { appendAudit, type PrismaClient } from '@flydesk/db';
 import { optOutIntent } from '@flydesk/shared';
-import { type BusinessAppResult, ingestEchoes } from './business-app.js';
+import { type BusinessAppResult, ingestEchoes, ingestHistory } from './business-app.js';
 import type { Tx } from './contacts.js';
 import { ingestMessage, ingestStatus, messageText } from './ingest.js';
 import type { WaMessage } from './payload.js';
@@ -122,6 +122,155 @@ export async function ingestQrMessage(
     },
     { timeout: 30_000 },
   );
+}
+
+export type QrTick = 'sent' | 'delivered' | 'read' | 'played' | 'failed';
+
+/** A message from before the phone was linked. */
+export interface QrPast extends QrIncoming {
+  /** How far the consultant's own message got. */
+  status: QrTick | null;
+}
+
+/** Files of older messages are fetched only this far back; WhatsApp deletes older ones. */
+const PAST_FILE_DAYS = 14;
+
+/**
+ * Files one customer's older messages, as Meta's history import does: in their own time, never
+ * unread and without notifications. Returns how many were new.
+ */
+export async function ingestQrHistory(
+  prisma: PrismaClient,
+  channelAccountId: string,
+  peer: QrPeer,
+  items: QrPast[],
+): Promise<number> {
+  const { waId, lid, name } = peer;
+  if (!items.length || (!waId && !lid)) return 0;
+  return prisma.$transaction(
+    async (tx) => {
+      const account = await tx.channelAccount.findUnique({ where: { id: channelAccountId } });
+      if (!account?.enabled || account.linkMethod !== 'qr') return 0;
+      await lockChannel(tx, account.id);
+      if (waId && lid) await revealPhone(tx, account.organizationId, lid, waId);
+      const who = waId ?? lidIdentity(lid ?? '');
+      const r: BusinessAppResult = { messages: 0, duplicates: 0, contacts: 0, skipped: [] };
+      await ingestHistory(
+        tx,
+        account,
+        {
+          metadata: { phone_number_id: account.id },
+          history: [
+            {
+              threads: [
+                {
+                  context: {
+                    ...(waId ? { wa_id: waId } : { user_id: who }),
+                    ...(name ? { name } : {}),
+                  },
+                  messages: items.map((i) => ({
+                    ...i.message,
+                    ...(i.fromMe
+                      ? { to: who, history_context: { status: i.status ?? 'sent' } }
+                      : { from_user_id: who }),
+                  })),
+                },
+              ],
+            },
+          ],
+        },
+        r,
+      );
+      if (!r.messages) return 0;
+      const ref = await tx.messageRef.findFirst({
+        where: {
+          channelAccountId: account.id,
+          externalId: { in: items.map((i) => i.message.id) },
+        },
+        select: { conversationId: true },
+      });
+      if (!ref) return 0;
+      const conversation = await tx.conversation.findUniqueOrThrow({
+        where: { id: ref.conversationId },
+        select: { id: true, contactId: true },
+      });
+      await linkLeads(
+        tx,
+        account.organizationId,
+        conversation.contactId,
+        conversation.id,
+        account.ownerUserId,
+      );
+      await tx.attachment.updateMany({
+        where: {
+          conversationId: conversation.id,
+          status: 'pending',
+          externalMediaId: null,
+          messageCreatedAt: { lt: new Date(Date.now() - PAST_FILE_DAYS * 86_400_000) },
+        },
+        data: { status: 'failed', error: 'This older file was not copied. Open it on the phone.' },
+      });
+      await pastOptOut(tx, account.organizationId, conversation, items);
+      return r.messages;
+    },
+    { timeout: 60_000 },
+  );
+}
+
+/** A STOP from before linking still counts, unless the customer wrote START after it. */
+async function pastOptOut(
+  tx: Tx,
+  organizationId: string,
+  conversation: { id: string; contactId: string },
+  items: QrPast[],
+): Promise<void> {
+  if (!items.some((i) => !i.fromMe && optOutIntent(messageText(i.message)))) return;
+  const said = await tx.message.findMany({
+    where: { conversationId: conversation.id, direction: 'inbound', type: 'text' },
+    select: { content: true },
+    orderBy: { sentAt: 'desc' },
+  });
+  for (const m of said) {
+    const body = (m.content as { body?: unknown } | null)?.body;
+    const text = typeof body === 'string' ? body : null;
+    if (!optOutIntent(text)) continue;
+    await recordOptOut(tx, organizationId, conversation, text);
+    return;
+  }
+}
+
+/** Names saved on the phone, for contacts that so far only show their number. */
+export async function nameQrContacts(
+  prisma: PrismaClient,
+  channelAccountId: string,
+  names: { waId: string; name: string }[],
+): Promise<void> {
+  if (!names.length) return;
+  const { organizationId } = await prisma.channelAccount.findUniqueOrThrow({
+    where: { id: channelAccountId },
+    select: { organizationId: true },
+  });
+  const byPhone = new Map(names.map((n) => [n.waId, n.name]));
+  const phones = [...byPhone.keys()];
+  for (let i = 0; i < phones.length; i += 500) {
+    const known = await prisma.contactIdentity.findMany({
+      where: {
+        organizationId,
+        channel: 'whatsapp',
+        waId: { in: phones.slice(i, i + 500) },
+        contact: { conversations: { some: { channelAccountId } } },
+      },
+      select: { waId: true, contactId: true },
+    });
+    for (const k of known) {
+      const displayName = k.waId && byPhone.get(k.waId);
+      if (displayName)
+        await prisma.contact.updateMany({
+          where: { id: k.contactId, displayName: `+${k.waId ?? ''}` },
+          data: { displayName },
+        });
+    }
+  }
 }
 
 /** Delivery ticks, filed like Meta's: only ever forward. */

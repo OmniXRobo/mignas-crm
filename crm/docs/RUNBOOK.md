@@ -314,14 +314,15 @@ Service `whatsapp-qr` (ADR 0073): the worker image with `node dist/qr-main.js`. 
 4100 inside the container says whether it is active and how many phones are connected.
 `fd logs whatsapp-qr` shows connections and failed sends, never message text.
 
-| Settings or My WhatsApp says          | Do                                                                           |
-| ------------------------------------- | ---------------------------------------------------------------------------- |
-| The connection service is not running | `fd up -d whatsapp-qr`, then its log                                         |
-| The server could not reach WhatsApp   | Outbound 443 to `web.whatsapp.com` is blocked, or WhatsApp is down           |
-| Reconnecting for more than an hour    | Check that the phone is online and the server reaches `web.whatsapp.com:443` |
-| Logged out                            | The device was removed on the phone or by WhatsApp: scan again               |
-| WhatsApp limits this number           | Only replies go out. Wait; do not move the messages to another number        |
-| A number was banned                   | Unlink it. Appeal inside the WhatsApp Business app                           |
+| Settings or My WhatsApp says          | Do                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| The connection service is not running | `fd up -d whatsapp-qr`, then its log                                                                               |
+| The server could not reach WhatsApp   | Outbound 443 to `web.whatsapp.com` is blocked, or WhatsApp is down                                                 |
+| Reconnecting for more than an hour    | Check that the phone is online and the server reaches `web.whatsapp.com:443`                                       |
+| Logged out                            | The device was removed on the phone or by WhatsApp: scan again                                                     |
+| WhatsApp limits this number           | Only replies go out. Wait; do not move the messages to another number                                              |
+| Older chats are missing               | WhatsApp sends them only after a scan: unlink, then a new code on the same card; the log says `older chats copied` |
+| A number was banned                   | Unlink it. Appeal inside the WhatsApp Business app                                                                 |
 
 Stop everything at once: `fd stop whatsapp-qr`. Phones stay linked and waiting messages expire
 after 3 hours. To log the phones out, unlink them in Settings first. Run one copy only; a second
