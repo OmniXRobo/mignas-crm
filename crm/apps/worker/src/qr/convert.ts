@@ -1,4 +1,4 @@
-import type { QrIncoming, QrPeer, WaMessage } from '@flydesk/inbox';
+import type { QrIncoming, QrPast, QrPeer, WaMessage } from '@flydesk/inbox';
 import type { MessageContent } from '@flydesk/shared';
 import {
   type AnyMessageContent,
@@ -95,6 +95,14 @@ export function toIncoming(msg: WAMessage, peer: QrPeer): QrIncoming | null {
       proto.WebMessageInfo.encode({ key: msg.key, message: msg.message }).finish(),
     ).toString('base64');
   return { message, peer, fromMe: Boolean(msg.key.fromMe) };
+}
+
+/** A message from before linking; null also when it is older than `since` (milliseconds). */
+export function toPast(msg: WAMessage, peer: QrPeer, since: number): QrPast | null {
+  const at = Number(msg.messageTimestamp ?? 0) * 1000;
+  if (!at || at < since) return null;
+  const item = toIncoming(msg, peer);
+  return item && { ...item, status: item.fromMe ? tickOf(msg.status) : null };
 }
 
 type Base = Pick<WaMessage, 'id' | 'timestamp' | 'context' | 'referral'>;

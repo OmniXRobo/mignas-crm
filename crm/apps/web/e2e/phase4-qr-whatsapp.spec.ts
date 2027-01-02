@@ -25,6 +25,14 @@ test('QR numbers stay off until the Founder accepts the risk', async ({ page }) 
   // Exact: for a moment the toast is also read out as "Notification Linking by …".
   await expect(page.getByText('Linking by QR code is on.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Link a number' })).toBeVisible();
+  const older = page.getByRole('switch', { name: 'Copy older chats when a phone is linked' });
+  await expect(older).toBeChecked();
+  await expect(page.getByText(/private ones and older ones too/)).toBeVisible();
+  await older.click();
+  await expect(older).not.toBeChecked();
+  await expect(page.getByText(/private ones and older ones too/)).toHaveCount(0);
+  await older.click();
+  await expect(older).toBeChecked();
   await shot(page, 'qr-whatsapp-setup-light-en');
   await expectAccessible(page);
 });

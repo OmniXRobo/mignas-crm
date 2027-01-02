@@ -53,7 +53,12 @@ use it through the same API. Meta's route stays in place for later.
   a business number, not a private one. Move to Meta's route as soon as it is approved: unlink the
   QR session, then connect the same number under My WhatsApp.
 - All personal chats on a linked number are saved, private ones too. The scan screen says so.
-  Groups, status posts, calls and chats from before linking are not copied.
+  Groups, status posts and calls are not copied.
+- Chats from before linking are copied too (changed 2027-01-02, a setting that is on by default):
+  up to 180 days, as on Meta's route (ADR 0034), and files of the last 14 days. They keep their own
+  time and are never unread. An old STOP still counts unless START came after it. WhatsApp hands
+  older chats over once, right after the scan, and the phone decides how far back: a number linked
+  without them has to be unlinked and scanned again.
 - Templates, catalogue messages and calls need Meta and are not offered on these chats.
 - The limits lower the risk; they are not proof against it. Bulk sending is not offered.
 - The gateway cannot be tested against WhatsApp in CI. Tests drive it with a fake phone.

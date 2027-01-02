@@ -34,8 +34,16 @@ describe('plainWords', () => {
 
 describe('settings', () => {
   it('is off with a limit of 30 until someone sets it', () => {
-    expect(qrSettings(undefined)).toEqual({ enabled: false, defaultDailyCap: 30 });
-    expect(qrSettings('nonsense')).toEqual({ enabled: false, defaultDailyCap: 30 });
+    expect(qrSettings(undefined)).toEqual({
+      enabled: false,
+      defaultDailyCap: 30,
+      copyHistory: true,
+    });
+    expect(qrSettings('nonsense')).toEqual({
+      enabled: false,
+      defaultDailyCap: 30,
+      copyHistory: true,
+    });
   });
   it('never takes a limit above the ceiling', () => {
     expect(qrSettingsSchema.safeParse({ enabled: true, defaultDailyCap: 500 }).success).toBe(false);

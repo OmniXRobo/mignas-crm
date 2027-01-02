@@ -6,10 +6,13 @@ import {
   type PrismaClient,
 } from '@flydesk/db';
 import {
+  ingestQrHistory,
   ingestQrMessage,
   ingestQrStatus,
   type MediaDeps,
+  nameQrContacts,
   type QrIncoming,
+  type QrPast,
   storeMedia,
 } from '@flydesk/inbox';
 import {
@@ -27,7 +30,7 @@ import {
 import type { Log } from '../log.js';
 import { QrAuthStore } from './auth-store.js';
 import { sendNext } from './sender.js';
-import type { CloseReason, LinkedSocket, SocketFactory } from './socket.js';
+import type { CloseReason, LinkedSocket, SocketEvents, SocketFactory } from './socket.js';
 
 export interface GatewayDeps {
   prisma: PrismaClient;
@@ -61,6 +64,14 @@ export interface Connection {
   sending: boolean;
   /** Received messages and ticks, filed one after another. */
   inbox: Promise<void>;
+  /** Older chats are wanted for this business. */
+  history: boolean;
+}
+
+/** Older chats of one number being filed, beside new messages so that those never wait. */
+interface Copy {
+  stop: boolean;
+  done: Promise<void>;
 }
 
 /** How long a shown code lives if WhatsApp does not replace it first. */
@@ -69,6 +80,8 @@ const CODE_MS = 65_000;
 export const QUEUE_HOURS = 3;
 /** A send that was cut off is never repeated: the customer might get it twice. */
 const STUCK_MS = 6 * 60_000;
+/** Older messages saved in one step. */
+const PAST_STEP = 50;
 const MEDIA_ATTEMPTS = 8;
 const MEDIA_DAYS = 14;
 
@@ -90,6 +103,8 @@ export function pacedGapMs(random: () => number): number {
  */
 export class QrGateway {
   readonly connections = new Map<string, Connection>();
+  /** Survives a reconnect: WhatsApp does not offer older chats twice. */
+  readonly copies = new Map<string, Copy>();
   private readonly random: () => number;
   private running: Promise<void> | null = null;
   private stopped = false;
@@ -133,7 +148,9 @@ export class QrGateway {
 
   /** Lets go of every phone without unlinking it (shutdown, or another gateway took over). */
   async release(): Promise<void> {
+    const copying = [...this.copies.keys()].map((account) => this.stopCopy(account));
     for (const c of [...this.connections.values()]) await this.drop(c);
+    await Promise.all(copying);
   }
 
   async stop(): Promise<void> {
@@ -168,6 +185,9 @@ export class QrGateway {
     const on = new Set(
       settings.filter((s) => qrSettings(s.value).enabled).map((s) => s.organizationId),
     );
+    const copies = new Set(
+      settings.filter((s) => qrSettings(s.value).copyHistory).map((s) => s.organizationId),
+    );
     const people = new Set(active.map((u) => u.id));
 
     const wanted = new Set<string>();
@@ -199,12 +219,18 @@ export class QrGateway {
           retryAt: 0,
           sending: false,
           inbox: Promise.resolve(),
+          history: false,
         };
         this.connections.set(c.account, c);
       }
+      c.history = copies.has(r.organizationId);
       if (!c.socket && Date.now() >= c.retryAt) await this.start(c, r.wanted === 'link');
     }
-    for (const c of [...this.connections.values()]) if (!wanted.has(c.account)) await this.drop(c);
+    for (const c of [...this.connections.values()])
+      if (!wanted.has(c.account)) {
+        await this.stopCopy(c.account);
+        await this.drop(c);
+      }
   }
 
   private async start(c: Connection, linking: boolean): Promise<void> {
@@ -217,7 +243,7 @@ export class QrGateway {
       }
       await c.store.prune();
       await this.status(c, c.attempts || !linking ? 'reconnecting' : 'connecting', null);
-      c.socket = await this.deps.connect(c.store, {
+      const events: SocketEvents = {
         qr: (code) => {
           this.run(c, () => this.showCode(c, code));
         },
@@ -237,7 +263,11 @@ export class QrGateway {
         limited: (until, active) => {
           this.run(c, () => this.limited(c, until, active));
         },
-      });
+        history: (past, names) => {
+          this.receivePast(c, past, names);
+        },
+      };
+      c.socket = await this.deps.connect(c.store, events, { history: c.history });
       // Dropped while connecting (unlinked, paused or shut down meanwhile).
       if (this.connections.get(c.account) !== c) c.socket.close();
     } catch (e) {
@@ -387,6 +417,7 @@ export class QrGateway {
   private async end(c: Connection, status: QrStatus, problem: string | null): Promise<void> {
     const { prisma } = this.deps;
     this.connections.delete(c.account);
+    void this.stopCopy(c.account);
     c.socket?.close();
     c.socket = null;
     if (status === 'restricted') await c.store.close();
@@ -449,6 +480,7 @@ export class QrGateway {
     const { prisma } = this.deps;
     const c = this.connections.get(account);
     const told = c?.open ? await this.logout(c) : false;
+    await this.stopCopy(account);
     if (c) await this.drop(c);
     const store = new QrAuthStore(prisma, this.deps.keyring, account);
     const had = await store.load().catch(() => true);
@@ -522,6 +554,91 @@ export class QrGateway {
         }
       }
     });
+  }
+
+  /** One customer at a time in small steps, newest chats first. Stops when the phone is let go. */
+  private receivePast(
+    c: Connection,
+    past: QrPast[],
+    names: { waId: string; name: string }[],
+  ): void {
+    if (this.connections.get(c.account) !== c) return;
+    const chats = new Map<string, QrPast[]>();
+    for (const item of past) {
+      const who = item.peer.waId ?? `lid:${item.peer.lid ?? ''}`;
+      const chat = chats.get(who);
+      if (chat) chat.push(item);
+      else chats.set(who, [item]);
+    }
+    const at = (i: QrPast | undefined) => Number(i?.message.timestamp ?? 0);
+    const ordered = [...chats.values()]
+      .map((chat) => chat.sort((a, b) => at(a) - at(b)))
+      .sort((a, b) => at(b.at(-1)) - at(a.at(-1)));
+    const { prisma, log } = this.deps;
+    const copy = this.copies.get(c.account) ?? { stop: false, done: Promise.resolve() };
+    this.copies.set(c.account, copy);
+    const file = async () => {
+      // Not before it is certain that the right phone was scanned.
+      await c.inbox;
+      const row = await prisma.whatsAppQrSession.findUnique({
+        where: { channelAccountId: c.account },
+        select: { wanted: true },
+      });
+      if (row?.wanted !== 'on') return;
+      let filed = 0;
+      let failed = 0;
+      for (const chat of ordered)
+        for (let i = 0; i < chat.length && !copy.stop; i += PAST_STEP) {
+          const step = chat.slice(i, i + PAST_STEP);
+          const peer = step[0]?.peer;
+          if (!peer) continue;
+          for (let attempt = 0; ; attempt++) {
+            try {
+              filed += await ingestQrHistory(prisma, c.account, peer, step);
+              break;
+            } catch (e) {
+              if (attempt >= 3) {
+                failed += step.length;
+                log.error('older messages not saved', { account: c.account, error: String(e) });
+                break;
+              }
+              await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+            }
+          }
+          this.deps.live(['inbox']);
+        }
+      if (copy.stop) return;
+      await nameQrContacts(prisma, c.account, names);
+      log.info('older chats copied', {
+        account: c.account,
+        chats: chats.size,
+        messages: filed,
+        failed,
+      });
+      if (filed)
+        await prisma.$transaction((tx) =>
+          appendAudit(tx, {
+            organizationId: c.org,
+            action: 'integration.whatsapp_qr_history_copied',
+            actorType: 'system',
+            entityType: 'channel_account',
+            entityId: c.account,
+            metadata: { chats: chats.size, messages: filed, failed },
+          }),
+        );
+      this.deps.live(['inbox']);
+    };
+    copy.done = copy.done.then(file).catch((e: unknown) => {
+      log.error('older chats not finished', { account: c.account, error: String(e) });
+    });
+  }
+
+  private stopCopy(account: string): Promise<void> {
+    const copy = this.copies.get(account);
+    if (!copy) return Promise.resolve();
+    copy.stop = true;
+    this.copies.delete(account);
+    return copy.done;
   }
 
   private async ticked(
@@ -608,8 +725,8 @@ export class QrGateway {
         AND a.attempts < ${MEDIA_ATTEMPTS}
         AND a.created_at > now() - make_interval(days => ${MEDIA_DAYS})
         AND (a.attempts = 0 OR a.updated_at < now() - (interval '20 seconds' * a.attempts * a.attempts))
-      ORDER BY a.created_at
-      LIMIT 10`;
+      ORDER BY a.message_created_at DESC
+      LIMIT 5`;
     for (const r of rows) {
       const socket = this.connections.get(r.account)?.socket;
       if (socket) await this.fetchFile(socket, media, r.id);

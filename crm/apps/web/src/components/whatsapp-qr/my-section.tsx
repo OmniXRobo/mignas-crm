@@ -40,7 +40,7 @@ export function MyQrSection() {
         </h2>
         <p className="mt-1 text-sm text-muted">{t('help')}</p>
       </div>
-      <QrWarning />
+      <QrWarning copyHistory={v.copyHistory} />
       {!v.enabled ? (
         <p className="rounded-lg bg-surface2 p-3 text-sm">{t('off')}</p>
       ) : !v.running ? (
@@ -80,6 +80,7 @@ export function MyQrSection() {
       {scanning ? (
         <ScanDialog
           number={scanning}
+          copyHistory={v.copyHistory}
           onClose={() => {
             setScanning(null);
           }}

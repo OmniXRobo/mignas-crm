@@ -25,16 +25,31 @@ automated or bulk use, so a number can be restricted or banned. The official rou
 
 ## What is filed
 
-| From WhatsApp                                      | In the CRM                                  |
-| -------------------------------------------------- | ------------------------------------------- |
-| Text, photo, video, voice, document, sticker       | Message; files are virus-scanned and stored |
-| Location, contact card, reaction, button reply     | Message or reaction                         |
-| Messages typed on the phone                        | Outgoing message in the same chat           |
-| Sent, delivered, read, failed                      | Ticks and the send log                      |
-| Groups, status, channels, calls, history, protocol | Ignored                                     |
+| From WhatsApp                                  | In the CRM                                  |
+| ---------------------------------------------- | ------------------------------------------- |
+| Text, photo, video, voice, document, sticker   | Message; files are virus-scanned and stored |
+| Location, contact card, reaction, button reply | Message or reaction                         |
+| Messages typed on the phone                    | Outgoing message in the same chat           |
+| Sent, delivered, read, failed                  | Ticks and the send log                      |
+| Chats from before linking                      | Filed as history, see below                 |
+| Groups, status, channels, calls, protocol      | Ignored                                     |
 
 Some customers arrive with a hidden id (LID) instead of a number. Their chat works; the number is
 filled in when WhatsApp reveals it.
+
+## Older chats
+
+With "Copy older chats when a phone is linked" on (Settings > WhatsApp, the default), the gateway asks
+for the phone's history. WhatsApp sends it in parts, only in the first minutes after a scan, and the
+phone decides how far back it goes. The CRM keeps one-to-one messages of the last 180 days
+(`QR_HISTORY_DAYS`) and fetches files of the last 14 days; older files show as not copied, because
+WhatsApp's servers usually no longer have them. Names saved on the phone are given to contacts that only show a
+number. Each copy is logged (`older chats copied`) and audited
+(`integration.whatsapp_qr_history_copied`).
+
+WhatsApp does not offer it again. For a number that is already linked, or when the copy was cut short
+by a restart, unlink the number, show a new code on the same card and scan again. Messages already in
+the CRM are not doubled.
 
 ## States
 
@@ -45,4 +60,4 @@ scanned), `logged_out` (scan again), `restricted` (WhatsApp refused the number),
 ## Not verified
 
 Written and tested against a fake phone; the build environment cannot reach WhatsApp. Check a real
-scan, send, receive, voice note and unlink with one number before the others are linked.
+scan, older chats, send, receive, voice note and unlink with one number before the others are linked.

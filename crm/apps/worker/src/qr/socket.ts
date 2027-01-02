@@ -1,4 +1,4 @@
-import type { QrIncoming } from '@flydesk/inbox';
+import type { QrIncoming, QrPast } from '@flydesk/inbox';
 import type { AnyMessageContent } from 'baileys';
 import type { QrAuthStore } from './auth-store.js';
 
@@ -20,6 +20,8 @@ export interface SocketEvents {
   open(me: { waId: string }): void;
   close(reason: CloseReason, detail: string | null): void;
   message(item: QrIncoming): void;
+  /** Chats from before linking, in several parts, and names saved on the phone. */
+  history(past: QrPast[], names: { waId: string; name: string }[]): void;
   tick(id: string, status: 'failed' | 'sent' | 'delivered' | 'read' | 'played'): void;
   /** WhatsApp stopped this number from writing to new people, until then (or null: lifted). */
   limited(until: Date | null, active: boolean): void;
@@ -50,4 +52,11 @@ export interface LinkedSocket {
   close(): void;
 }
 
-export type SocketFactory = (store: QrAuthStore, events: SocketEvents) => Promise<LinkedSocket>;
+export type SocketFactory = (
+  store: QrAuthStore,
+  events: SocketEvents,
+  opts: {
+    /** Copy chats from before linking. WhatsApp offers them once, right after the scan. */
+    history: boolean;
+  },
+) => Promise<LinkedSocket>;

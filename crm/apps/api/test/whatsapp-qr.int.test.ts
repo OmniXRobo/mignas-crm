@@ -148,6 +148,17 @@ describe('switching it on', () => {
     });
     expect(log.metadata).toMatchObject({ riskAccepted: true });
   });
+
+  it('copies older chats unless the administrator says no, and remembers it', async () => {
+    const put = (body: object) => founder.agent.put(`${QR}/settings`).send(body).expect(204);
+    const now = async () =>
+      ((await founder.agent.get(`${QR}/setup`)).body as QrSetupView).copyHistory;
+    expect(await now()).toBe(true);
+    await put({ enabled: true, defaultDailyCap: 30, copyHistory: false });
+    await put({ enabled: true, defaultDailyCap: 30 });
+    expect(await now()).toBe(false);
+    await put({ enabled: true, defaultDailyCap: 30, copyHistory: true });
+  });
 });
 
 describe('linking', () => {
